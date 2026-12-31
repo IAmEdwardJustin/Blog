@@ -253,6 +253,7 @@ def strip_markdown(text: str) -> str:
     text = re.sub(r"`([^`]+)`", r"\1", text)
     text = re.sub(r"!\[[^\]]*]\([^)]*\)", " ", text)
     text = re.sub(r"\[([^\]]+)]\([^)]*\)", r"\1", text)
+    text = re.sub(TEX_PATTERN, " ", text)
     text = re.sub(r"<[^>]+>", " ", text)
     text = re.sub(r"^[ \t]{0,3}#{1,6}[ \t]*", "", text, flags=re.MULTILINE)
     text = re.sub(r"^[ \t]*>[ \t]?", "", text, flags=re.MULTILINE)
@@ -431,6 +432,12 @@ def quote_path(value: str) -> str:
     return quote(value, safe="/-._~")
 
 
+def article_cover(post: Post, root: str) -> str:
+    # The author's own cover always takes precedence over the journal artwork.
+    default = "images/journal-winter.jpg" if post.slug == "2027" else ""
+    return resolve_cover(post.cover or default, asset_root(root))
+
+
 def resolve_cover(cover: str, root: str) -> str:
     cover = (cover or "").strip()
     if not cover:
@@ -443,6 +450,25 @@ def resolve_cover(cover: str, root: str) -> str:
     elif not clean.startswith("images/"):
         clean = f"images/{clean}"
     return f"{root}static/{quote_path(clean)}"
+
+
+# Between code spans and Markdown escapes, so TeX retains backslashes, * and _.
+class FormulaInline(markdown.inlinepatterns.InlineProcessor):
+    ANCESTOR_EXCLUDES = ("code", "pre")
+
+    def handleMatch(self, match, data):
+        from xml.etree import ElementTree
+        block = match.group(1) is not None or match.group(2) is not None
+        tex = next(part for part in match.groups() if part is not None).strip()
+        element = ElementTree.Element("span", {"class": "formula formula-block" if block else "formula"})
+        element.text = markdown.util.AtomicString(tex)
+        return element, match.start(), match.end()
+
+
+TEX_PATTERN = (
+    r"(?<!\\)(?:\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|"
+    r"\\\((.+?)\\\)|(?<!\$)\$(?![\s$])((?:\\\$|[^$\n])+?)(?<![\s\\])\$(?![\d$]))"
+)
 
 
 def markdown_to_html(content: str, root: str) -> tuple[str, str]:
@@ -462,6 +488,7 @@ def markdown_to_html(content: str, root: str) -> tuple[str, str]:
         },
         output_format="html5",
     )
+    renderer.inlinePatterns.register(FormulaInline(TEX_PATTERN, renderer), "journal-math", 185)
     body = renderer.convert(content)
 
     # Posts keep portable authoring paths such as images/photo.jpg. Rewrite
@@ -509,7 +536,7 @@ def title_markup(title: str) -> str:
 
 
 def card_markup(post: Post, root: str, index: int, featured: bool = False) -> str:
-    cover_url = resolve_cover(post.cover, asset_root(root))
+    cover_url = article_cover(post, root)
     tone = (sum(ord(char) for char in post.slug) % 5) + 1
     classes = "post-card"
     if featured:
@@ -722,6 +749,8 @@ def base_mapping(
         html_attrs += f' data-deploy="{revision}"'
     return {
         "STYLE_FILE": "style.css" if preview else versioned_asset(STATIC_DIR / "style.css"),
+        "FORMULA_SCRIPT": (f'<script defer src="{asset_root(root)}static/formula.js"></script>'
+                           if 'class="formula' in content else ""),
         "SCRIPT_FILE": "main.js" if preview else versioned_asset(STATIC_DIR / "main.js"),
         "PAGE_TITLE": html.escape(page_title),
         "META_DESCRIPTION": html.escape(description, quote=True),
@@ -820,6 +849,7 @@ def render_index(posts: list[Post]) -> str:
     root = ""
     content = apply_tokens(read_template("index.html"), {
         "WRITING": render_writing(posts, root, ui("文章手记","Latest writing")),
+        "ART": asset_root(root) + "static/images/",
         "SITE_DESCRIPTION": html.escape(ui(SITE_DESCRIPTION, BIO)), "AUTHOR": html.escape(AUTHOR),
     }, "index.html")
     mapping = base_mapping(
@@ -842,7 +872,7 @@ def render_post_page(
 ) -> str:
     posts = posts or [post]
     body_html, toc_html = markdown_to_html(post.content, asset_root(root))
-    cover_url = resolve_cover(post.cover, asset_root(root))
+    cover_url = article_cover(post, root)
     cover_block = ""
     if cover_url:
         cover_block = f"""
@@ -978,7 +1008,7 @@ def build_site(include_drafts: bool = False) -> BuildResult:
         # Do not distribute uploads belonging only to drafts.
         public_html = "\n".join(p.read_text("utf8") for p in temp_dir.rglob("*.html"))
         for upload in (static_target / "images").glob("upload-*"):
-            if upload.is_file() and upload.name not in public_html:
+            if upload.is_file() and quote_path(upload.name) not in public_html:
                 upload.unlink()
         _write(
             temp_dir / "_headers",

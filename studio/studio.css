@@ -2616,3 +2616,23 @@ kbd {
 .translation-import {border:1px solid var(--line);color:var(--accent)}
 .translation-import:hover {background:var(--surface)}
 @media(max-width:1050px){.document-eyebrow .document-file {display:none}}
+.quick-cover,.editor-pane .pane-label button,.math-examples button {display:inline-flex;align-items:center;justify-content:center;gap:6px;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:6px;min-height:30px;padding:4px 9px;font:12px var(--sans);letter-spacing:normal;cursor:pointer;white-space:nowrap}
+.quick-cover {border-style:dashed}
+.quick-cover img {width:36px;height:23px;object-fit:cover;border-radius:3px}
+.quick-cover:hover,.editor-pane .pane-label button:hover,.math-examples button:hover {border-color:var(--accent);color:var(--accent)}
+.editor-pane .pane-label {gap:6px;flex-shrink:0}
+.editor-pane .pane-dot {display:none}
+.editor-pane .pane-head {padding:0 9px;gap:6px;overflow-x:auto}
+.format-toolbar {overflow-x:auto;scrollbar-width:thin}
+.format-toolbar button {flex:none;color:var(--ink-soft)}
+.is-drop {outline:2px dashed var(--accent)!important;outline-offset:-3px;background:var(--surface-2)!important}
+.math-panel {width:min(580px,95vw)}
+.math-panel .edition-tabs {width:fit-content}
+.math-examples {display:flex;flex-wrap:wrap;gap:5px;margin-block:18px 10px}
+.math-panel textarea {font:15px/1.6 var(--mono);resize:vertical;padding:12px;border:1px solid var(--line);background:var(--surface-2);border-radius:8px;width:100%;color:var(--ink)}
+.math-result {padding:25px 12px;overflow:auto;text-align:center;min-height:92px;font-size:17px;line-height:1.6;color:var(--ink)}
+.math-panel .config-actions span {font-size:12px;color:var(--ink-soft)}
+.math-result mjx-container {min-width:fit-content}
+@media(max-width:540px){.editor-pane .pane-head{flex-wrap:wrap;flex-basis:auto;padding:6px 12px}.editor-pane .pane-label{width:100%}.format-toolbar{width:100%;justify-content:space-between}}
+mjx-assistive-mml {position:absolute!important;clip-path:inset(50%)!important;clip:rect(1px,1px,1px,1px)!important;width:1px!important;height:1px!important;overflow:hidden!important;padding:0!important}
+.math-result mjx-container {display:block;width:max-content;margin:0 auto!important}.math-result svg {display:inline-block}

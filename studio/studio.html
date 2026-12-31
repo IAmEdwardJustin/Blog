@@ -200,6 +200,7 @@
             </div>
             <button class="translation-import" type="button" data-import-en hidden>导入英文稿</button>
             <input type="file" data-en-file accept=".txt,.md,.markdown" hidden>
+            <button class="quick-cover" type="button" data-quick-cover title="点击选择封面，也可把图片拖到这里"><img alt="" hidden><span>＋ 封面</span></button>
             <span class="document-file" data-document-file>尚未保存</span>
             <span class="draft-badge" data-draft-badge hidden>草稿</span>
           </div>
@@ -233,6 +234,7 @@
                 <span>封面图 <small>本地路径或外链</small></span>
                 <div class="cover-input-row">
                   <input type="text" data-cover-input placeholder="images/cover.jpg" spellcheck="false">
+                  <button class="mini-btn" type="button" data-clear-cover title="移除当前封面设置，保留图片文件">清除</button>
                   <button class="mini-btn" type="button" data-upload-cover>
                     <svg class="icon"><use href="#i-image"/></svg>
                     上传
@@ -261,8 +263,8 @@
             <header class="pane-head">
               <div class="pane-label">
                 <span class="pane-dot"></span>
-                <span>MARKDOWN</span>
-                <span class="pane-hint">正文</span>
+                <button type="button" data-insert-images title="选择多张图片，或将图片拖入正文">＋ 插图</button>
+                <button type="button" data-math-open title="插入 LaTeX 公式（Alt + =）">∑ 公式</button>
               </div>
               <div class="format-toolbar" role="group" aria-label="Markdown 格式工具">
                 <button type="button" data-md-action="bold" title="加粗 (⌘B)"><strong>B</strong></button>
@@ -273,7 +275,6 @@
                 <button type="button" data-md-action="list" title="无序列表"><span>≡</span></button>
                 <button type="button" data-md-action="link" title="链接 (⌘K)"><span>↗</span></button>
                 <button type="button" data-md-action="code" title="代码块"><span>{ }</span></button>
-                <button type="button" data-md-action="image" title="插入图片"><svg class="icon"><use href="#i-image"/></svg></button>
                 <button type="button" data-md-action="divider" title="分隔线"><span>—</span></button>
               </div>
             </header>
@@ -364,9 +365,37 @@
     </div>
   </div>
 
-  <input type="file" hidden accept="image/png,image/jpeg,image/gif,image/webp" data-body-image-input>
+  <input type="file" hidden accept="image/png,image/jpeg,image/gif,image/webp" data-body-image-input multiple>
   <input type="file" hidden accept="image/png,image/jpeg,image/gif,image/webp" data-cover-image-input>
 
+  <dialog class="publish-panel math-panel" data-math-panel aria-labelledby="math-label">
+    <form data-math-form>
+      <button type="button" class="close-panel" aria-label="关闭" data-math-close>×</button>
+      <small>EDWARD’S NOTES　 /　 LATEX</small>
+      <h2 id="math-label">插入公式</h2>
+      <div class="edition-tabs" data-math-types>
+        <button type="button" data-math-mode="inline" aria-pressed="true">行内公式</button>
+        <button type="button" data-math-mode="block" aria-pressed="false">独立公式</button>
+      </div>
+      <div class="math-examples">
+        <button type="button" data-tex="\frac{a}{b}">分式</button>
+        <button type="button" data-tex="\sqrt{x^2+y^2}">根式</button>
+        <button type="button" data-tex="\sum_{k=1}^{n} k">求和</button>
+        <button type="button" data-tex="\int_0^1 x^2\,dx">积分</button>
+        <button type="button" data-tex="\lim_{x\to 0}\frac{\sin x}{x}">极限</button>
+        <button type="button" data-tex="\begin{pmatrix}a &amp; b \\ c &amp; d\end{pmatrix}">矩阵</button>
+        <button type="button" data-tex="\begin{cases}x^2 &amp; x\ge 0 \\ -x &amp; x&lt;0\end{cases}">分段</button>
+        <button type="button" data-tex="\begin{aligned}(a+b)^2 &amp;= a^2+2ab+b^2 \\ &amp;\ge 4ab\end{aligned}">推导</button>
+      </div>
+      <textarea data-math-source rows="4" spellcheck="false" aria-label="LaTeX 源码" placeholder="直接输入 LaTeX，无需加美元符号"></textarea>
+      <div class="math-result" data-math-result aria-live="polite"></div>
+      <div class="config-actions">
+        <span>Ctrl + Enter 插入</span>
+        <button class="primary-btn" data-math-submit disabled>插入正文</button>
+      </div>
+    </form>
+  </dialog>
+  <script src="/static/formula.js" defer></script>
   <script src="/studio/studio.js" defer></script>
 </body>
 </html>

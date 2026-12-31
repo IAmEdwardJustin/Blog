@@ -1433,6 +1433,9 @@
   function updateCoverPreview() {
     if (!els.coverPreview || !els.coverPreviewImage) return;
     var cover = els.coverInput.value.trim();
+    const thumb = $("img", quickCover);
+    thumb.hidden = true;
+    $("span", quickCover).textContent = cover ? "更换封面" : "＋ 封面";
     if (!cover) {
       els.coverPreview.hidden = true;
       els.coverPreviewImage.removeAttribute("src");
@@ -1458,6 +1461,8 @@
     els.coverPreviewImage.onload = function () {
       els.coverPreview.hidden = false;
     };
+    thumb.onload = () => { thumb.hidden = false; };
+    thumb.src = url;
     els.coverPreviewImage.src = url;
   }
 
@@ -1501,16 +1506,139 @@
     }
   }
 
-  async function handleBodyImage(file) {
-    var current = state.current;
-    var result = await uploadImage(file);
-    if (state.current !== current) return;
-    if (!result) return;
-    var alternate = String(file.name || "图片").replace(/\.[^.]+$/, "").replace(/[\[\]\n]/g, " ");
-    var markdown = "![" + (alternate || "图片") + "](" + result.path + ")";
-    insertBlock(markdown);
-    toast("图片已插入", result.path, "success");
+  const mathPanel = $("[data-math-panel]");
+  const mathSource = $("[data-math-source]");
+  const mathResult = $("[data-math-result]");
+  const mathSubmit = $("[data-math-submit]");
+  const quickCover = $("[data-quick-cover]");
+  let mathDisplay = false, mathSequence = 0, mathTimer;
+
+  function mathText() {
+    const raw = mathSource.value.trim();
+    if ((raw.startsWith("\\(") && raw.endsWith("\\)")) ||
+        (raw.startsWith("\\[") && raw.endsWith("\\]"))) return raw.slice(2,-2).trim();
+    return raw.replace(/^(\$\$?)([\s\S]*)\1$/, "$2").trim();
   }
+
+  function previewMath() {
+    const seq = ++mathSequence;
+    const tex = mathText();
+    mathSubmit.disabled = true;
+    clearTimeout(mathTimer);
+    mathResult.textContent = tex ? "排版中…" : "选择模板或输入公式，即可预览。";
+    if (!tex) return;
+    if (/\n\s*\n/.test(tex) || (!mathDisplay && tex.includes("\n"))) {
+      mathResult.textContent = "多行推导请选择独立公式，行间不要留空行。";
+      return;
+    }
+    mathTimer = setTimeout(async function () {
+      try {
+        const result = await window.renderJournalFormula(tex, mathDisplay);
+        if (seq !== mathSequence) return;
+        mathResult.replaceChildren(result);
+        mathSubmit.disabled = false;
+      } catch (error) {
+        if (seq === mathSequence) mathResult.textContent = "请检查公式：" + error.message;
+      }
+    }, 160);
+  }
+  function chooseMode(block) {
+    mathDisplay = block;
+    $$("[data-math-mode]").forEach(function (button) {
+      button.setAttribute("aria-pressed", String((button.dataset.mathMode === "block") === block));
+    });
+    previewMath();
+  }
+  function openMath() {
+    if (!state.current || mathPanel.open) return;
+    const selected = els.editor.value.slice(els.editor.selectionStart, els.editor.selectionEnd).trim();
+    mathSource.value = selected;
+    mathPanel.showModal();
+    chooseMode(selected.startsWith("$$") || selected.startsWith("\\[") || selected.includes("\n"));
+    mathSource.focus();
+  }
+  function bindMedia() {
+    $("[data-math-open]").onclick = openMath;
+    $("[data-math-close]").onclick = function () { mathPanel.close(); };
+    mathSource.oninput = previewMath;
+    $$("[data-math-mode]").forEach(function (button) {
+      button.onclick = function () { chooseMode(button.dataset.mathMode === "block"); };
+    });
+    $$("[data-tex]").forEach(function (button) {
+      button.onclick = function () {
+        const tex = button.dataset.tex;
+        mathSource.setRangeText(tex, mathSource.selectionStart, mathSource.selectionEnd, "select");
+        chooseMode(mathDisplay || tex.includes("\\begin"));
+        mathSource.focus();
+      };
+    });
+    mathSource.onkeydown = function (event) {
+      if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+        event.preventDefault();
+        if (!mathSubmit.disabled) mathSubmit.click();
+      }
+    };
+    $("[data-math-form]").onsubmit = function (event) {
+      event.preventDefault();
+      if (mathSubmit.disabled) return;
+      const tex = mathText();
+      mathPanel.close();
+      const value = mathDisplay ? "\n\n$$\n" + tex + "\n$$\n\n" : "\\(" + tex + "\\)";
+      els.editor.setRangeText(value, els.editor.selectionStart, els.editor.selectionEnd, "end");
+      els.editor.focus();
+      notifyEditorChanged();
+    };
+    quickCover.onclick = function () { els.coverImageInput.click(); };
+    $("[data-clear-cover]").onclick = function () {
+      els.coverInput.value = "";
+      els.coverInput.dispatchEvent(new Event("input", {bubbles:true}));
+    };
+    $("[data-insert-images]").onclick = function () { els.bodyImageInput.click(); };
+    [quickCover, els.editor, els.coverInput].forEach(function (zone) {
+      zone.addEventListener("dragover", function (event) {
+        if (!event.dataTransfer.types.includes("Files")) return;
+        event.preventDefault();
+        zone.classList.add("is-drop");
+      });
+      zone.addEventListener("dragleave", function () { zone.classList.remove("is-drop"); });
+      zone.addEventListener("drop", function (event) {
+        zone.classList.remove("is-drop");
+        const files = Array.from(event.dataTransfer.files);
+        if (!files.length) return;
+        event.preventDefault();
+        if (zone === els.editor) handleBodyImages(files);
+        else handleCoverImage(files[0]);
+      });
+    });
+    els.coverInput.addEventListener("paste", function (event) {
+      const file = event.clipboardData?.files[0];
+      if (!file) return;
+      event.preventDefault();
+      handleCoverImage(file);
+    });
+  }
+
+  async function handleBodyImages(files) {
+    const current = state.current, lang = edition, content = els.editor.value;
+    const caret = els.editor.selectionStart;
+    const inserted = [];
+    for (const file of files) {
+      const result = await uploadImage(file);
+      if (!result) continue;
+      const alt = file.name.replace(/\.[^.]+$/, "").replace(/[[\]\\\n]/g, " ");
+      inserted.push("![" + (alt || "图片") + "](" + result.path + ")");
+    }
+    if (!inserted.length) return;
+    if (state.current !== current || edition !== lang) {
+      toast("未插入图片", "文章或语言已切换，请回到原稿重新选择。", "info");
+      return;
+    }
+    const pos = els.editor.value === content ? caret : els.editor.selectionStart;
+    els.editor.setSelectionRange(pos,pos);
+    insertBlock(inserted.join("\n\n"));
+    toast("已插入 " + inserted.length + " 张图片", "可直接修改方括号中的图片说明。", "success");
+  }
+
 
   async function handleCoverImage(file) {
     var current = state.current;
@@ -1522,7 +1650,7 @@
     updateCoverPreview();
     toggleDetails(true);
     schedulePreview(120);
-    toast("封面已上传", "已填入封面路径：" + result.path, "success");
+    toast("封面已设置", "可在「摘要与封面」中更换或清除。", "success");
   }
 
   /* ---------------------------------------------------------------------
@@ -1591,6 +1719,7 @@
      --------------------------------------------------------------------- */
 
   function bindEvents() {
+    bindMedia();
     $$("[data-edition]").forEach(function (button) {
       button.onclick = function () {
         if (edition === button.dataset.edition || state.saving) return;
@@ -1634,7 +1763,7 @@
       var file = event.clipboardData && event.clipboardData.files[0];
       if (file && /^image\//.test(file.type)) {
         event.preventDefault();
-        handleBodyImage(file);
+        handleBodyImages([file]);
       }
     });
     els.newPostButtons.forEach(function (button) {
@@ -1736,9 +1865,9 @@
     }
 
     els.bodyImageInput.addEventListener("change", function () {
-      var file = els.bodyImageInput.files && els.bodyImageInput.files[0];
+      var files = Array.from(els.bodyImageInput.files);
       els.bodyImageInput.value = "";
-      if (file) handleBodyImage(file);
+      if (files.length) handleBodyImages(files);
     });
     els.coverImageInput.addEventListener("change", function () {
       var file = els.coverImageInput.files && els.coverImageInput.files[0];
@@ -1767,7 +1896,8 @@
       if (event.target === els.confirmModal) closeConfirm(false);
     });
 
-    document.addEventListener("keydown", function (event) { if (panel.open) return;
+    document.addEventListener("keydown", function (event) { if (panel.open || mathPanel.open) return;
+      if (event.altKey && event.code === "Equal" && state.current) { event.preventDefault(); openMath(); return; }
       if (!els.confirmModal.hidden) {
         if (event.key === "Escape") {
           event.preventDefault();
@@ -1858,4 +1988,3 @@
 
   init();
 })();
-

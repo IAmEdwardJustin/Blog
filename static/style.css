@@ -1348,16 +1348,6 @@ button {
   align-self: center;
 }
 
-.about-quote-mark {
-  position: absolute;
-  top: -1.4em;
-  left: -0.1em;
-  color: var(--accent);
-  font-family: var(--serif);
-  font-size: 6rem;
-  line-height: 1;
-  opacity: 0.55;
-}
 
 .about-quote p {
   position: relative;
@@ -3330,12 +3320,12 @@ button {
 
 
 /* Island landscape and reading controls */
-.hero {display:flex;isolation:isolate;padding:clamp(52px,6vw,86px) 0;overflow:hidden}
+.hero {display:flex;isolation:isolate;padding:clamp(48px,5.4vw,78px) 0;overflow:hidden;border-radius:0 16px 16px 0;margin-block:24px 30px}
 .hero::before,.hero h1 em::after {display:none}
 .hero h1 {font-size:clamp(40px,5.1vw,72px);line-height:1.24;letter-spacing:-.04em}
 .hero h1 em {font-style:normal}
 .hero-lede {margin:1.3rem 0 1.65rem;font-size:clamp(14px,1.1vw,16px)}
-.landscape {position:absolute;inset:0 0 0 auto;width:66%;z-index:-1;background:url(images/island.svg) center right/100% auto no-repeat;mask-image:linear-gradient(to right,transparent,#000 31%),linear-gradient(transparent,#000 16%,#000 84%,transparent);mask-composite:intersect}
+.landscape {position:absolute;inset:0 0 0 auto;width:71%;z-index:-1;mask-image:linear-gradient(90deg,transparent,#000 40%)}
 [data-theme=dark] .landscape {filter:brightness(.72) saturate(.8)}
 .writing-section {padding-top:1.6rem;scroll-margin-top:var(--header-h)}
 .journal-head,.display-options {display:flex;align-items:center;gap:1rem}
@@ -3360,7 +3350,7 @@ button {
 .post-hero h1 {line-height:1.26}
 @media(max-width:620px){.post-hero h1 {font-size:clamp(26px,8.4vw,44px)}}
 @media(min-width:1100px){.filter-row .tag-pill {padding-inline:9px}}
-@media(min-width:761px){.landscape {mask-image:linear-gradient(to right,transparent,#000 31%),linear-gradient(transparent,#000 20%,#000 74%,transparent 97%)}}
+.landscape img {width:100%;height:100%;object-fit:cover;object-position:65% 60%}
 
 .post-card--featured .card-cover {min-height:0;aspect-ratio:1.65}
 .post-card--featured .card-title {font-size:clamp(1.75rem,3vw,2.65rem);line-height:1.35}
@@ -3371,10 +3361,10 @@ button {
 .compact .card-title {font-size:clamp(17px,2vw,24px);margin:8px 0 0;line-height:1.45}
 .compact :is(.card-excerpt,.card-bottom,.card-index,.card-latest) {display:none}
 @media(max-width:760px){
- .hero {display:block;padding:2.2rem 0 0}
+ .hero {display:block;padding:1.5rem 0 0;margin-block:6px 12px;border-radius:0}
  .hero h1 {font-size:clamp(36px,10.8vw,54px)}
  .hero-lede {margin:1rem 0}
- .landscape {position:relative;width:100%;aspect-ratio:1.75;margin-top:-1rem;mask-image:linear-gradient(transparent,#000 17%,#000 83%,transparent)}
+ .landscape {position:relative;width:100%;aspect-ratio:1.65;margin-top:22px;mask-image:none;border-radius:3px 3px 14px 14px;overflow:hidden}
  .journal-count {display:none}
  .journal-head h2 {font-size:1.45rem}
  .journal-head {gap:4px}
@@ -3478,7 +3468,7 @@ button {
 .directory-head h1 {font-size:clamp(40px,4.5vw,64px)}
 html:lang(en) .shelf .volume strong {font-size:clamp(22px,2vw,30px);line-height:1.15;letter-spacing:-.02em}
 html:lang(en) .shelf small {display:none}
-html:lang(en) .hero h1 {font-size:clamp(56px,6vw,84px);line-height:1.02;letter-spacing:-.045em}
+html:lang(en) .hero h1 {font-size:clamp(49px,5.5vw,76px);line-height:1.02;letter-spacing:-.045em}
 html:lang(en) .hero h1 em {font-style:italic}
 html:lang(en) .hero-lede {line-height:1.65;font-size:17px}
 html:lang(en) .about-note p:not(.eyebrow) {line-height:1.75}
@@ -3536,3 +3526,51 @@ html:lang(en) .bar .volume {padding-inline:10px}
  .shelf .volume-sub {font-size:11px}
  html:lang(en) .journal-head {flex-wrap:wrap}
 }
+
+/* Illustrated journal */
+.hero .hero-lede {color:var(--ink);opacity:.84}
+.hero-actions .button {border-radius:8px}
+.journal-head h2 {position:relative;padding-left:18px}
+.journal-head h2::before {content:"";position:absolute;left:0;top:18%;height:64%;width:4px;border-radius:3px;background:var(--accent)}
+.site-header.is-scrolled {box-shadow:0 4px 22px #1b211c08}
+.card-cover.has-image::before {display:none}
+.has-image .cover-wash {opacity:.34}
+.card-index {background:#19231ed9;color:#fff8e9}
+.post-cover img {border-radius:10px}
+.post-cover img[src$="journal-winter.jpg"] {aspect-ratio:3/2;max-width:960px;margin:auto;display:block}
+.post-cover:has(img[src$="journal-winter.jpg"]) {max-width:960px}
+.about-strip {border-radius:16px;gap:clamp(36px,6vw,84px)}
+.desk-print {position:relative;padding:10px 10px 22px;background:#f3eddf;box-shadow:0 18px 28px -14px #0009;transform:rotate(-3deg);margin:0 2% 42px}
+.desk-print::before {content:"";position:absolute;top:-10px;left:35%;width:30%;height:24px;background:#d8cb9fbf;transform:rotate(5deg);box-shadow:0 1px 4px #251b1017}
+.desk-print img {display:block;width:100%;height:auto}
+.about-quote p {font-size:clamp(22px,2.2vw,32px);line-height:1.55;letter-spacing:.01em;text-wrap:balance}
+.about-quote p::before {content:"";display:block;width:42px;height:2px;background:var(--accent);margin-bottom:18px}
+.about-note p:not(.eyebrow) {color:#ede8dbdb;font-size:15px}
+@media(min-width:761px) {
+  .hero {min-height:min(39vw,488px)}
+  .hero-main {padding-left:1.5%}
+  .hero .hero-lede {max-width:min(32vw,26rem)}
+  .landscape img {position:absolute;inset:0}
+  .post-card--featured .card-cover:has(img[src$="journal-winter.jpg"]) {aspect-ratio:1.53}
+}
+@media(max-width:760px) {
+  .landscape img {position:absolute;inset:0}
+  .about-strip {padding:38px 24px;gap:28px}
+  .about-quote p {font-size:clamp(19px,5.5vw,25px)}
+  .desk-print {max-width:420px;margin:0 auto 32px;transform:rotate(-2deg);padding:7px 7px 17px}
+  .about-note p:not(.eyebrow) {font-size:14px}
+  .journal-head h2 {padding-left:12px}
+  .post-cover img {border-radius:0}
+  .post-card--featured .card-cover:has(img[src$="journal-winter.jpg"]) {aspect-ratio:1.5}
+}
+@media (max-width:420px) {
+  html:lang(en) .journal-head h2 {font-size:18px}
+  .display-options select {margin-right:1px}
+}
+.prose .formula {font-family:var(--serif);white-space:normal;line-height:normal}
+.prose .formula-block {display:block;overflow-x:auto;overflow-y:hidden;padding:10px 0;margin:1em auto;text-align:center}
+.prose .formula-block mjx-container {display:block;width:max-content;margin:0 auto!important;padding:5px}
+.prose mjx-container svg {max-width:none}
+.prose .formula-error {font:14px/1.6 var(--mono);color:var(--accent-deep);white-space:pre-wrap}
+mjx-assistive-mml {position:absolute!important;clip-path:inset(50%)!important;clip:rect(1px,1px,1px,1px)!important;width:1px!important;height:1px!important;overflow:hidden!important;padding:0!important}
+.prose .formula mjx-container svg {display:inline-block}
