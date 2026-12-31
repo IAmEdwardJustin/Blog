@@ -106,10 +106,24 @@ def normalize_tags(value: object) -> list[str]:
     return result
 
 
+def normalize_section(value: object) -> str:
+    try:
+        return site_builder.section_key(value)
+    except site_builder.BuildError as exc:
+        raise ApiError(400, str(exc)) from exc
+
+
 def normalize_payload(payload: dict[str, object], original_slug: str | None = None) -> dict[str, object]:
     title = re.sub(r"\s+", " ", str(payload.get("title") or "")).strip()
-    if not title:
-        raise ApiError(400, "标题不能为空")
+    title_en = re.sub(r"\s+", " ", str(payload.get("title_en") or "")).strip()
+    summary_en = re.sub(r"\s+", " ", str(payload.get("summary_en") or "")).strip()
+    content_en = str(payload.get("content_en") or "").replace("\r\n", "\n").replace("\r", "\n").strip()
+    if not (title or title_en):
+        raise ApiError(400, "请至少填写一个语言的标题")
+    if len(title_en) > 160 or len(summary_en) > 320 or len(content_en.encode("utf8")) > 2 * 1024 * 1024:
+        raise ApiError(400, "英文标题、摘要或正文过长")
+    if any(site_builder.EN_MARKER in str(v) for v in (content_en, payload.get("content"))):
+        raise ApiError(400, "正文中不能包含保留的语言分隔符")
     if len(title) > 160:
         raise ApiError(400, "标题太长", "请控制在 160 个字符以内。")
 
@@ -134,8 +148,12 @@ def normalize_payload(payload: dict[str, object], original_slug: str | None = No
 
     return {
         "title": title,
+        "title_en": title_en,
+        "summary_en": summary_en,
+        "content_en": content_en,
         "slug": slug,
         "date": parse_iso_date(payload.get("date")).isoformat(),
+        "section": normalize_section(payload.get("section")),
         "tags": normalize_tags(payload.get("tags")),
         "summary": summary,
         "cover": cover,
@@ -147,8 +165,13 @@ def normalize_payload(payload: dict[str, object], original_slug: str | None = No
 def post_to_dict(post: site_builder.Post, include_content: bool = False) -> dict[str, object]:
     payload: dict[str, object] = {
         "slug": post.slug,
-        "title": post.title,
+        "title": post.title if include_content else (post.title or post.title_en),
+        "title_en": post.title_en,
+        "summary_en": post.summary_en,
+        "has_zh": bool(post.content),
+        "has_en": bool(post.content_en),
         "date": post.date_iso,
+        "section": post.section,
         "tags": post.tags,
         "summary": post.summary,
         "cover": post.cover,
@@ -165,6 +188,7 @@ def post_to_dict(post: site_builder.Post, include_content: bool = False) -> dict
         payload["updated_at"] = now_iso()
     if include_content:
         payload["content"] = post.content
+        payload["content_en"] = post.content_en
         payload["version"] = hashlib.sha256(post.source.read_bytes()).hexdigest()
     return payload
 
@@ -211,7 +235,10 @@ def serialize_post(payload: dict[str, object]) -> str:
     lines = [
         "---",
         f"title: {json.dumps(str(payload['title']), ensure_ascii=False)}",
+        f"title_en: {json.dumps(payload['title_en'], ensure_ascii=False)}",
+        f"summary_en: {json.dumps(payload['summary_en'], ensure_ascii=False)}",
         f"date: {payload['date']}",
+        f"section: {payload['section'] or 'none'}",
         f"tags: [{', '.join(json.dumps(tag, ensure_ascii=False) for tag in tags)}]",
         f"summary: {json.dumps(str(payload['summary']), ensure_ascii=False)}",
         f"cover: {json.dumps(str(payload['cover']), ensure_ascii=False)}",
@@ -221,6 +248,8 @@ def serialize_post(payload: dict[str, object]) -> str:
         str(payload["content"]).rstrip(),
         "",
     ]
+    if payload["content_en"]:
+        lines.extend([site_builder.EN_MARKER, "", str(payload["content_en"]), ""])
     return "\n".join(lines)
 
 
@@ -257,7 +286,10 @@ def update_post(original_slug: str, payload: dict[str, object]) -> dict[str, obj
     found = find_post(original_slug)
     if not found:
         raise ApiError(404, "找不到这篇文章")
-    old_path, _ = found
+    old_path, original = found
+    payload.setdefault("section", original.section)
+    for field in ("title_en", "summary_en", "content_en"):
+        payload.setdefault(field, getattr(original, field))
     data = normalize_payload(payload, original_slug=original_slug)
     new_path = target_path(str(data["date"]), str(data["slug"]))
 
@@ -656,6 +688,7 @@ class StudioHandler(BaseHTTPRequestHandler):
             self._json(
                 200,
                 {
+                    "sections": {k: v[0] for k, v in site_builder.SECTIONS.items()},
                     "posts": payloads,
                     "stats": {
                         "total": len(posts),
@@ -699,6 +732,9 @@ class StudioHandler(BaseHTTPRequestHandler):
             return
         if path in {"/site", "/site/"}:
             self._serve_file(DIST_DIR / "index.html", DIST_DIR)
+            return
+        if path in {"/site/en", "/site/en/"}:
+            self._serve_file(DIST_DIR / "en/index.html", DIST_DIR)
             return
         if path.startswith("/site/"):
             self._serve_file(DIST_DIR / path[len("/site/") :], DIST_DIR)
@@ -749,7 +785,7 @@ class StudioHandler(BaseHTTPRequestHandler):
                         if not slug:
                             raise ApiError(400, "请指定当前文章。")
                         found = find_post(slug)
-                        if not found or found[1].draft or not found[1].content.strip():
+                        if not found or found[1].draft or not (found[1].content.strip() or found[1].content_en.strip()):
                             raise ApiError(400, "请选择一篇有正文且已保存为非草稿的文章。")
                         if payload.get("version") != hashlib.sha256(found[0].read_bytes()).hexdigest():
                             raise ApiError(409, "文章已被修改，请刷新后确认最新内容。")
@@ -762,15 +798,18 @@ class StudioHandler(BaseHTTPRequestHandler):
             if path == "/api/import":
                 payload = self._read_json()
                 meta, body = site_builder.parse_front_matter(str(payload.get("text", "")))
+                body, content_en = site_builder.split_translation(body)
                 heading = re.match(r"^# +([^\n]+)\n?", body)
                 if heading and not meta.get("title"):
                     meta["title"] = heading.group(1)
                     body = body[heading.end():].lstrip("\n")
+                meta["section"] = normalize_section(meta.get("section"))
                 post = site_builder.post_from_payload({
                     **meta, "content": body, "draft": True,
                     "title": meta.get("title") or payload.get("name"),
                 })
-                self._json(200, {"title": post.title, "content": body, "tags": post.tags,
+                self._json(200, {"title": post.title, "content": body,
+                                 "title_en": post.title_en, "summary_en": post.summary_en, "content_en": content_en, "tags": post.tags, "section": post.section,
                                  "date": post.date_iso, "summary": meta.get("summary") or "",
                                  "cover": post.cover})
                 return
@@ -783,9 +822,11 @@ class StudioHandler(BaseHTTPRequestHandler):
                 payload = self._read_json()
                 theme = str(payload.get("theme") or "light")
                 preview_post = site_builder.post_from_payload(payload)
-                html_page = site_builder.render_post_page(
-                    preview_post, preview=True, root="/", theme=theme
-                )
+                with site_builder.language(payload.get("language") == "en"):
+                    preview_post = site_builder.localized(preview_post)
+                    html_page = site_builder.render_post_page(
+                        preview_post, preview=True, root="/", theme=theme
+                    )
                 self._json(
                     200,
                     {

@@ -1,14 +1,15 @@
 <article class="post" data-article>
   <header class="post-hero">
     <div class="post-kicker" data-reveal>
-      <a href="{{ROOT}}index.html#writing">FIELD NOTE</a>
+      {{SECTION_LINK}}
       <span class="kicker-rule" aria-hidden="true"></span>
       <time datetime="{{DATE_ISO}}">{{DATE_PRETTY}}</time>
       <span class="kicker-rule" aria-hidden="true"></span>
       <span>{{READING_MINUTES}} 分钟阅读</span>
     </div>
-    <h1 data-reveal>{{TITLE}}</h1>
-    <p class="post-summary" data-reveal>{{SUMMARY}}</p>
+    {{FALLBACK}}
+    <h1 lang="{{TEXT_LANG}}" data-reveal>{{TITLE}}</h1>
+    <p lang="{{TEXT_LANG}}" class="post-summary" data-reveal>{{SUMMARY}}</p>
     <div class="post-meta" data-reveal>
       <div class="post-author">
         <span class="author-mark" aria-hidden="true">{{AUTHOR_INITIAL}}</span>
@@ -22,7 +23,7 @@
 
   <div class="post-layout">
     <div class="post-main">
-      <div class="prose">
+      <div class="prose" lang="{{TEXT_LANG}}">
         {{CONTENT}}
       </div>
 

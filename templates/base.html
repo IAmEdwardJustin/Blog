@@ -11,8 +11,8 @@
   <meta property="og:description" content="{{OG_DESCRIPTION}}">
   <meta property="og:type" content="{{OG_TYPE}}">
   <meta name="twitter:card" content="summary_large_image">
-  <link rel="icon" href="{{ROOT}}static/images/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="{{ROOT}}static/{{STYLE_FILE}}">
+  <link rel="icon" href="{{ASSET_ROOT}}static/images/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ASSET_ROOT}}static/{{STYLE_FILE}}">
   {{THEME_SCRIPT}}
 </head>
 <body class="{{BODY_CLASS}}">
@@ -40,10 +40,12 @@
       <nav class="site-nav" id="site-navigation" data-site-nav aria-label="主导航">
         <a href="{{ROOT}}index.html">首页</a>
         <a href="{{ROOT}}index.html#writing">文章</a>
+        <a href="{{ROOT}}sections.html"{{SECTION_CURRENT}}>栏目</a>
         <a href="{{ROOT}}index.html#about">关于</a>
       </nav>
 
       <div class="header-actions">
+        {{LANG_SWITCH}}
         <button class="theme-toggle" type="button" data-theme-toggle aria-label="切换深浅色主题">
           <svg class="icon-sun" viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="1.5"/>
@@ -101,6 +103,6 @@
     <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
   </button>
 
-  <script src="{{ROOT}}static/{{SCRIPT_FILE}}" defer></script>
+  <script src="{{ASSET_ROOT}}static/{{SCRIPT_FILE}}" defer></script>
 </body>
 </html>

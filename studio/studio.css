@@ -2603,3 +2603,16 @@ kbd {
 @media(max-width:620px){.topbar {gap:5px;padding:0 8px}.topbar-actions {gap:5px}.topbar .save-btn,.topbar .publish-main {padding:0 9px;font-size:12px}.topbar .save-btn .icon,.topbar-actions>.icon-btn {display:none}}
 @media(max-width:370px){.topbar .view-switch button {width:28px}.topbar .publish-main {padding:0 5px}}
 
+.choose-column {display:inline-flex;align-items:center;gap:6px;font:12px var(--sans);color:var(--ink-soft)}
+.choose-column select,.column-filter {cursor:pointer;font:13px var(--sans);padding:5px 9px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink)}
+.column-filter {margin:8px 1.15rem 0;background:var(--sidebar);color:var(--sidebar-ink);border-color:var(--sidebar-line);padding:7px}
+.column-badge {margin-left:6px;color:var(--sidebar-ink);font:11px var(--sans)}
+.document-eyebrow .document-file {min-width:0;flex:1}
+@media(max-width:650px){.document-eyebrow .document-file{display:none}}
+.document-eyebrow {flex-wrap:wrap}
+.edition-tabs {display:flex;background:var(--surface-2);border:1px solid var(--line);padding:2px;border-radius:8px}
+.edition-tabs button,.translation-import {font:12px var(--sans);background:transparent;border:none;padding:6px 11px;color:var(--ink-soft);border-radius:6px;cursor:pointer}
+.edition-tabs [aria-pressed=true] {background:var(--ink);color:var(--surface)}
+.translation-import {border:1px solid var(--line);color:var(--accent)}
+.translation-import:hover {background:var(--surface)}
+@media(max-width:1050px){.document-eyebrow .document-file {display:none}}

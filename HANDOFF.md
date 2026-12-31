@@ -12,6 +12,10 @@
 - Studio 对照正式域名首页、当前文章和 studio-version.txt，三者均匹配 Pages 注入的 CF_PAGES_COMMIT_SHA 才显示已上线。静态页面引用按文件内容生成的 CSS 和 JS 文件名。本地构建不写此文件。超时只表示尚未核实，不能据此判断部署失败。
 - 评论 POST 和普通 DELETE 要求 Origin 与请求地址同源。作者删除凭证放在 JSON 或 X-Delete-Token 请求头，管理员可用无 Origin 的 Authorization Bearer 请求。线上只读检查可用 /api/comments?slug=hello-world，写入测试使用隔离数据库。
 
+## 双语与栏目
+
+首页与七个栏目共用模板，languages.py 负责英文界面与个人介绍。中文路径保持不变，英文首页为 /en/。build.py 按语言生成页面，Studio 在同一 Markdown 内保存中英文，单篇发布收集两版新增图片。详细操作和栏目键见 README。下面的原交接记录仅供追溯。
+
 ## 本地新版使用说明
 
 1. Windows 双击「启动写作后台.cmd」，保持启动窗口打开。启动器使用独立端口，浏览器会打开 http://127.0.0.1:18647/ 。

@@ -45,6 +45,8 @@
     draftBadge: $("[data-draft-badge]"),
     titleInput: $("[data-title-input]"),
     dateInput: $("[data-date-input]"),
+    column: $("[data-column]"),
+    columnFilter: $("[data-column-filter]"),
     tagsInput: $("[data-tags-input]"),
     slugInput: $("[data-slug-input]"),
     summaryInput: $("[data-summary-input]"),
@@ -374,7 +376,8 @@
 
   async function publish() {
     if (!target || publishing || state.saving || state.building || !state.current) return;
-    if (!els.titleInput.value.trim() || !els.editor.value.trim()) {
+    var snapshot = collectPayload();
+    if (!(snapshot.title || snapshot.title_en) || !(snapshot.content.trim() || snapshot.content_en.trim())) {
       toast("还不能发布", "请填写标题和正文。", "error");
       (els.titleInput.value.trim() ? els.editor : els.titleInput).focus();
       return;
@@ -438,8 +441,8 @@
     els.documentFile.textContent = state.current.filename || (state.isNew ? "尚未保存" : "");
     els.draftBadge.hidden = els.draftInput.value !== "draft";
     var displaySlug = normalizeSlug(els.slugInput.value) || "preview";
-    if (els.urlPreview) els.urlPreview.textContent = "/posts/" + displaySlug + ".html";
-    if (els.previewUrl) els.previewUrl.textContent = "/posts/" + displaySlug + ".html";
+    if (els.urlPreview) els.urlPreview.textContent = (edition === "en" ? "/en/posts/" : "/posts/") + displaySlug + ".html";
+    if (els.previewUrl) els.previewUrl.textContent = (edition === "en" ? "/en/posts/" : "/posts/") + displaySlug + ".html";
     updateDocumentTitle();
   }
 
@@ -451,8 +454,8 @@
     if (!state.current || !state.dirty) return;
     try {
       var post = collectPayload();
-      post.title = els.titleInput.value;
-      post.summary = els.summaryInput.value;
+      post[edition === "en" ? "title_en" : "title"] = els.titleInput.value;
+      post[edition === "en" ? "summary_en" : "summary"] = els.summaryInput.value;
       localStorage.setItem(recoveryKey, JSON.stringify({
         post: post, slug: state.originalSlug, time: new Date().toLocaleString()
       }));
@@ -471,7 +474,7 @@
     if (!copy || !copy.post) return false;
     var accepted = await askConfirm({
       title:"发现未保存的修改",
-      message:copy.time + " · " + (copy.post.title || "未命名文章") + "。恢复为一篇新草稿，原文件保持不变。",
+      message:copy.time + " · " + (copy.post.title || copy.post.title_en || "未命名文章") + "。恢复为一篇新草稿，原文件保持不变。",
       confirmText:"恢复草稿", cancelText:"暂不恢复", mark:"↺"
     });
     if (!accepted) return false;
@@ -636,15 +639,18 @@
      Post list
      --------------------------------------------------------------------- */
 
+  var columns = {};
   function renderPostList() {
     var query = state.search.trim().toLowerCase();
     var filtered = state.posts.filter(function (post) {
       if (filterMode !== "all" && post.draft !== (filterMode === "draft")) return false;
+      var chosen = els.columnFilter.value;
+      if (chosen && (post.section || "none") !== chosen) return false;
       if (!query) return true;
       var haystack = [
         post.title,
         post.slug,
-        post.summary,
+        post.title_en, post.summary_en, post.summary, columns[post.section] || "未分类",
         Array.isArray(post.tags) ? post.tags.join(" ") : "",
       ]
         .join(" ")
@@ -652,6 +658,13 @@
       return haystack.indexOf(query) !== -1;
     });
 
+    Array.from(els.columnFilter.options).forEach(function (option) {
+      var count = state.posts.filter(function (post) {
+        return !option.value || (post.section || "none") === option.value;
+      }).length;
+      var label = option.value ? columns[option.value] || "未分类" : "全部栏目";
+      option.textContent = label + " · " + count;
+    });
     els.postList.replaceChildren();
     if (els.statTotal) {
       els.statTotal.textContent = String(state.stats.total || state.posts.length).padStart(2, "0");
@@ -665,7 +678,7 @@
         node(
           "div",
           "post-list-empty",
-          query || filterMode !== "all" ? "没有找到相符的文章。\n换个关键词试试。" : "纸页还是空的。\n写下第一篇吧。"
+          query || els.columnFilter.value || filterMode !== "all" ? "没有找到相符的文章。\n换个关键词试试。" : "纸页还是空的。\n写下第一篇吧。"
         )
       );
       return;
@@ -687,6 +700,8 @@
       top.appendChild(node("span", "post-item-date", shortDate(post.date)));
       top.appendChild(node("span", "post-item-dot"));
       top.appendChild(node("span", "", post.reading_minutes ? post.reading_minutes + " MIN" : "—"));
+      if (post.has_en) top.appendChild(node("span", "column-badge", post.has_zh ? "双语" : "EN"));
+      if (post.section) top.appendChild(node("span", "column-badge", columns[post.section]));
       if (post.draft) top.appendChild(node("span", "post-item-badge", "草稿"));
 
       var title = node("strong", "post-item-title", post.title || "未命名文章");
@@ -716,6 +731,14 @@
     setServerState("pending");
     try {
       var data = await api("/api/posts");
+      if (!Object.keys(columns).length && data.sections) {
+        columns = data.sections;
+        Object.entries(columns).forEach(function ([key, label]) {
+          els.column.add(new Option(label, key));
+          els.columnFilter.add(new Option(label, key));
+        });
+        els.columnFilter.add(new Option("未分类", "none"));
+      }
       state.posts = Array.isArray(data.posts) ? data.posts : [];
       state.stats = data.stats || {
         total: state.posts.length,
@@ -747,9 +770,13 @@
   function normalizePost(post) {
     return {
       version: post.version,
+      title_en: post.title_en || "",
+      summary_en: post.summary_en || "",
+      content_en: post.content_en || "",
       slug: String(post.slug || ""),
       title: String(post.title || ""),
       date: String(post.date || localDateISO()),
+      section: post.section || "",
       tags: Array.isArray(post.tags) ? post.tags : [],
       summary: String(post.summary || ""),
       cover: String(post.cover || ""),
@@ -773,18 +800,73 @@
     }
   }
 
+  var edition = "zh";
+  var editions = {};
+  function captureEdition() {
+    editions[edition] = {title:els.titleInput.value, summary:els.summaryInput.value, content:els.editor.value};
+  }
+
+  function selectEdition(next) {
+    edition = next;
+    var english = edition === "en";
+    var draft = editions[edition];
+    els.titleInput.value = draft.title;
+    els.summaryInput.value = draft.summary;
+    els.editor.value = draft.content;
+    els.titleInput.placeholder = english ? "English title" : "给这篇文章一个标题";
+    els.summaryInput.placeholder = english ? "Optional English summary" : "一两句话，说明这篇文章在讲什么。";
+    els.editor.placeholder = english ? "Write here or import an English draft. Leave blank to show the Chinese original." : "从这里开始写，留空时会展示英文原文。";
+    els.editor.lang = english ? "en" : "zh-CN";
+    $("[data-import-en]").hidden = !english;
+    $$("[data-edition]").forEach(function (b) {
+      b.setAttribute("aria-pressed", String(b.dataset.edition === edition));
+    });
+    els.editor.scrollTop = 0;
+    updateEditorStats();
+    updateWorkspaceMeta();
+  }
+
+  async function importTranslation(file) {
+    if (!file || !state.current) return;
+    var original = state.current;
+    var version = state.revision;
+    try {
+      if (file.size > 2*1024*1024) throw new Error("英文稿不能超过 2 MB");
+      var text = new TextDecoder("utf-8", {fatal:true}).decode(await file.arrayBuffer());
+      var data = await api("/api/import",{method:"POST",body:{text:text,name:file.name.replace(/\\.[^.]+$/,"")}});
+      if (original !== state.current || state.revision !== version || edition !== "en") return;
+      captureEdition();
+      if (Object.values(editions.en).some(Boolean) && !await askConfirm({
+        title:"替换英文稿？",message:"仅替换这篇文章的英文标题、摘要和正文。中文原稿保持不变。",confirmText:"替换英文稿"
+      })) return;
+      if (original !== state.current || state.revision !== version || edition !== "en") return;
+      editions.en = data.content_en
+        ? {title:data.title_en || data.title,summary:data.summary_en || "",content:data.content_en}
+        : {title:data.title,summary:data.summary,content:data.content};
+      selectEdition("en");
+      markDirty();
+      runPreview();
+      toast("已载入英文稿","核对后保存。中文版本和栏目保持不变。","success");
+    } catch (error) { toast("导入失败",formatError(error),"error"); }
+  }
+
   function fillForm(post, options) {
     checkId++;
     banner.hidden = true;
     var settings = options || {};
-    els.titleInput.value = post.title || "";
+    els.titleInput.value = (edition === "en" ? post.title_en : post.title) || "";
     els.dateInput.value = post.date || localDateISO();
+    els.column.value = post.section || "";
     els.tagsInput.value = Array.isArray(post.tags) ? post.tags.join(", ") : "";
     els.slugInput.value = post.slug || "";
-    els.summaryInput.value = post.summary || "";
+    els.summaryInput.value = (edition === "en" ? post.summary_en : post.summary) || "";
     els.coverInput.value = post.cover || "";
     els.draftInput.value = post.draft ? "draft" : "publish";
-    els.editor.value = post.content || "";
+    editions = {
+      zh:{title:post.title || "",summary:post.summary || "",content:post.content || ""},
+      en:{title:post.title_en || "",summary:post.summary_en || "",content:post.content_en || ""}
+    };
+    selectEdition(!post.content && post.content_en ? "en" : "zh");
     els.editor.scrollTop = 0;
     els.editor.scrollLeft = 0;
     updateLineNumbers();
@@ -796,11 +878,12 @@
   }
 
   function syncMetadataFromPost(post) {
-    els.titleInput.value = post.title || "";
+    els.titleInput.value = (edition === "en" ? post.title_en : post.title) || "";
     els.dateInput.value = post.date || localDateISO();
+    els.column.value = post.section || "";
     els.tagsInput.value = Array.isArray(post.tags) ? post.tags.join(", ") : "";
     els.slugInput.value = post.slug || "";
-    els.summaryInput.value = post.summary || "";
+    els.summaryInput.value = (edition === "en" ? post.summary_en : post.summary) || "";
     els.coverInput.value = post.cover || "";
     els.draftInput.value = post.draft ? "draft" : "publish";
     updateWorkspaceMeta();
@@ -891,6 +974,7 @@
       slug: uniqueNewSlug(),
       title: "",
       date: today,
+      section: columns[els.columnFilter.value] ? els.columnFilter.value : "",
       tags: [],
       summary: "",
       cover: "",
@@ -928,15 +1012,21 @@
   }
 
   function collectPayload() {
+    captureEdition();
     return {
+      language: edition,
+      title_en: editions.en.title.trim(),
+      summary_en: editions.en.summary.trim(),
+      content_en: editions.en.content,
       slug: currentSlug(),
-      title: els.titleInput.value.trim(),
+      title: editions.zh.title.trim(),
       date: els.dateInput.value || localDateISO(),
+      section: els.column.value,
       tags: parseTags(els.tagsInput.value),
-      summary: els.summaryInput.value.trim(),
+      summary: editions.zh.summary.trim(),
       cover: els.coverInput.value.trim(),
       draft: els.draftInput.value === "draft",
-      content: els.editor.value,
+      content: editions.zh.content,
     };
   }
 
@@ -946,7 +1036,7 @@
     if (!state.current || state.saving) return false;
     var payload = collectPayload();
     if (!state.isNew) payload.version = state.current.version;
-    if (!payload.title) {
+    if (!payload.title && !payload.title_en) {
       toast("还不能保存", "请先给文章写一个标题。", "error");
       els.titleInput.focus();
       return false;
@@ -995,6 +1085,9 @@
       }
 
       await loadPosts({ silent: true });
+      if (els.columnFilter.value && els.columnFilter.value !== (post.section || "none")) {
+        els.columnFilter.value = post.section || "none";
+      }
       renderPostList();
       updateWorkspaceMeta();
       updateSaveControls();
@@ -1107,7 +1200,7 @@
 
     var payload = collectPayload();
     payload.theme = els.root.getAttribute("data-theme") || "light";
-    payload.title = payload.title || "未命名文章";
+    payload.title = payload.title || payload.title_en || "未命名文章";
 
     try {
       var data = await api("/api/preview", {
@@ -1498,6 +1591,16 @@
      --------------------------------------------------------------------- */
 
   function bindEvents() {
+    $$("[data-edition]").forEach(function (button) {
+      button.onclick = function () {
+        if (edition === button.dataset.edition || state.saving) return;
+        captureEdition();
+        selectEdition(button.dataset.edition);
+        runPreview();
+      };
+    });
+    $("[data-import-en]").onclick = function () { $("[data-en-file]").click(); };
+    $("[data-en-file]").onchange = function () { importTranslation(this.files[0]); this.value = ""; };
     publishButton.onclick = publish;
     $("[data-dismiss-publish]").onclick = function () { checkId++; banner.hidden = true; };
     $("[data-open-publish]").onclick = function () { panel.showModal(); };
@@ -1568,7 +1671,7 @@
     });
 
     els.titleInput.addEventListener("input", function () {
-      if (!state.slugTouched) {
+      if (!state.slugTouched && (edition === "zh" || !editions.zh.title)) {
         var generated = slugifyTitle(els.titleInput.value);
         if (generated) els.slugInput.value = generated;
       }
@@ -1577,6 +1680,11 @@
       schedulePreview();
     });
     els.dateInput.addEventListener("input", function () {
+      markDirty();
+      schedulePreview();
+    });
+    els.columnFilter.addEventListener("change", renderPostList);
+    els.column.addEventListener("change", function () {
       markDirty();
       schedulePreview();
     });

@@ -1,0 +1,40 @@
+<section class="writing-section" id="writing">
+  <div class="journal-head">
+    <h2>{{LIST_HEADING}}</h2>
+    <span class="journal-count">{{POST_COUNT}} 篇 · {{TOTAL_WORDS}} 字</span>
+    <div class="display-options">
+      <select data-sort aria-label="文章排序">
+        <option value="new">最新发布</option><option value="old">最早发布</option><option value="long">字数最多</option>
+      </select>
+      <button type="button" data-layout="grid" aria-pressed="true" aria-label="卡片视图" title="卡片视图"><svg viewBox="0 0 20 20"><path d="M2 2h6v6H2zM12 2h6v6h-6zM2 12h6v6H2zM12 12h6v6h-6z"/></svg></button>
+      <button type="button" data-layout="list" aria-pressed="false" aria-label="列表视图" title="列表视图"><svg viewBox="0 0 20 20"><path d="M2 4h16M2 10h16M2 16h16"/></svg></button>
+    </div>
+  </div>
+  <div class="writing-toolbar" data-reveal>
+    <div class="filter-row" role="group" aria-label="按标签筛选">
+      {{TAG_FILTERS}}
+    </div>
+    <label class="search-field">
+      <span class="visually-hidden">搜索文章</span>
+      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="1.5"/><path d="m16 16 4.5 4.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+      <input type="search" placeholder="搜索栏目、标题、标签或正文…" data-search-input autocomplete="off">
+    </label>
+  </div>
+
+  <div class="results-line" data-reveal>
+    <span data-result-count aria-live="polite">{{POST_COUNT}} 篇文章</span>
+    <span class="results-rule" aria-hidden="true"></span>
+    <button class="reset-filter" type="button" data-reset-filter hidden>清除筛选</button>
+  </div>
+
+  <div class="post-grid" data-post-grid>
+    {{POSTS}}
+  </div>
+
+  <div class="no-results" data-no-results hidden>
+    <span class="no-results-mark" aria-hidden="true">∅</span>
+    <h3>没有找到相符的篇章</h3>
+    <p>换一个关键词，或清除标签筛选再试试。</p>
+    <button class="button button--line" type="button" data-reset-filter>重置筛选</button>
+  </div>
+</section>

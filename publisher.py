@@ -84,6 +84,8 @@ def files_for(post):
     images = Images()
     body, _ = build.markdown_to_html(post.content, "../")
     images.feed(body)
+    if post.content_en:
+        images.feed(build.markdown_to_html(post.content_en, "../")[0])
     if post.cover:
         images.handle_starttag("img", [("src", build.resolve_cover(post.cover, "../"))])
     paths = [article]

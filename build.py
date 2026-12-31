@@ -17,7 +17,8 @@ import shutil
 import sys
 import time
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from languages import en, language, ui, template, BIO, TAGS, SUBTITLES
 from datetime import date, datetime
 from pathlib import Path
 from urllib.parse import quote
@@ -45,6 +46,35 @@ SITE_TAGLINE = "ISLAND NOTES"
 SITE_DESCRIPTION = "你好，我是 Edward，现居成都，大概是个习惯把理性与浪漫摆在同一张书桌上的人。"
 AUTHOR = "Edward"
 SITE_LANGUAGE = "zh-CN"
+SECTIONS = {
+    "math": ("数学", "Mathematics", "竞赛题、证明与解题笔记"),
+    "music": ("音乐", "Music", "钢琴练习、聆听与创作"),
+    "photography": ("摄影", "Photography", "胶片、数码与城市光影"),
+    "code": ("编程", "Code", "从代码到工具的实践记录"),
+    "economics": ("经济与金融", "Economics & Finance", "市场、政策与资本的流动"),
+    "commentary": ("时评", "Commentary", "时事观察与公共议题"),
+    "essays": ("随笔", "Essays", "旧书、生活与岁末手记"),
+}
+# Preserve the original six source files. Explicit section metadata takes priority.
+ORIGINAL_SECTIONS = {
+    "reading-notes": "essays", "attention": "essays", "hello-world": "essays",
+    "2027": "essays", "python-static-site": "code", "css-variables": "code",
+}
+
+
+def section_key(value):
+    name = str(value or "").strip()
+    if not name or name == "none":
+        return ""
+    for key, (label, _, _) in SECTIONS.items():
+        if name in (label, key):
+            return key
+    raise BuildError(f"未知栏目：{name}")
+
+
+def section_name(key):
+    return SECTIONS[key][int(en())] if key else ui("未分类", "Uncategorized")
+
 SITE_URL = "https://edwardjustin.com"
 
 TOKEN_RE = re.compile(r"\{\{([A-Z0-9_]+)\}\}")
@@ -67,6 +97,11 @@ class Post:
     cover: str
     draft: bool
     content: str
+    section: str = ""
+    title_en: str = ""
+    summary_en: str = ""
+    content_en: str = ""
+    fallback: bool = False
     body_html: str = ""
     toc_html: str = ""
     reading_minutes: int = 1
@@ -78,6 +113,8 @@ class Post:
 
     @property
     def date_pretty(self) -> str:
+        if en():
+            return self.published.strftime("%B %d, %Y")
         return f"{self.published.year} 年 {self.published.month} 月 {self.published.day} 日"
 
     @property
@@ -86,7 +123,7 @@ class Post:
 
     @property
     def reading_label(self) -> str:
-        return f"{self.reading_minutes} 分钟阅读"
+        return f"{self.reading_minutes} " + ui("分钟阅读", "min read")
 
 
 @dataclass
@@ -238,10 +275,42 @@ def estimate_reading_minutes(word_count: int, text: str) -> int:
     return max(1, minutes)
 
 
+EN_MARKER = "<!-- edward:en -->"
+
+
+def split_translation(body):
+    chunks = re.split(r"(?m)^<!-- edward:en -->[ \t]*$", body)
+    if len(chunks) > 2:
+        raise BuildError("文章中存在多个英文分隔标记")
+    return chunks[0], chunks[1].strip() if len(chunks) == 2 else ""
+
+
+def localized(post):
+    use_en = bool(post.content_en and (en() or not post.content))
+    content = post.content_en if use_en else post.content
+    title = (post.title_en or post.title) if use_en else (post.title or post.title_en)
+    summary = post.summary_en if use_en else post.summary
+    words = count_words(content)
+    return replace(post, title=title or post.slug, summary=summary or make_summary(content),
+                   content=content, fallback=bool(content) and use_en != en(),
+                   tags=[TAGS.get(t, t) for t in post.tags] if en() else post.tags,
+                   word_count=words, reading_minutes=estimate_reading_minutes(words, content))
+
+
+def fallback_label(post):
+    if not post.fallback:
+        return ""
+    return '<span class="source-lang">' + ui("英文原文", "Chinese original") + '</span>'
+
+
+def asset_root(root):
+    return root + "../" if en() and root != "/" else root
+
+
 def post_from_payload(payload: dict[str, object]) -> Post:
     """Build a transient Post for the Studio's live preview."""
 
-    title = str(payload.get("title") or "未命名文章").strip()
+    title = str(payload.get("title") or payload.get("title_en") or "未命名文章").strip()
     slug = sanitize_slug(str(payload.get("slug") or "preview")) or "preview"
     tags_raw = payload.get("tags") or []
     if isinstance(tags_raw, str):
@@ -255,6 +324,10 @@ def post_from_payload(payload: dict[str, object]) -> Post:
     summary = str(payload.get("summary") or "").strip() or make_summary(content)
     post = Post(
         source=POSTS_DIR / "preview.md",
+        section=section_key(payload.get("section")),
+        title_en=str(payload.get("title_en") or "").strip(),
+        summary_en=str(payload.get("summary_en") or "").strip(),
+        content_en=str(payload.get("content_en") or "").strip(),
         slug=slug,
         title=title,
         published=_parse_date(payload.get("date"), date.today()),
@@ -276,6 +349,7 @@ def read_post(path: Path) -> Post:
         raise BuildError(f"{path.name}: 不是 UTF-8 编码") from exc
 
     meta, body = parse_front_matter(raw)
+    body, english_body = split_translation(body)
     stem = path.stem
     filename_match = re.match(r"^(\d{4}-\d{2}-\d{2})[-_](.+)$", stem)
     file_date = _parse_date(filename_match.group(1) if filename_match else None, date.today())
@@ -288,6 +362,8 @@ def read_post(path: Path) -> Post:
     heading_match = re.search(r"^#\s+(.+)$", body, flags=re.MULTILINE)
     fallback_title = heading_match.group(1).strip() if heading_match else slug.replace("-", " ")
     title = str(meta.get("title") or fallback_title).strip() or "未命名文章"
+    if not meta.get("title") and (english_body or meta.get("title_en")) and not heading_match:
+        title = ""
     if heading_match and not meta.get("title"):
         body = re.sub(r"^#\s+.+\n?", "", body, count=1, flags=re.MULTILINE).lstrip("\n")
 
@@ -302,6 +378,10 @@ def read_post(path: Path) -> Post:
     summary = str(meta.get("summary") or "").strip() or make_summary(content)
     return Post(
         source=path,
+        title_en=str(meta.get("title_en") or "").strip(),
+        summary_en=str(meta.get("summary_en") or "").strip(),
+        content_en=english_body,
+        section=section_key(meta.get("section", ORIGINAL_SECTIONS.get(slug))),
         slug=slug,
         title=title,
         published=published,
@@ -429,7 +509,7 @@ def title_markup(title: str) -> str:
 
 
 def card_markup(post: Post, root: str, index: int, featured: bool = False) -> str:
-    cover_url = resolve_cover(post.cover, root)
+    cover_url = resolve_cover(post.cover, asset_root(root))
     tone = (sum(ord(char) for char in post.slug) % 5) + 1
     classes = "post-card"
     if featured:
@@ -457,7 +537,7 @@ def card_markup(post: Post, root: str, index: int, featured: bool = False) -> st
     tag_html = "".join(
         f'<span class="card-tag">#{html.escape(tag)}</span>' for tag in visible_tags
     )
-    search_blob = " ".join([post.title, post.summary, " ".join(post.tags), strip_markdown(post.content)]).lower()
+    search_blob = " ".join([post.title, post.summary, section_name(post.section), " ".join(post.tags), strip_markdown(post.content)]).lower()
     return f"""
 <a class="{classes}" href="{root}posts/{quote(post.slug)}.html"
    data-words="{post.word_count}" data-tags="{html.escape('|'.join(post.tags), quote=True)}"
@@ -466,6 +546,8 @@ def card_markup(post: Post, root: str, index: int, featured: bool = False) -> st
   {cover}
   <div class="card-body">
     <div class="card-topline">
+      {(f'<span class="column-label">{section_name(post.section)}</span>' if post.section else "")}
+      {fallback_label(post)}
       <span class="card-date"><time datetime="{post.date_iso}">{post.date_short}</time></span>
       <span class="card-dot" aria-hidden="true"></span>
       <span class="card-reading">{post.reading_label}</span>
@@ -488,7 +570,7 @@ def tag_filters_markup(posts: list[Post]) -> str:
     ordered = sorted(counts.items(), key=lambda item: (-item[1], item[0]))
     buttons = [
         f'<button class="tag-pill is-active" type="button" data-filter="all" '
-        f'aria-pressed="true">全部 <span>{len(posts):02d}</span></button>'
+        f'aria-pressed="true">{ui("全部", "All")} <span>{len(posts):02d}</span></button>'
     ]
     for tag, count in ordered:
         buttons.append(
@@ -503,13 +585,16 @@ def post_pager_markup(posts: list[Post], index: int, root: str) -> str:
     newer = posts[index - 1] if index > 0 else None
 
     def link(post: Post | None, direction: str) -> str:
+        older_link = direction == "上一篇"
+        if en():
+            direction = "Older" if older_link else "Newer"
         if not post:
             return (
                 f'<span class="pager-link pager-link--empty" aria-hidden="true">'
-                f'<small>{direction}</small><span>没有更多了</span></span>'
+                f'<small>{direction}</small><span>{ui("没有更多了","No more posts")}</span></span>'
             )
-        arrow = "←" if direction == "上一篇" else "→"
-        arrow_pos = "start" if direction == "上一篇" else "end"
+        arrow = "←" if older_link else "→"
+        arrow_pos = "start" if older_link else "end"
         content = (
             f'<small>{direction}</small>'
             f'<strong>{html.escape(post.title)}</strong>'
@@ -525,7 +610,7 @@ def post_pager_markup(posts: list[Post], index: int, root: str) -> str:
         )
 
     return f"""
-<nav class="post-pager" aria-label="文章导航">
+<nav class="post-pager" aria-label="{ui("文章导航","Post navigation")}">
   {link(older, "上一篇")}
   {link(newer, "下一篇")}
 </nav>"""
@@ -537,7 +622,7 @@ def related_markup(post: Post, posts: list[Post], root: str) -> str:
     for other in posts:
         if other.slug == post.slug:
             continue
-        score = len(post_tags.intersection(other.tags))
+        score = len(post_tags.intersection(other.tags)) + (5 if post.section and post.section == other.section else 0)
         scored.append((score, int(other.published.strftime("%Y%m%d")), other))
     scored.sort(key=lambda item: (item[0], item[1]), reverse=True)
     related = [item[2] for item in scored[:3]]
@@ -554,10 +639,10 @@ def related_markup(post: Post, posts: list[Post], root: str) -> str:
             f"</a>"
         )
     return f"""
-<section class="related-section" aria-label="相关文章">
+<section class="related-section" aria-label="{ui("相关文章","Related posts")}">
   <div class="related-head">
     <p class="eyebrow"><span></span> KEEP READING</p>
-    <h2>继续读几页</h2>
+    <h2>{ui("继续读几页","Keep reading")}</h2>
   </div>
   <div class="related-grid">{"".join(cards)}</div>
 </section>"""
@@ -605,7 +690,7 @@ def read_template(name: str) -> str:
     path = TEMPLATES_DIR / name
     if not path.exists():
         raise BuildError(f"缺少模板：{path}")
-    return path.read_text(encoding="utf-8")
+    return template(path.read_text(encoding="utf-8"))
 
 
 def deployment_revision() -> str:
@@ -629,6 +714,7 @@ def base_mapping(
     html_theme: str = "light",
     html_attrs: str = "",
     og_type: str = "website",
+    route: str = "index.html",
 ) -> dict[str, str]:
     preview = 'data-preview="true"' in html_attrs
     revision = deployment_revision()
@@ -644,11 +730,18 @@ def base_mapping(
         "OG_TYPE": og_type,
         "SITE_NAME": html.escape(SITE_NAME),
         "SITE_TAGLINE": html.escape(SITE_TAGLINE),
-        "SITE_DESCRIPTION": html.escape(SITE_DESCRIPTION),
+        "SITE_DESCRIPTION": html.escape(ui(SITE_DESCRIPTION, BIO)),
         "AUTHOR": html.escape(AUTHOR),
-        "SITE_LANGUAGE": SITE_LANGUAGE,
+        "SITE_LANGUAGE": ui(SITE_LANGUAGE, "en"),
+        "ASSET_ROOT": asset_root(root),
+        "LANG_SWITCH": "" if preview else (
+            f'<a class="lang-switch" href="{root}{"../" if en() else "en/"}{route}" '
+            f'hreflang="{ui("en", "zh-CN")}" lang="{ui("en", "zh-CN")}" '
+            f'aria-label="{ui("Switch to English", "切换到中文")}">{ui("EN","中文")}</a>'
+        ),
         "YEAR": str(datetime.now().year),
         "ROOT": root,
+        "SECTION_CURRENT": ' aria-current="page"' if body_class == "page-sections" else "",
         "BODY_CLASS": body_class,
         "CONTENT": content,
         "THEME_SCRIPT": theme_script,
@@ -657,39 +750,81 @@ def base_mapping(
     }
 
 
+def render_writing(posts: list[Post], root: str, heading: str) -> str:
+    cards = "\n".join(card_markup(post, root, i + 1, featured=(i == 0))
+                      for i, post in enumerate(posts))
+    if not cards:
+        return f'<div class="shelf-empty"><p>{ui("暂无公开文章","No posts yet")}</p><a class="text-link" href="{root}index.html#writing">{ui("浏览全部文章","Browse all posts")} →</a></div>'
+    return apply_tokens(read_template("writing.html"), {
+        "LIST_HEADING": heading, "POSTS": cards, "TAG_FILTERS": tag_filters_markup(posts),
+        "POST_COUNT": f"{len(posts):02d}",
+        "TOTAL_WORDS": format_count(sum(post.word_count for post in posts)),
+    }, "writing.html")
+
+
+def render_sections(posts: list[Post], key: str = "") -> str:
+    root = "../" if key else ""
+    groups = {k: [p for p in posts if p.section == k] for k in SECTIONS}
+    name, en_title, description = SECTIONS.get(key, ("栏目", "Collections", "按主题翻阅文章"))
+    if en():
+        name, description = en_title, SUBTITLES.get(key, "Browse by subject")
+    tiles = []
+    for i, (k, (label, english, subtitle)) in enumerate(SECTIONS.items(), 1):
+        group = groups[k]
+        if en():
+            label, english, subtitle = english, f"NO. {i:02}", SUBTITLES[k]
+        current = ' aria-current="page"' if key == k else ""
+        tiles.append(f"""
+<a class="volume v-{k}" href="{root}sections/{k}.html"{current}>
+  <span class="volume-id">VOL. {i:02} <span>↗</span></span>
+  <span class="volume-art" aria-hidden="true"><svg viewBox="0 0 160 112"><use href="#art-{k}"/></svg></span>
+  <strong>{html.escape(label)}</strong><small>{html.escape(english)}</small>
+  <span class="volume-sub">{subtitle}</span>
+  <span class="volume-total">{len(group)} {ui("篇","post" if len(group)==1 else "posts")}</span>
+</a>""")
+    if key:
+        body = render_writing(groups[key], root, ui("本栏文章", "Posts"))
+    else:
+        rows = []
+        year = None
+        for post in posts:
+            if year != post.published.year:
+                year = post.published.year
+                rows.append(f'<h3>{year}</h3>')
+            terms = html.escape(" ".join([post.date_iso, post.title, section_name(post.section), *post.tags]), quote=True)
+            rows.append(f'<a class="archive-row" data-terms="{terms}" href="posts/{quote(post.slug)}.html">'
+                        f'<time datetime="{post.date_iso}">{post.published:%m.%d}</time>'
+                        f'<strong>{html.escape(post.title)} {fallback_label(post)}</strong>'
+                        f'<span>{section_name(post.section)}</span><i aria-hidden="true">↗</i></a>')
+        body = f"""
+<section class="year-list">
+  <header class="archive-head">
+    <h2>{ui("按年归档","Archive")}</h2><span aria-live="polite" data-archive-count>{len(posts)} {ui("篇","posts")}</span>
+    <input type="search" data-archive-search hidden aria-label="{ui("搜索归档","Search archive")}" placeholder="{ui("搜索年份、标题、栏目或标签","Year, title, collection or tag")}">
+  </header>
+  {"".join(rows)}
+  <p data-archive-empty hidden>{ui("没有匹配的文章。","No matching posts. ")}<button type="button" class="reset-filter" data-archive-reset>{ui("清除搜索","Clear search")}</button></p>
+</section>"""
+    content = apply_tokens(read_template("sections.html"), {
+        "NAME": html.escape(name), "EN": "FIELD NOTES" if en() else html.escape(en_title.upper()), "DESCRIPTION": description,
+        "BACK": f'<a class="text-link" href="../sections.html">← {ui("全部栏目","All collections")}</a>' if key else "",
+        "MODE": "bar" if key else "shelf", "VOLUMES": "".join(tiles), "LIST": body,
+    }, "sections.html")
+    mapping = base_mapping(page_title=f"{name} · {SITE_NAME}", description=description,
+                           body_class="page-sections", root=root, content=content,
+                           route=f"sections/{key}.html" if key else "sections.html")
+    return apply_tokens(read_template("base.html"), mapping, "base.html")
+
+
 def render_index(posts: list[Post]) -> str:
     root = ""
-    cards = "\n".join(
-        card_markup(post, root, index + 1, featured=(index == 0))
-        for index, post in enumerate(posts)
-    )
-    if not cards:
-        cards = """
-<div class="empty-posts">
-  <p class="eyebrow"><span></span> FIRST PAGE</p>
-  <h2>纸页还是空的。</h2>
-  <p>在 <code>posts/</code> 里写下第一篇文章，然后运行 <code>python build.py</code>。</p>
-</div>"""
-
-    total_words = sum(post.word_count for post in posts)
-    tag_count = len({tag for post in posts for tag in post.tags})
-    content = apply_tokens(
-        read_template("index.html"),
-        {
-            "POSTS": cards,
-            "TAG_FILTERS": tag_filters_markup(posts),
-            "POST_COUNT": f"{len(posts):02d}",
-            "TAG_COUNT": f"{tag_count:02d}",
-            "TOTAL_WORDS": format_count(total_words),
-            "ISSUE_DATE": datetime.now().strftime("%Y.%m"),
-            "SITE_DESCRIPTION": html.escape(SITE_DESCRIPTION),
-            "AUTHOR": html.escape(AUTHOR),
-        },
-        "index.html",
-    )
+    content = apply_tokens(read_template("index.html"), {
+        "WRITING": render_writing(posts, root, ui("文章手记","Latest writing")),
+        "SITE_DESCRIPTION": html.escape(ui(SITE_DESCRIPTION, BIO)), "AUTHOR": html.escape(AUTHOR),
+    }, "index.html")
     mapping = base_mapping(
-        page_title=f"{SITE_NAME} — {SITE_DESCRIPTION.split('。')[0]}。",
-        description=SITE_DESCRIPTION,
+        page_title=ui(f"{SITE_NAME} — {SITE_DESCRIPTION}", f"{SITE_NAME} — Notes from Chengdu"),
+        description=ui(SITE_DESCRIPTION, BIO),
         body_class="page-home",
         root=root,
         content=content,
@@ -706,8 +841,8 @@ def render_post_page(
     theme: str = "light",
 ) -> str:
     posts = posts or [post]
-    body_html, toc_html = markdown_to_html(post.content, root)
-    cover_url = resolve_cover(post.cover, root)
+    body_html, toc_html = markdown_to_html(post.content, asset_root(root))
+    cover_url = resolve_cover(post.cover, asset_root(root))
     cover_block = ""
     if cover_url:
         cover_block = f"""
@@ -717,9 +852,9 @@ def render_post_page(
 </figure>"""
 
     toc_block = ""
-    if toc_html:
+    if "<li" in toc_html:
         toc_block = f"""
-<aside class="toc-panel" aria-label="文章目录">
+<aside class="toc-panel" aria-label="{ui("文章目录","Contents")}">
   <p class="toc-label">ON THIS PAGE</p>
   <div class="toc">{toc_html}</div>
 </aside>"""
@@ -738,11 +873,17 @@ def render_post_page(
         read_template("post.html"),
         {
             "TITLE": title_markup(post.title),
+            "TEXT_LANG": ("zh-CN" if en() else "en") if post.fallback else ui("zh-CN","en"),
+            "FALLBACK": ('<p class="translation-notice">' +
+                         ui("暂无中文译文，以下为英文原文。", "An English translation isn’t available yet. The original Chinese text follows.") +
+                         '</p>') if post.fallback else "",
             "SUMMARY": html.escape(post.summary),
             "DATE_ISO": post.date_iso,
             "DATE_PRETTY": html.escape(post.date_pretty),
             "READING_MINUTES": str(post.reading_minutes),
             "WORD_COUNT": format_count(post.word_count),
+            "SECTION_LINK": (f'<a href="{root}sections/{post.section}.html">{section_name(post.section)}</a>'
+                             if post.section else f'<a href="{root}index.html#writing">FIELD NOTE</a>'),
             "TAGS": tags_markup(post.tags),
             "COVER_BLOCK": cover_block,
             "TOC_BLOCK": toc_block,
@@ -767,13 +908,15 @@ def render_post_page(
         html_theme="dark" if preview and theme == "dark" else "light",
         html_attrs=' data-preview="true"' if preview else "",
         og_type="article",
+        route=f"posts/{quote(post.slug)}.html",
     )
     return apply_tokens(read_template("base.html"), mapping, "base.html")
 
 
 def render_preview(payload: dict[str, object], theme: str = "light") -> str:
     post = post_from_payload(payload)
-    return render_post_page(post, preview=True, root="/", theme=theme)
+    with language(payload.get("language") == "en"):
+        return render_post_page(localized(post), preview=True, root="/", theme=theme)
 
 
 def render_404() -> str:
@@ -786,11 +929,11 @@ def render_404() -> str:
   <a class="button button--ink" href="index.html">回到首页 <span aria-hidden="true">→</span></a>
 </section>"""
     mapping = base_mapping(
-        page_title=f"未找到页面 · {SITE_NAME}",
-        description="你访问的页面不存在。",
+        page_title=ui("未找到页面","Page not found") + " · " + SITE_NAME,
+        description=ui("你访问的页面不存在。","Page not found."),
         body_class="page-error",
         root="",
-        content=content,
+        content=template(content),
     )
     return apply_tokens(read_template("base.html"), mapping, "base.html")
 
@@ -819,24 +962,24 @@ def build_site(include_drafts: bool = False) -> BuildResult:
             asset = static_target / name
             shutil.copyfile(asset, static_target / versioned_asset(asset))
 
-        rendered_posts: list[Post] = []
-        for post in posts:
-            post.body_html, post.toc_html = markdown_to_html(post.content, "../")
-            rendered_posts.append(post)
-
-        index_html = render_index(posts)
-        _write(temp_dir / "index.html", index_html)
-
-        for post in posts:
-            page = render_post_page(post, posts=posts, root="../")
-            _write(temp_dir / "posts" / f"{post.slug}.html", page)
+        for english in (False, True):
+            with language(english):
+                folder = temp_dir / "en" if english else temp_dir
+                edition = [localized(post) for post in posts]
+                _write(folder / "sections.html", render_sections(edition))
+                for key in SECTIONS:
+                    _write(folder / "sections" / f"{key}.html", render_sections(edition, key))
+                _write(folder / "index.html", render_index(edition))
+                for post in edition:
+                    page = render_post_page(post, posts=edition, root="../")
+                    _write(folder / "posts" / f"{post.slug}.html", page)
+                _write(folder / "404.html", render_404())
 
         # Do not distribute uploads belonging only to drafts.
         public_html = "\n".join(p.read_text("utf8") for p in temp_dir.rglob("*.html"))
         for upload in (static_target / "images").glob("upload-*"):
             if upload.is_file() and upload.name not in public_html:
                 upload.unlink()
-        _write(temp_dir / "404.html", render_404())
         _write(
             temp_dir / "_headers",
             """/*
@@ -868,6 +1011,12 @@ def build_site(include_drafts: bool = False) -> BuildResult:
             sitemap_urls = [site_url + "/"] + [
                 f"{site_url}/posts/{quote(post.slug)}" for post in posts
             ]
+            sitemap_urls.append(site_url + "/sections")
+            sitemap_urls.extend(f"{site_url}/sections/{key}" for key in SECTIONS
+                                if any(p.section == key for p in posts))
+            sitemap_urls += [site_url + "/en" + url[len(site_url):] for url in sitemap_urls
+                             if "/posts/" not in url]
+            sitemap_urls.extend(f"{site_url}/en/posts/{quote(post.slug)}" for post in posts if post.content_en)
             sitemap = [
                 '<?xml version="1.0" encoding="UTF-8"?>',
                 '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',

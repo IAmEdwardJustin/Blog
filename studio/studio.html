@@ -80,6 +80,7 @@
         <input type="search" data-sidebar-search placeholder="筛选标题或标签…" autocomplete="off">
       </label>
 
+      <select data-column-filter class="column-filter" aria-label="按栏目筛选文章"><option value="">全部栏目</option></select>
       <div class="sidebar-statusline">
         <span><strong data-stat-total>0</strong> 篇文章</span>
         <span class="server-state is-pending" data-server-state><i></i><span>连接中</span></span>
@@ -192,6 +193,13 @@
               <option value="draft">草稿 · 仅自己可见</option>
               <option value="publish">纳入下次生成</option>
             </select>
+            <label class="choose-column">栏目 <select data-column aria-label="所属栏目"><option value="">未分类</option></select></label>
+            <div class="edition-tabs" role="group" aria-label="编辑语言">
+              <button type="button" data-edition="zh" aria-pressed="true">中文</button>
+              <button type="button" data-edition="en" aria-pressed="false">English</button>
+            </div>
+            <button class="translation-import" type="button" data-import-en hidden>导入英文稿</button>
+            <input type="file" data-en-file accept=".txt,.md,.markdown" hidden>
             <span class="document-file" data-document-file>尚未保存</span>
             <span class="draft-badge" data-draft-badge hidden>草稿</span>
           </div>

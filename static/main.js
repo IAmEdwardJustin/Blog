@@ -3,6 +3,15 @@
   "use strict";
 
   var root = document.documentElement;
+  var english = root.lang === "en";
+  var switcher = document.querySelector(".lang-switch");
+  if (switcher) {
+    function updateLanguageLink() {
+      switcher.hash = ["#writing", "#about", "#comments"].includes(location.hash) ? location.hash : "";
+    }
+    window.addEventListener("hashchange", updateLanguageLink);
+    updateLanguageLink();
+  }
   var body = document.body;
   var isPreview = root.hasAttribute("data-preview");
   var reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -38,9 +47,9 @@
     themeButtons.forEach(function (button) {
       button.setAttribute(
         "aria-label",
-        theme === "dark" ? "切换到浅色主题" : "切换到深色主题"
+        theme === "dark" ? (english ? "Switch to light mode" : "切换到浅色主题") : (english ? "Switch to dark mode" : "切换到深色主题")
       );
-      button.setAttribute("title", theme === "dark" ? "浅色主题" : "深色主题");
+      button.setAttribute("title", theme === "dark" ? (english ? "Light theme" : "浅色主题") : (english ? "Dark theme" : "深色主题"));
     });
   }
 
@@ -94,7 +103,7 @@
     body.classList.remove("nav-open");
     if (navToggle) {
       navToggle.setAttribute("aria-expanded", "false");
-      navToggle.setAttribute("aria-label", "打开导航");
+      navToggle.setAttribute("aria-label", (english ? "Open menu" : "打开导航"));
     }
   }
 
@@ -104,7 +113,7 @@
       header.classList.toggle("nav-open", open);
       body.classList.toggle("nav-open", open);
       navToggle.setAttribute("aria-expanded", String(open));
-      navToggle.setAttribute("aria-label", open ? "关闭导航" : "打开导航");
+      navToggle.setAttribute("aria-label", open ? (english ? "Close menu" : "关闭导航") : (english ? "Open menu" : "打开导航"));
     });
   }
 
@@ -170,6 +179,44 @@
      Post filters and search
      --------------------------------------------------------------------- */
 
+  // Keep searches local to this history entry. Returning from an article restores the list.
+  function rememberList(values) {
+    try { history.replaceState(Object.assign({}, history.state, values), ""); } catch (_) {}
+  }
+
+  var archiveSearch = $("[data-archive-search]");
+  if (archiveSearch) {
+    var rows = $all(".archive-row");
+    var years = $all(".year-list h3");
+    archiveSearch.hidden = false;
+    archiveSearch.value = history.state?.archive || "";
+    function filterArchive() {
+      var terms = archiveSearch.value.trim().toLowerCase().split(/\s+/);
+      var visibleYears = new Set();
+      var count = 0;
+      rows.forEach(function (row) {
+        var text = row.dataset.terms.toLowerCase();
+        row.hidden = !terms.every(function (term) { return text.includes(term); });
+        if (!row.hidden) {
+          visibleYears.add($("time", row).dateTime.slice(0, 4));
+          count++;
+        }
+      });
+      years.forEach(function (year) { year.hidden = !visibleYears.has(year.textContent); });
+      $("[data-archive-count]").textContent = count + (english ? (count === 1 ? " post" : " posts") : " 篇");
+      $("[data-archive-empty]").hidden = count > 0;
+      rememberList({archive:archiveSearch.value});
+    }
+    archiveSearch.addEventListener("input", filterArchive);
+    $("[data-archive-reset]").onclick = function () {
+      archiveSearch.value = "";
+      filterArchive();
+      archiveSearch.focus();
+    };
+    window.addEventListener("pageshow", filterArchive);
+    filterArchive();
+  }
+
   var postGrid = $("[data-post-grid]");
 
   if (postGrid) {
@@ -179,9 +226,13 @@
     var resetButtons = $all("[data-reset-filter]");
     var resultCount = $("[data-result-count]");
     var noResults = $("[data-no-results]");
-    var activeTag = "all";
-    var activeQuery = "";
+    var storedList = history.state?.listing || {};
+    var activeTag = filterButtons.some(function (b) { return b.dataset.filter === storedList.tag; })
+      ? storedList.tag : "all";
+    var activeQuery = storedList.query || "";
+    searchInput.value = activeQuery;
     var sort = $("[data-sort]");
+    if (["old", "new", "long"].includes(storedList.sort)) sort.value = storedList.sort;
     var layouts = $all("[data-layout]");
     function setLayout(mode) {
       postGrid.classList.toggle("compact", mode === "list");
@@ -216,6 +267,7 @@
     });
 
     function syncFilters() {
+      rememberList({listing:{tag:activeTag,query:activeQuery,sort:sort.value}});
       var query = activeQuery.trim().toLowerCase();
       var visible = 0;
 
@@ -237,7 +289,7 @@
       });
 
       if (resultCount) {
-        resultCount.textContent = visible + " 篇文章";
+        resultCount.textContent = visible + (english ? (visible === 1 ? " post" : " posts") : " 篇文章");
       }
       if (noResults) {
         noResults.hidden = visible !== 0 || cards.length === 0;
@@ -326,8 +378,8 @@
     var button = document.createElement("button");
     button.type = "button";
     button.className = "code-copy";
-    button.innerHTML = copyIcon + "<span>复制</span>";
-    button.setAttribute("aria-label", "复制代码");
+    button.innerHTML = copyIcon + (english ? "<span>Copy</span>" : "<span>复制</span>");
+    button.setAttribute("aria-label", (english ? "Copy code" : "复制代码"));
     pre.appendChild(button);
 
     var resetTimer;
@@ -335,11 +387,11 @@
       var text = code.textContent || "";
       function showCopied(success) {
         button.classList.toggle("is-copied", success);
-        button.innerHTML = (success ? checkIcon : copyIcon) + "<span>" + (success ? "已复制" : "复制失败") + "</span>";
+        button.innerHTML = (success ? checkIcon : copyIcon) + "<span>" + (success ? (english ? "Copied" : "已复制") : (english ? "Copy failed" : "复制失败")) + "</span>";
         window.clearTimeout(resetTimer);
         resetTimer = window.setTimeout(function () {
           button.classList.remove("is-copied");
-          button.innerHTML = copyIcon + "<span>复制</span>";
+          button.innerHTML = copyIcon + (english ? "<span>Copy</span>" : "<span>复制</span>");
         }, 1800);
       }
 
@@ -371,7 +423,7 @@
     var anchor = document.createElement("a");
     anchor.className = "heading-anchor";
     anchor.href = "#" + heading.id;
-    anchor.setAttribute("aria-label", "链接到这一节");
+    anchor.setAttribute("aria-label", (english ? "Link to this section" : "链接到这一节"));
     anchor.textContent = "#";
     heading.appendChild(anchor);
   });
@@ -503,7 +555,7 @@
       var parsedDate = new Date(value);
       if (Number.isNaN(parsedDate.getTime())) return value;
       try {
-        return new Intl.DateTimeFormat("zh-CN", {
+        return new Intl.DateTimeFormat((english ? "en-US" : "zh-CN"), {
           year: "numeric",
           month: "short",
           day: "numeric",
@@ -539,7 +591,7 @@
       var top = document.createElement("header");
       top.className = "comment-top";
       var name = document.createElement("strong");
-      name.textContent = comment.author || "匿名读者";
+      name.textContent = comment.author || (english ? "Anonymous" : "匿名读者");
       var time = document.createElement("time");
       if (comment.created_at) time.setAttribute("datetime", comment.created_at);
       time.textContent = formatCommentDate(comment.created_at);
@@ -557,7 +609,7 @@
         var remove = document.createElement("button");
         remove.type = "button";
         remove.className = "comment-delete";
-        remove.textContent = "删除这条留言";
+        remove.textContent = (english ? "Delete comment" : "删除这条留言");
         remove.addEventListener("click", function () {
           deleteComment(comment.id, article, remove);
         });
@@ -573,7 +625,7 @@
       if (!commentList) return;
       var empty = document.createElement("div");
       empty.className = "comment-empty";
-      empty.textContent = "还没有留言。你可以成为第一个在这里留下回声的人。";
+      empty.textContent = (english ? "No comments yet. Be the first to write one." : "还没有留言。你可以成为第一个在这里留下回声的人。");
       commentList.replaceChildren(empty);
     }
 
@@ -584,11 +636,11 @@
       var text = document.createElement("span");
       text.textContent =
         message ||
-        "留言暂时没有加载出来。请确认站点已部署 Cloudflare Pages，并已绑定 D1。";
+        (english ? "Comments could not be loaded." : "留言暂时没有加载出来。请确认站点已部署 Cloudflare Pages，并已绑定 D1。");
       var retry = document.createElement("button");
       retry.type = "button";
       retry.className = "comment-retry";
-      retry.textContent = "重试";
+      retry.textContent = (english ? "Try again" : "重试");
       retry.addEventListener("click", loadComments);
       box.appendChild(text);
       box.appendChild(retry);
@@ -611,8 +663,8 @@
       }
       if (!response.ok) {
         var apiError = new Error(
-          (data && (data.error || data.message)) ||
-            "请求失败（HTTP " + response.status + "）"
+          (!english && data && (data.error || data.message)) ||
+            (english ? "Request failed (HTTP " : "请求失败（HTTP ") + response.status + (english ? ")" : "）")
         );
         apiError.status = response.status;
         apiError.detail = data && data.detail;
@@ -624,12 +676,12 @@
     async function loadComments() {
       if (!commentList) return;
       if (!commentsSlug) {
-        renderCommentError("这篇文章缺少 slug，暂时无法加载留言。");
+        renderCommentError((english ? "This post is missing its identifier." : "这篇文章缺少 slug，暂时无法加载留言。"));
         return;
       }
       commentList.setAttribute("aria-busy", "true");
       commentList.innerHTML =
-        '<div class="comment-loading"><span></span>正在翻找留言…</div>';
+        '<div class="comment-loading"><span></span>' + (english ? 'Loading comments…' : '正在翻找留言…') + '</div>';
       try {
         var data = await requestCommentApi(
           "/api/comments?slug=" + encodeURIComponent(commentsSlug)
@@ -645,8 +697,8 @@
           commentsMode.classList.toggle("is-local", data.mode === "local");
           commentsMode.textContent =
             data.mode === "local"
-              ? "本地模拟模式 · 留言只保存在这台电脑上。"
-              : "评论保存在 Cloudflare D1 数据库。";
+              ? (english ? "Local preview · Comments stay on this computer." : "本地模拟模式 · 留言只保存在这台电脑上。")
+              : (english ? "Comments are stored in Cloudflare D1." : "评论保存在 Cloudflare D1 数据库。");
         }
 
         if (comments.length === 0) {
@@ -663,8 +715,8 @@
         setCommentCount(0);
         renderCommentError(
           error && error.status === 503
-            ? "评论数据库还没有连接。请在 Cloudflare Pages 中绑定 D1，并执行 schema.sql。"
-            : "留言暂时没有加载出来。请通过 Cloudflare Pages 或 Local Studio 访问这个页面。"
+            ? (english ? "The comments database is not connected." : "评论数据库还没有连接。请在 Cloudflare Pages 中绑定 D1，并执行 schema.sql。")
+            : (english ? "Comments are unavailable. Try again later." : "留言暂时没有加载出来。请通过 Cloudflare Pages 或 Local Studio 访问这个页面。")
         );
       }
     }
@@ -673,10 +725,10 @@
       var tokens = readCommentTokens();
       var token = tokens[String(id)];
       if (!token) return;
-      if (!window.confirm("确定删除这条留言吗？删除后无法恢复。")) return;
+      if (!window.confirm((english ? "Delete this comment permanently?" : "确定删除这条留言吗？删除后无法恢复。"))) return;
 
       button.disabled = true;
-      setCommentStatus("正在删除…", "");
+      setCommentStatus((english ? "Deleting…" : "正在删除…"), "");
       try {
         await requestCommentApi("/api/comments", {
           method: "DELETE",
@@ -691,11 +743,11 @@
           setCommentCount(totalComments - 1);
           if (!totalComments) renderEmptyComments();
         }, 300);
-        setCommentStatus("留言已删除。", "success");
+        setCommentStatus((english ? "Comment deleted." : "留言已删除。"), "success");
       } catch (error) {
         button.disabled = false;
         setCommentStatus(
-          (error && error.message) || "删除失败，请稍后再试。",
+          (error && error.message) || (english ? "Unable to delete this comment. Try again later." : "删除失败，请稍后再试。"),
           "error"
         );
       }
@@ -724,16 +776,16 @@
         var author = (commentAuthor.value || "").trim();
         var content = (commentTextarea.value || "").trim();
         if (!author || !content) {
-          setCommentStatus("名字和留言内容都不能为空。", "error");
+          setCommentStatus((english ? "Enter both a name and a comment." : "名字和留言内容都不能为空。"), "error");
           return;
         }
         if (commentHoneypot && commentHoneypot.value) {
-          setCommentStatus("留言已收到。", "success");
+          setCommentStatus((english ? "Comment received." : "留言已收到。"), "success");
           commentForm.reset();
           return;
         }
 
-        setCommentStatus("正在发表…", "");
+        setCommentStatus((english ? "Posting…" : "正在发表…"), "");
         commentSubmit.disabled = true;
         try {
           var data = await requestCommentApi("/api/comments", {
@@ -768,11 +820,11 @@
           }
           commentTextarea.value = "";
           if (commentCounter) commentCounter.textContent = "0 / 2000";
-          setCommentStatus("留言已发表，谢谢你的回声。", "success");
+          setCommentStatus((english ? "Thanks for your comment." : "留言已发表，谢谢你的回声。"), "success");
         } catch (error) {
-          var message = (error && error.message) || "发表失败，请稍后再试。";
+          var message = (error && error.message) || (english ? "Unable to post. Please try again." : "发表失败，请稍后再试。");
           if (error && error.status === 429) {
-            message = "留言太频繁了，请稍后再试。";
+            message = (english ? "Please wait a minute before posting again." : "留言太频繁了，请稍后再试。");
           } else if (error && error.detail) {
             message += " " + error.detail;
           }
