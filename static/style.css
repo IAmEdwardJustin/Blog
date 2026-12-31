@@ -3384,3 +3384,6 @@ button {
  .hero-actions {gap:1rem}
 }
 
+
+.about-strip {scroll-margin-top:var(--header-h)}
+@media(min-width:761px){.hero .hero-lede {max-width:min(26rem,34vw);text-wrap:balance}}

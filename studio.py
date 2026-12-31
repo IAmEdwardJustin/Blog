@@ -262,6 +262,8 @@ def update_post(original_slug: str, payload: dict[str, object]) -> dict[str, obj
     new_path = target_path(str(data["date"]), str(data["slug"]))
 
     with MUTATION_LOCK:
+        if payload.get("version") and payload["version"] != hashlib.sha256(old_path.read_bytes()).hexdigest():
+            raise ApiError(409, "磁盘上的文章已变化，请保留编辑内容并重新核对。")
         if slug_exists(str(data["slug"]), exclude=old_path):
             raise ApiError(409, "Slug 已被使用", f"「{data['slug']}」已经对应另一篇文章。")
         if new_path.resolve() != old_path.resolve() and new_path.exists():
@@ -725,7 +727,7 @@ class StudioHandler(BaseHTTPRequestHandler):
                 result = create_local_comment(payload, self.client_address[0])
                 self._json(201, result)
                 return
-            if path in {"/api/publish", "/api/publish/config", "/api/publish/check"}:
+            if path in {"/api/publish", "/api/publish/check"}:
                 if self.headers.get("Origin") != "http://" + self.headers.get("Host", ""):
                     raise ApiError(403, "请从本机写作后台发布")
                 payload = self._read_json()
@@ -733,27 +735,25 @@ class StudioHandler(BaseHTTPRequestHandler):
                     cfg = publisher.settings()
                     if cfg != payload.get("target"):
                         raise ApiError(409, "发布目标已变更")
-                    self._json(200, {"live": publisher.live(cfg, str(payload.get("revision", "")))})
+                    self._json(200, {"live": publisher.live(str(payload.get("revision", "")))})
                     return
                 if not publisher.LOCK.acquire(False):
                     raise ApiError(409, "已有发布任务正在进行")
                 try:
-                    if path.endswith("/config"):
-                        self._json(200, publisher.configure(payload))
-                        return
                     cfg = publisher.settings()
                     if cfg != payload.get("target"):
                         raise ApiError(409, "发布目标已更改，请刷新后台后重试。")
                     slug = str(payload.get("slug") or "")
                     with MUTATION_LOCK:
-                        if slug:
-                            found = find_post(slug)
-                            if not found or found[1].draft or not found[1].content.strip():
-                                raise ApiError(400, "请选择一篇有正文且已保存为非草稿的文章。")
-                            if payload.get("version") != hashlib.sha256(found[0].read_bytes()).hexdigest():
-                                raise ApiError(409, "文章已被修改，请刷新后确认最新内容。")
+                        if not slug:
+                            raise ApiError(400, "请指定当前文章。")
+                        found = find_post(slug)
+                        if not found or found[1].draft or not found[1].content.strip():
+                            raise ApiError(400, "请选择一篇有正文且已保存为非草稿的文章。")
+                        if payload.get("version") != hashlib.sha256(found[0].read_bytes()).hexdigest():
+                            raise ApiError(409, "文章已被修改，请刷新后确认最新内容。")
                         result = site_builder.build_site(include_drafts=False)
-                        revision = publisher.push(cfg) if cfg["repo"] else ""
+                        revision = publisher.push(found[1])
                     self._json(200, {"posts": result.posts, "revision": revision})
                 finally:
                     publisher.LOCK.release()

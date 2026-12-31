@@ -1,17 +1,16 @@
 # HANDOFF — Edward's Notes
 
-## 一键发布
+## 当前生产环境与发布流程
 
-双击「启动写作后台.cmd」，写好标题和正文，点击右上角「发布到本地」。它会保存这篇文章、退出草稿状态、重新生成网站并给出文章链接。普通「保存」只更新本机文件。左栏可筛选全部文章、草稿和非草稿。
+- 正式站点为 https://edwardjustin.com ，Cloudflare Pages 项目名为 `blog`，默认域名为 `blog-1dq.pages.dev`。
+- 生产仓库为 https://github.com/IAmEdwardJustin/Blog ，生产分支为 `main`。Pages 从仓库根目录执行 `python -m pip install -r requirements.txt && python build.py`，Python 环境变量为 `PYTHON_VERSION=3.12`，输出目录为 `dist`。本地构建产物无需提交。
+- `SITE_URL` 使用正式域名。构建后检查 `dist/sitemap.xml` 与 `dist/robots.txt`，后者指向 https://edwardjustin.com/sitemap.xml 。
+- 生产 D1 为 `edward-notes-comments`，已执行 `schema.sql` 并绑定为 `DB`。在 Pages 的 Production 环境核对 `COMMENTS_IP_SALT` 和 `COMMENTS_ADMIN_TOKEN` 的密钥状态，不在源码或文档中记录实际值。
+- 日常写作在本机 Studio 进行，普通保存和本地构建不会推送。生产发布以 GitHub 的 main 分支为准。旧的 edward-pages 分支与 exit 0 设置不用于本站。
 
-### 首次连接公网
-
-1. 安装 Git 并确保 GitHub 账号有写入权限。用 GitHub 创建一个专用空仓库，在左栏「发布设置」填写 用户名/仓库名，点击「检查并保存」。按本机 Git 凭据管理器的提示登录。无需把密码或令牌写进博客。
-2. 检查所有非草稿文章。首次「发布到网站」会建立 edward-pages 分支，提交整个 dist、评论函数、版本号和分支标记。不要手动维护这个专用分支。未使用的 Studio 上传图片会被排除。手工放在 static 下的其他文件将公开。以前的提交仍可能含有历史文件。
-3. 在 Cloudflare Pages 中通过 Git 连接仓库，生产分支选 edward-pages，构建命令填 exit 0，输出目录填 dist，开启自动部署。该分支已包含构建产物，不需要 Python。评论数据库按本文 D1 章节配置，在本地源码目录运行建表命令。
-4. 回到「发布设置」填入项目的 pages.dev 地址。此后直接点击「发布到网站」，等待结果。后台仅在该地址返回本次版本号时显示已上线。切换文章或离开后台会停止核对，部署仍可能继续。若项目重定向到自定义域名，请在 Pages 查看部署状态。
-5. 改为草稿或删除后，下次发布任一非草稿文章会一并更新网站。发布失败时本机保存的文章可能已经变为非草稿，重试前请检查。切换回「仅本机」不会撤回已发布内容。目标配置保存在 .studio-publish.json，不进入发布仓库。
-
+- 「发布到网站」将当前文章转成非草稿，只提交该 Markdown 和正文、封面引用的新增 PNG、JPEG、GIF、WebP 图片。图片应放在 static/images 下。其他文章、源码、旧图修改和 dist 不会随这次操作提交。发布前检查 main、origin、暂存区与远端版本。改名、删除或冲突需要手动处理。若提交成功而推送未确认，请先查看 Git 状态和 GitHub 历史。
+- Studio 通过正式域名下的 studio-version.txt 核对 Pages 注入的 CF_PAGES_COMMIT_SHA。本地构建不写此文件。超时只表示尚未核实，不能据此判断部署失败。
+- 评论 POST 和普通 DELETE 要求 Origin 与请求地址同源。作者删除凭证放在 JSON 或 X-Delete-Token 请求头，管理员可用无 Origin 的 Authorization Bearer 请求。线上只读检查可用 /api/comments?slug=hello-world，写入测试使用隔离数据库。
 
 ## 本地新版使用说明
 
@@ -24,7 +23,7 @@
 
 最后更新：2026-12-31（Asia/Shanghai）
 
-## 原交接记录（以下为改版前状态，以顶部说明为准）
+## 原交接记录（以下为首次上线前的历史状态，当前配置以文首为准）
 
 项目已从零完成，位于：
 
@@ -269,5 +268,19 @@ python studio.py --no-browser
 开发。若接手者只看到代码而没有 Cloudflare 权限，应先完成本地复核，然后
 把部署清单交给用户，不要擅自修改架构或引入依赖。
 
+<details>
+<summary>历史记录：旧发布方案（已停用，请勿按此配置）</summary>
 
+## 一键发布
 
+双击「启动写作后台.cmd」，写好标题和正文，点击右上角「发布到本地」。它会保存这篇文章、退出草稿状态、重新生成网站并给出文章链接。普通「保存」只更新本机文件。左栏可筛选全部文章、草稿和非草稿。
+
+### 首次连接公网
+
+1. 安装 Git 并确保 GitHub 账号有写入权限。用 GitHub 创建一个专用空仓库，在左栏「发布设置」填写 用户名/仓库名，点击「检查并保存」。按本机 Git 凭据管理器的提示登录。无需把密码或令牌写进博客。
+2. 检查所有非草稿文章。首次「发布到网站」会建立 edward-pages 分支，提交整个 dist、评论函数、版本号和分支标记。不要手动维护这个专用分支。未使用的 Studio 上传图片会被排除。手工放在 static 下的其他文件将公开。以前的提交仍可能含有历史文件。
+3. 在 Cloudflare Pages 中通过 Git 连接仓库，生产分支选 edward-pages，构建命令填 exit 0，输出目录填 dist，开启自动部署。该分支已包含构建产物，不需要 Python。评论数据库按本文 D1 章节配置，在本地源码目录运行建表命令。
+4. 回到「发布设置」填入项目的 pages.dev 地址。此后直接点击「发布到网站」，等待结果。后台仅在该地址返回本次版本号时显示已上线。切换文章或离开后台会停止核对，部署仍可能继续。若项目重定向到自定义域名，请在 Pages 查看部署状态。
+5. 改为草稿或删除后，下次发布任一非草稿文章会一并更新网站。发布失败时本机保存的文章可能已经变为非草稿，重试前请检查。切换回「仅本机」不会撤回已发布内容。目标配置保存在 .studio-publish.json，不进入发布仓库。
+
+</details>

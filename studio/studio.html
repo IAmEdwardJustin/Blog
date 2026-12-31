@@ -105,7 +105,7 @@
           <svg class="icon"><use href="#i-build"/></svg>
           <span data-build-label>生成本地网站</span>
         </button>
-        <button class="publish-settings" data-open-publish type="button"><span data-target>仅本机</span><strong>发布设置 ⚙</strong></button>
+        <button class="publish-settings" data-open-publish type="button"><span data-target>main</span><strong>发布说明 ↗</strong></button>
       </footer>
     </aside>
 
@@ -148,7 +148,7 @@
             <span data-save-button-label>保存</span>
             <kbd>⌘S</kbd>
           </button>
-          <button class="primary-btn publish-main" data-publish type="button" disabled>发布到本地 ↑</button>
+          <button class="primary-btn publish-main" data-publish type="button" disabled>发布到网站 ↑</button>
         </div>
       </header>
 
@@ -334,24 +334,12 @@
   </div>
 
   <dialog class="publish-panel" data-publish-panel aria-labelledby="pub-heading">
-    <form data-target-form>
-      <button class="close-panel" data-close-publish type="button" aria-label="关闭">×</button>
-      <small>EDWARD’S NOTES　 /　 PUBLISH</small>
-      <h2 id="pub-heading">发布设置</h2>
-      <p>默认只生成本地网站。连接后，点击「发布到网站」会保存当前文章，并将全站非草稿页面、静态资源和评论接口提交到 GitHub。</p>
-      <label>GitHub 仓库<input name="repo" placeholder="用户名/博客专用仓库" autocomplete="off" required></label>
-      <label>Cloudflare Pages 项目名（可稍后填）<input name="project" placeholder="例如 edward-notes" autocomplete="off"></label>
-      <details><summary>第一次用？查看连接步骤</summary>
-        <ol>
-          <li><a href="https://github.com/new" target="_blank" rel="noopener">新建专用仓库 ↗</a>，填写仓库名并保存。首次发布时按 Git 提示登录。</li>
-          <li>发布一次，生成 <code>edward-pages</code> 分支。</li>
-          <li>在 <a href="https://dash.cloudflare.com/" target="_blank" rel="noopener">Cloudflare Pages ↗</a> 中连接该仓库，生产分支选 <code>edward-pages</code>，构建命令填 <code>exit 0</code>，输出目录填 <code>dist</code>。</li>
-          <li>回来填入项目名，即可自动核对上线结果。评论还需要绑定 D1，详见 README。</li>
-        </ol>
-      </details>
-      <p data-target-status role="status"></p>
-      <div class="config-actions"><button class="ghost-btn" data-local-only type="button">改为仅本机</button><button class="primary-btn" type="submit">检查并保存</button></div>
-    </form>
+    <button class="close-panel" data-close-publish type="button" aria-label="关闭">×</button>
+    <small>EDWARD’S NOTES　 /　 MAIN</small>
+    <h2 id="pub-heading">发布到 edwardjustin.com</h2>
+    <p>「保存」只写入本机。「发布到网站」会将当前文章转为非草稿，保存并提交这篇文章和它引用的新增图片，推送至 IAmEdwardJustin/Blog 的 main 分支。</p>
+    <p>Cloudflare Pages 从源码构建全站。发布后请等待版本核对。遇到冲突、改名或暂存内容时，请先检查 Git 状态。</p>
+    <a href="https://edwardjustin.com/" target="_blank" rel="noopener">打开正式网站 ↗</a>
   </dialog>
   <div class="toast-region" data-toast-region aria-live="polite" aria-atomic="false"></div>
 

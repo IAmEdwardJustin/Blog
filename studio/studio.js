@@ -336,7 +336,7 @@
   var target = null, publishing = false, filterMode = "all", checkId = 0;
   var publishButton = $("[data-publish]");
   var panel = $("[data-publish-panel]");
-  var form = $("[data-target-form]");
+
   var banner = $("[data-publish-result]");
 
   function showResult(text, url) {
@@ -348,30 +348,15 @@
   }
 
   function setTarget(value) {
+    if (value.branch !== "main" || value.repo !== "IAmEdwardJustin/Blog") throw new Error("发布目标不匹配");
     target = value;
-    $("[data-target]").textContent = value.repo || "仅本机";
-    publishButton.title = value.repo ? "保存并提交所有非草稿页面到 " + value.repo : "仅在本机生成，点击侧栏发布设置可连接网站";
+    $("[data-target]").textContent = value.branch;
+    publishButton.title = "保存当前文章并推送到 " + value.repo + " / " + value.branch;
     updateSaveControls();
   }
 
-  async function configure(local) {
-    var status = $("[data-target-status]");
-    status.textContent = local ? "切换中…" : "正在检查仓库访问权限…";
-    var data = local ? {} : Object.fromEntries(new FormData(form));
-    var controls = $$("button", form);
-    controls.forEach(function (button) { button.disabled = true; });
-    try {
-      setTarget(await api("/api/publish/config", {method:"POST",body:data}));
-      checkId++;
-      banner.hidden = true;
-      panel.close();
-      toast(local ? "已切换到本机" : "发布设置已保存", local ? "不会更改线上内容。" : "下次发布将提交到 " + target.repo, "success");
-    } catch (error) { status.textContent = formatError(error); }
-    finally { controls.forEach(function (button) { button.disabled = false; }); }
-  }
-
   async function verifyLive(id, cfg, revision, slug) {
-    var url = "https://" + cfg.project + ".pages.dev/posts/" + slug;
+    var url = cfg.site + "/posts/" + encodeURIComponent(slug);
     for (var i = 0; i < 18 && checkId === id; i++) {
       await new Promise(function (done) { setTimeout(done, 5000); });
       if (checkId !== id) return;
@@ -379,7 +364,7 @@
         var check = await api("/api/publish/check", {method:"POST", body:{target:cfg,revision:revision}});
         if (checkId !== id) return;
         if (check.live) {
-          showResult("已上线 · " + cfg.project + ".pages.dev", url);
+          showResult("已上线 · " + cfg.site, url);
           return;
         }
       } catch (_) { /* Temporary network failure. */ }
@@ -412,16 +397,10 @@
         return;
       }
       var slug = state.originalSlug;
-      showResult(cfg.repo ? "正在生成网站并提交到 " + cfg.repo + "…" : "正在生成本地页面…");
-      var result = await api("/api/publish", {method:"POST",body:{slug:slug,version:state.current.version,target:cfg}});
-      if (!cfg.repo) {
-        showResult("已发布到本机 · 共 " + result.posts + " 篇，尚未连接公网", "/site/posts/" + slug + ".html");
-      } else if (!cfg.project) {
-        showResult("已提交到 " + cfg.repo + " · 请在发布设置中补充 Pages 项目名以核对上线状态。");
-      } else {
-        showResult("已提交到 " + cfg.repo + " · 等待 Pages 上线…");
-        verifyLive(id, cfg, result.revision, slug);
-      }
+      showResult("正在构建并推送当前文章至 main…");
+      var result = await api("/api/publish", {method:"POST", body:{slug:slug, version:state.current.version, target:cfg}});
+      showResult("已推送 " + result.revision.slice(0, 8) + " · 等待 Pages 上线…");
+      verifyLive(id, cfg, result.revision, slug);
     } catch (error) {
       showResult("文章已保存，未确认发布成功。" + formatError(error));
     } finally {
@@ -433,7 +412,7 @@
 
   function updateSaveControls() {
     publishButton.disabled = !state.current || !target || state.saving || publishing || state.building;
-    publishButton.textContent = publishing ? "发布中…" : target && target.repo ? "发布到网站 ↑" : "发布到本地 ↑";
+    publishButton.textContent = publishing ? "发布中…" : "发布到网站 ↑";
     $("[data-open-publish]").disabled = publishing;
     els.deletePostButton.disabled = publishing || state.saving;
     els.buildButtons.forEach(function (b) { b.disabled = publishing || state.building; });
@@ -966,6 +945,7 @@
     var settings = options || {};
     if (!state.current || state.saving) return false;
     var payload = collectPayload();
+    if (!state.isNew) payload.version = state.current.version;
     if (!payload.title) {
       toast("还不能保存", "请先给文章写一个标题。", "error");
       els.titleInput.focus();
@@ -1007,6 +987,7 @@
         syncMetadataFromPost(post);
         setSaveStatus("saved", "已保存 · " + formatClock(state.lastSavedAt));
       } else {
+        state.current.version = post.version;
         state.current.filename = post.filename;
         state.current.slug = post.slug;
         state.dirty = true;
@@ -1519,15 +1500,8 @@
   function bindEvents() {
     publishButton.onclick = publish;
     $("[data-dismiss-publish]").onclick = function () { checkId++; banner.hidden = true; };
-    $("[data-open-publish]").onclick = function () {
-      form.elements.repo.value = target?.repo || "";
-      form.elements.project.value = target?.project || "";
-      $("[data-target-status]").textContent = "";
-      panel.showModal();
-    };
+    $("[data-open-publish]").onclick = function () { panel.showModal(); };
     $("[data-close-publish]").onclick = function () { panel.close(); };
-    $("[data-local-only]").onclick = function () { configure(true); };
-    form.onsubmit = function (event) { event.preventDefault(); configure(false); };
     $$("[data-filter-posts]").forEach(function (button) {
       button.onclick = function () {
         filterMode = button.dataset.filterPosts;
@@ -1764,7 +1738,7 @@
     setSaveStatus("", "就绪");
 
     try { setTarget(await api("/api/publish")); }
-    catch (_) { toast("未读取到发布设置", "请重启新版后台，或重新配置发布目标。", "error"); }
+    catch (_) { toast("未读取到发布设置", "请从 main 仓库重新启动后台。", "error"); }
     var loaded = await loadPosts();
     if (loaded && await restore()) return;
     if (loaded && state.posts.length > 0) {

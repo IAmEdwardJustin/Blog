@@ -48,26 +48,19 @@ function cleanAuthor(value) {
   return String(value || "")
     .replace(/[\u0000-\u001f\u007f]/g, " ")
     .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, MAX_NAME);
+    .trim();
 }
 
 function cleanContent(value) {
   return String(value || "")
     .replace(/\r\n?/g, "\n")
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "")
-    .trim()
-    .slice(0, MAX_CONTENT);
+    .trim();
 }
 
 function isSameOrigin(request) {
   const origin = request.headers.get("Origin");
-  if (!origin) return true;
-  try {
-    return new URL(origin).origin === new URL(request.url).origin;
-  } catch {
-    return false;
-  }
+  return origin === new URL(request.url).origin;
 }
 
 function tooLarge(request) {
@@ -77,15 +70,23 @@ function tooLarge(request) {
 
 async function readJson(request) {
   const contentType = request.headers.get("Content-Type") || "";
-  if (!contentType.toLowerCase().includes("application/json")) {
+  if (contentType.split(";")[0].trim().toLowerCase() !== "application/json") {
     throw new Error("UNSUPPORTED_CONTENT_TYPE");
   }
-  const body = await request.text();
-  if (new TextEncoder().encode(body).byteLength > MAX_BODY_BYTES) {
-    const error = new Error("BODY_TOO_LARGE");
-    error.status = 413;
-    throw error;
+  const reader = request.body?.getReader();
+  const decoder = new TextDecoder();
+  let body = "", size = 0;
+  while (reader) {
+    const {value, done} = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_BODY_BYTES) {
+      await reader.cancel();
+      throw Object.assign(new Error("BODY_TOO_LARGE"), {status: 413});
+    }
+    body += decoder.decode(value, {stream:true});
   }
+  body += decoder.decode();
   try {
     const payload = JSON.parse(body);
     if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
@@ -218,6 +219,7 @@ export async function onRequestPost(context) {
     payload = await readJson(request);
   } catch (error) {
     if (error.status === 413) return fail(413, "留言内容过大");
+    if (error.status === 400) return fail(400, "JSON 格式不正确");
     return fail(415, "请使用 application/json 提交留言");
   }
 
@@ -227,6 +229,9 @@ export async function onRequestPost(context) {
     return json({ ok: true, accepted: true }, 202);
   }
 
+  if (![payload.slug, payload.author, payload.content].every(value => typeof value === "string")) {
+    return fail(400, "留言字段必须为文本");
+  }
   const slug = cleanSlug(payload.slug);
   const author = cleanAuthor(payload.author);
   const content = cleanContent(payload.content);
@@ -240,33 +245,22 @@ export async function onRequestPost(context) {
 
   try {
     const fingerprint = await clientFingerprint(request, env);
-    if (fingerprint) {
-      const since = new Date(Date.now() - RATE_WINDOW_MS).toISOString();
-      const recent = await env.DB.prepare(
-        "SELECT COUNT(*) AS total FROM comments WHERE ip_hash = ? AND created_at >= ?"
-      )
-        .bind(fingerprint, since)
-        .first();
-      if (Number(recent?.total || 0) >= RATE_LIMIT) {
-        return json(
-          { error: "留言太频繁了", detail: "请稍等一分钟再试。" },
-          429,
-          { "Retry-After": "60" }
-        );
-      }
-    }
-
+    const since = new Date(Date.now() - RATE_WINDOW_MS).toISOString();
     const deleteToken = newToken();
     const deleteTokenHash = await sha256Hex(deleteToken);
     const createdAt = new Date().toISOString();
     const result = await env.DB.prepare(
       `INSERT INTO comments
          (post_slug, author, content, delete_token_hash, ip_hash, created_at)
-       VALUES (?, ?, ?, ?, ?, ?)`
+       SELECT ?, ?, ?, ?, ?, ?
+       WHERE (SELECT COUNT(*) FROM comments WHERE ip_hash = ? AND created_at >= ?) < ?`
     )
-      .bind(slug, author, content, deleteTokenHash, fingerprint, createdAt)
+      .bind(slug, author, content, deleteTokenHash, fingerprint, createdAt, fingerprint, since, RATE_LIMIT)
       .run();
 
+    if (result.meta?.changes === 0) {
+      return json({ error: "留言太频繁了", detail: "请稍等一分钟再试。" }, 429, { "Retry-After": "60" });
+    }
     const id = Number(result?.meta?.last_row_id);
     if (!id) {
       return fail(500, "留言保存后没有返回编号");
@@ -299,7 +293,13 @@ export async function onRequestPost(context) {
 
 export async function onRequestDelete(context) {
   const { request, env } = context;
-  if (!isSameOrigin(request)) {
+  const authorization = request.headers.get("Authorization") || "";
+  const bearer = /^Bearer (\S+)$/i.exec(authorization)?.[1];
+  const admin = bearer || request.headers.get("X-Admin-Token");
+  const isAdmin = Boolean(env?.COMMENTS_ADMIN_TOKEN && admin &&
+    timingSafeEqual(env.COMMENTS_ADMIN_TOKEN, admin));
+  const adminCLI = !request.headers.has("Origin") && bearer && isAdmin;
+  if (!isSameOrigin(request) && !adminCLI) {
     return fail(403, "不允许跨站删除留言");
   }
   if (databaseUnavailable(env)) {
@@ -312,34 +312,23 @@ export async function onRequestDelete(context) {
   if (request.body) {
     try {
       payload = await readJson(request);
-    } catch {
+    } catch (error) {
+      if (error.status === 413) return fail(413, "请求内容过大");
       return fail(400, "删除请求格式不正确");
     }
   }
 
   const rawId = payload.id ?? url.searchParams.get("id");
-  const id = Number.parseInt(String(rawId || ""), 10);
-  if (!Number.isInteger(id) || id <= 0) {
+  const id = Number(rawId);
+  if (!["number","string"].includes(typeof rawId) || !/^[1-9]\d*$/.test(String(rawId)) || !Number.isSafeInteger(id)) {
     return fail(400, "留言编号无效");
   }
-
-  const authorization = request.headers.get("Authorization") || "";
-  const adminHeader = authorization.toLowerCase().startsWith("bearer ")
-    ? authorization.slice(7).trim()
-    : request.headers.get("X-Admin-Token") || "";
-  const configuredAdmin = env.COMMENTS_ADMIN_TOKEN || "";
-  const isAdmin = Boolean(
-    configuredAdmin &&
-      adminHeader &&
-      timingSafeEqual(configuredAdmin, adminHeader)
-  );
 
   const token =
     payload.token ||
     request.headers.get("X-Delete-Token") ||
-    url.searchParams.get("token") ||
     "";
-  if (!isAdmin && !token) {
+  if (!isAdmin && (typeof token !== "string" || !token)) {
     return fail(403, "缺少删除凭证");
   }
 

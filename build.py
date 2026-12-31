@@ -10,6 +10,7 @@ import argparse
 import html
 import json
 import math
+import os
 import re
 import shutil
 import sys
@@ -40,13 +41,10 @@ DIST_DIR = BASE_DIR / "dist"
 
 SITE_NAME = "Edward's Notes"
 SITE_TAGLINE = "ISLAND NOTES"
-SITE_DESCRIPTION = "关于设计、代码与日常生活的个人笔记。慢一点写，认真一点读。"
+SITE_DESCRIPTION = "你好，我是 Edward，现居成都，大概是个习惯把理性与浪漫摆在同一张书桌上的人。"
 AUTHOR = "Edward"
 SITE_LANGUAGE = "zh-CN"
-# Set this after your first deployment to generate a standards-compliant
-# sitemap.xml and the Sitemap line in robots.txt, for example:
-# SITE_URL = "https://notes.example.com"
-SITE_URL = ""
+SITE_URL = "https://edwardjustin.com"
 
 TOKEN_RE = re.compile(r"\{\{([A-Z0-9_]+)\}\}")
 FRONT_MATTER_RE = re.compile(r"\A---[ \t]*\n(.*?)\n---[ \t]*(?:\n|\Z)", re.DOTALL)
@@ -830,12 +828,15 @@ def build_site(include_drafts: bool = False) -> BuildResult:
   Cache-Control: public, max-age=3600
 """,
         )
+        revision = os.environ.get("CF_PAGES_COMMIT_SHA", "")
+        if re.fullmatch("[a-f0-9]{40}", revision):
+            _write(temp_dir / "studio-version.txt", revision)
         robots = "User-agent: *\nAllow: /\n"
         if SITE_URL.strip():
             site_url = SITE_URL.strip().rstrip("/")
             robots += f"\nSitemap: {site_url}/sitemap.xml\n"
             sitemap_urls = [site_url + "/"] + [
-                f"{site_url}/posts/{quote(post.slug)}.html" for post in posts
+                f"{site_url}/posts/{quote(post.slug)}" for post in posts
             ]
             sitemap = [
                 '<?xml version="1.0" encoding="UTF-8"?>',
