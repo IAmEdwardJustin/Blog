@@ -735,7 +735,8 @@ class StudioHandler(BaseHTTPRequestHandler):
                     cfg = publisher.settings()
                     if cfg != payload.get("target"):
                         raise ApiError(409, "发布目标已变更")
-                    self._json(200, {"live": publisher.live(str(payload.get("revision", "")))})
+                    live = publisher.live(str(payload.get("revision", "")), str(payload.get("slug", "")))
+                    self._json(200, {"live": live})
                     return
                 if not publisher.LOCK.acquire(False):
                     raise ApiError(409, "已有发布任务正在进行")

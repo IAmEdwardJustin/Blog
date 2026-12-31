@@ -129,13 +129,20 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def live(revision):
-    if not re.fullmatch("[a-f0-9]{40}", revision):
+def live(revision, slug):
+    if not re.fullmatch("[a-f0-9]{40}", revision) or not slug or build.sanitize_slug(slug) != slug:
         return False
-    url = build.SITE_URL + "/studio-version.txt?v=" + quote(revision)
+    opener = urllib.request.build_opener(NoRedirect)
+    marker = f'data-deploy="{revision}"'.encode("ascii")
     try:
-        with urllib.request.build_opener(NoRedirect).open(url, timeout=5) as response:
-            return response.read(128) == revision.encode("ascii")
+        # Use the same public URLs as readers. A cache-busted status file
+        # can update before the actual pages reach this location.
+        for path in ("/", "/posts/" + quote(slug, safe="")):
+            with opener.open(build.SITE_URL + path, timeout=5) as response:
+                if response.status != 200 or marker not in response.read(1024):
+                    return False
+        with opener.open(build.SITE_URL + "/studio-version.txt", timeout=5) as response:
+            return response.status == 200 and response.read(128) == revision.encode("ascii")
     except OSError:
         return False
 

@@ -9,7 +9,7 @@
 - 日常写作在本机 Studio 进行，普通保存和本地构建不会推送。生产发布以 GitHub 的 main 分支为准。旧的 edward-pages 分支与 exit 0 设置不用于本站。
 
 - 「发布到网站」将当前文章转成非草稿，只提交该 Markdown 和正文、封面引用的新增 PNG、JPEG、GIF、WebP 图片。图片应放在 static/images 下。其他文章、源码、旧图修改和 dist 不会随这次操作提交。发布前检查 main、origin、暂存区与远端版本。改名、删除或冲突需要手动处理。若提交成功而推送未确认，请先查看 Git 状态和 GitHub 历史。
-- Studio 通过正式域名下的 studio-version.txt 核对 Pages 注入的 CF_PAGES_COMMIT_SHA。本地构建不写此文件。超时只表示尚未核实，不能据此判断部署失败。
+- Studio 对照正式域名首页、当前文章和 studio-version.txt，三者均匹配 Pages 注入的 CF_PAGES_COMMIT_SHA 才显示已上线。静态页面引用按文件内容生成的 CSS 和 JS 文件名。本地构建不写此文件。超时只表示尚未核实，不能据此判断部署失败。
 - 评论 POST 和普通 DELETE 要求 Origin 与请求地址同源。作者删除凭证放在 JSON 或 X-Delete-Token 请求头，管理员可用无 Origin 的 Authorization Bearer 请求。线上只读检查可用 /api/comments?slug=hello-world，写入测试使用隔离数据库。
 
 ## 本地新版使用说明

@@ -361,7 +361,7 @@
       await new Promise(function (done) { setTimeout(done, 5000); });
       if (checkId !== id) return;
       try {
-        var check = await api("/api/publish/check", {method:"POST", body:{target:cfg,revision:revision}});
+        var check = await api("/api/publish/check", {method:"POST", body:{target:cfg,revision:revision,slug:slug}});
         if (checkId !== id) return;
         if (check.live) {
           showResult("已上线 · " + cfg.site, url);

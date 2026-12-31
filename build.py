@@ -7,6 +7,7 @@ Only Python's standard library and the `markdown` package are used.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import html
 import json
 import math
@@ -607,6 +608,16 @@ def read_template(name: str) -> str:
     return path.read_text(encoding="utf-8")
 
 
+def deployment_revision() -> str:
+    value = os.environ.get("CF_PAGES_COMMIT_SHA", "")
+    return value if re.fullmatch("[a-f0-9]{40}", value) else ""
+
+
+def versioned_asset(path: Path) -> str:
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+    return f"{path.stem}.{digest}{path.suffix}"
+
+
 def base_mapping(
     *,
     page_title: str,
@@ -619,7 +630,13 @@ def base_mapping(
     html_attrs: str = "",
     og_type: str = "website",
 ) -> dict[str, str]:
+    preview = 'data-preview="true"' in html_attrs
+    revision = deployment_revision()
+    if revision and not preview:
+        html_attrs += f' data-deploy="{revision}"'
     return {
+        "STYLE_FILE": "style.css" if preview else versioned_asset(STATIC_DIR / "style.css"),
+        "SCRIPT_FILE": "main.js" if preview else versioned_asset(STATIC_DIR / "main.js"),
         "PAGE_TITLE": html.escape(page_title),
         "META_DESCRIPTION": html.escape(description, quote=True),
         "OG_TITLE": html.escape(page_title, quote=True),
@@ -797,6 +814,10 @@ def build_site(include_drafts: bool = False) -> BuildResult:
         if not STATIC_DIR.exists():
             raise BuildError(f"找不到静态资源目录：{STATIC_DIR}")
         shutil.copytree(STATIC_DIR, static_target)
+        # Keep original URLs working for older pages and Studio previews.
+        for name in ("style.css", "main.js"):
+            asset = static_target / name
+            shutil.copyfile(asset, static_target / versioned_asset(asset))
 
         rendered_posts: list[Post] = []
         for post in posts:
@@ -824,12 +845,21 @@ def build_site(include_drafts: bool = False) -> BuildResult:
   X-Frame-Options: SAMEORIGIN
   Permissions-Policy: camera=(), microphone=(), geolocation=()
 
+/studio-version.txt
+  Cache-Control: no-store
+
+/robots.txt
+  Cache-Control: no-cache, must-revalidate
+
+/sitemap.xml
+  Cache-Control: no-cache, must-revalidate
+
 /static/*
   Cache-Control: public, max-age=3600
 """,
         )
-        revision = os.environ.get("CF_PAGES_COMMIT_SHA", "")
-        if re.fullmatch("[a-f0-9]{40}", revision):
+        revision = deployment_revision()
+        if revision:
             _write(temp_dir / "studio-version.txt", revision)
         robots = "User-agent: *\nAllow: /\n"
         if SITE_URL.strip():
