@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 675" width="1200" height="675">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#101814"/>
+      <stop offset="1" stop-color="#1b2b23"/>
+    </linearGradient>
+    <linearGradient id="beam" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#d6a157" stop-opacity="0"/>
+      <stop offset=".5" stop-color="#d6a157" stop-opacity=".42"/>
+      <stop offset="1" stop-color="#d6a157" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="noise">
+      <feTurbulence type="fractalNoise" baseFrequency=".8" numOctaves="2" stitchTiles="stitch"/>
+      <feColorMatrix type="saturate" values="0"/>
+      <feComponentTransfer><feFuncA type="linear" slope=".12"/></feComponentTransfer>
+    </filter>
+  </defs>
+  <rect width="1200" height="675" fill="url(#bg)"/>
+  <path d="M0 214h1200v2H0z" fill="url(#beam)"/>
+  <g fill="#d9e4d6" font-family="Consolas, monospace" font-size="16">
+    <g opacity=".36">
+      <text x="96" y="142">$ python build.py</text>
+      <text x="96" y="178">scanning posts/ .......................... 05</text>
+      <text x="96" y="204">rendering markdown ...................... ok</text>
+      <text x="96" y="230">copying static assets ................... ok</text>
+      <text x="96" y="256">writing dist/ ........................... 19 files</text>
+    </g>
+    <text x="96" y="334" font-size="64" font-family="Georgia, serif" fill="#f0e7d5">build complete.</text>
+    <text x="100" y="376" fill="#d6a157" font-size="14" letter-spacing="3">HAND-BUILT WITH PYTHON</text>
+    <g opacity=".28" font-size="13">
+      <text x="96" y="470">├── posts/</text>
+      <text x="96" y="494">├── templates/</text>
+      <text x="96" y="518">├── static/</text>
+      <text x="96" y="542">├── studio/</text>
+      <text x="96" y="566">└── dist/</text>
+    </g>
+  </g>
+  <g fill="#d6a157">
+    <rect x="96" y="284" width="30" height="3" opacity=".8"/>
+    <rect x="896" y="306" width="208" height="1" opacity=".25"/>
+    <rect x="896" y="326" width="138" height="1" opacity=".18"/>
+    <circle cx="1004" cy="170" r="3" opacity=".7"/>
+  </g>
+  <g fill="none" stroke="#d6a157" stroke-opacity=".33">
+    <circle cx="1004" cy="170" r="74"/>
+    <circle cx="1004" cy="170" r="122" stroke-dasharray="2 8"/>
+    <path d="M884 170h240M1004 50v240"/>
+  </g>
+  <g fill="#d9e4d6" opacity=".22">
+    <circle cx="1148" cy="620" r="1.4"/>
+    <circle cx="76" cy="618" r="1.4"/>
+    <circle cx="1120" cy="64" r="1"/>
+  </g>
+  <rect x="54" y="54" width="1092" height="567" fill="none" stroke="#d9e4d6" stroke-opacity=".16"/>
+  <rect width="1200" height="675" filter="url(#noise)" opacity=".55"/>
+</svg>

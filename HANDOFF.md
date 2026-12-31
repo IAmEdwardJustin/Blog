@@ -1,0 +1,273 @@
+# HANDOFF — Edward's Notes
+
+## 一键发布
+
+双击「启动写作后台.cmd」，写好标题和正文，点击右上角「发布到本地」。它会保存这篇文章、退出草稿状态、重新生成网站并给出文章链接。普通「保存」只更新本机文件。左栏可筛选全部文章、草稿和非草稿。
+
+### 首次连接公网
+
+1. 安装 Git 并确保 GitHub 账号有写入权限。用 GitHub 创建一个专用空仓库，在左栏「发布设置」填写 用户名/仓库名，点击「检查并保存」。按本机 Git 凭据管理器的提示登录。无需把密码或令牌写进博客。
+2. 检查所有非草稿文章。首次「发布到网站」会建立 edward-pages 分支，提交整个 dist、评论函数、版本号和分支标记。不要手动维护这个专用分支。未使用的 Studio 上传图片会被排除。手工放在 static 下的其他文件将公开。以前的提交仍可能含有历史文件。
+3. 在 Cloudflare Pages 中通过 Git 连接仓库，生产分支选 edward-pages，构建命令填 exit 0，输出目录填 dist，开启自动部署。该分支已包含构建产物，不需要 Python。评论数据库按本文 D1 章节配置，在本地源码目录运行建表命令。
+4. 回到「发布设置」填入项目的 pages.dev 地址。此后直接点击「发布到网站」，等待结果。后台仅在该地址返回本次版本号时显示已上线。切换文章或离开后台会停止核对，部署仍可能继续。若项目重定向到自定义域名，请在 Pages 查看部署状态。
+5. 改为草稿或删除后，下次发布任一非草稿文章会一并更新网站。发布失败时本机保存的文章可能已经变为非草稿，重试前请检查。切换回「仅本机」不会撤回已发布内容。目标配置保存在 .studio-publish.json，不进入发布仓库。
+
+
+## 本地新版使用说明
+
+1. Windows 双击「启动写作后台.cmd」，保持启动窗口打开。启动器使用独立端口，浏览器会打开 http://127.0.0.1:18647/ 。
+2. 选择「写一篇新文章」，或导入可信的 UTF-8 Markdown / TXT 文件（不超过 2 MB）。导入会新建草稿，支持本项目的文章头。外部图片需另行上传。正文区可粘贴截图。底部可在自动换行和行号之间切换。
+3. 按 Ctrl+S 保存到 posts。标题上方的下拉框控制该篇文章是否进入网站。选「纳入下次生成」并保存后，点「生成本地网站」和「查看生成的网站」。本地生成不会发布到互联网。
+4. 浏览器只保留最近一份未保存的修改，同一浏览器、地址和端口重新打开时可恢复为新草稿。避免多窗口同时编辑。清除浏览器数据会移除暂存，请及时保存。
+5. 首页按 / 搜索，可组合正文关键词并按标签筛选，按发布时间或字数排序。卡片和列表偏好保存在当前浏览器。
+
+
+最后更新：2026-12-31（Asia/Shanghai）
+
+## 原交接记录（以下为改版前状态，以顶部说明为准）
+
+项目已从零完成，位于：
+
+```text
+C:\Users\q1778\OneDrive\文档\DeepSeek\Edward's Website\my-blog
+```
+
+状态：**代码完成，本地端到端验证通过；尚未实际部署到线上 Cloudflare Pages。**
+
+交付内容：
+
+- 高颜值静态博客前台（原生 HTML / CSS / JS）
+- 本地写作后台 Local Studio（文章管理 + 分屏 Markdown 编辑器 + iframe 实时预览）
+- 自建评论系统（Cloudflare Pages Functions + D1，无 npm 依赖）
+- 5 篇示例文章、5 张手绘 SVG 封面
+- 已构建的 `dist/`（5 篇文章，18 个文件）
+
+下一个 AI 请先读本文件，再读 `README.md`。
+
+## 必须保持的技术约束
+
+1. **禁止任何前端框架或 UI 库**：不能引入 React、Vue、Tailwind、Bootstrap、
+   jQuery、Alpine、htmx、图标字体等。前台、Studio、评论区都必须是原生
+   HTML/CSS/Vanilla JS。
+2. Python 端只允许标准库 + `markdown`（见 `requirements.txt`）。
+3. 线上评论后端必须是 `functions/` 下的原生 Pages Functions，直接操作
+   `env.DB`，不新增 npm 依赖。
+4. **预览一致性是核心设计**：Studio 预览必须继续复用
+   `build.render_post_page()` 与 `static/style.css`，不要另写一套 Markdown
+   渲染器或预览样式。
+5. `studio.py` 只能监听 loopback（当前固定 `127.0.0.1`），不能公网部署。
+
+## 架构与数据流
+
+### 1. 静态构建
+
+```text
+posts/*.md
+  -> build.py: 解析 front matter + markdown 扩展
+  -> templates/base.html + index.html / post.html
+  -> dist/index.html + dist/posts/*.html
+  -> 复制 static/*、生成 404 / robots / _headers / .nojekyll
+```
+
+关键点：
+
+- 先写入 `.dist-build/`，再以 `.dist-old/` 做回滚备份，最后原子替换
+  `dist/`。Windows 目录被占用时会保留旧版本而不是删掉站点。
+- 标题 `title_markup()` 会在中文逗号/冒号处插入 `<wbr>` + `title-part`，
+  避免「之间」这类词被拦腰折断。
+- 正文图片路径 `images/foo.png` 会自动改写为当前页面深度下的
+  `../static/images/foo.png`。
+- 默认跳过 `draft: true`；`--include-drafts` 可强制包含。
+- `SITE_URL` 目前为空。设置后才会生成标准绝对域名的 `sitemap.xml`，
+  并在 `robots.txt` 中写入 Sitemap 行。
+
+### 2. 本地写作后台
+
+```text
+studio/studio.html + studio.css + studio.js
+  -> studio.py  (http.server, 127.0.0.1:8000)
+  -> GET/POST/PUT/DELETE /api/posts
+  -> POST /api/preview -> build.render_post_page(..., preview=True)
+  -> POST /api/build -> build.build_site()
+  -> POST /api/upload -> static/images/
+```
+
+Studio 实时预览通过 `iframe.srcdoc` 加载服务端返回的完整文章 HTML，
+同一份 `static/style.css` 由 `/static/style.css` 提供，因此视觉与线上
+文章页一致。预览带 `data-preview="true"`，会禁用主题持久化和链接跳转。
+
+编辑器特性：
+
+- 文章列表搜索、草稿标记、新建/改名/删除
+- 标题自动生成 ASCII slug（中文标题保留日期 slug，可手动改）
+- 日期、标签、摘要、封面、草稿状态
+- 分屏 / 仅编辑 / 仅预览、桌面 / 手机预览宽度
+- 行号、Tab/Shift+Tab、Ctrl/Cmd+S、Ctrl/Cmd+B/I/K
+- 工具栏：加粗、斜体、H2、引用、列表、链接、代码块、图片、分隔线
+- 图片上传格式：PNG / JPEG / GIF / WebP，最大 8MB
+- 构建前如有未保存内容会询问是否保存
+
+### 3. 评论系统
+
+生产：
+
+```text
+文章页 comments-section
+  -> static/main.js
+  -> /api/comments
+  -> functions/api/comments.js
+  -> env.DB (Cloudflare D1)
+```
+
+本地：
+
+```text
+同一个 /api/comments 合同
+  -> studio.py
+  -> .studio-comments.json（已 gitignore，交接时已删除）
+```
+
+接口：
+
+- `GET /api/comments?slug=...`
+- `POST /api/comments`：`{slug, author, content}`，成功返回
+  `{comment, deleteToken}`
+- `DELETE /api/comments`：`{id, token}`；或管理员
+  `Authorization: Bearer $COMMENTS_ADMIN_TOKEN`
+
+安全设计：
+
+- 用户内容只通过 `textContent` 写入 DOM，避免 XSS
+- 删除 token 只返回一次，D1 只保存 SHA-256 哈希
+- 同源 Origin 校验、honeypot、名字/内容长度校验
+- 同一 IP 哈希 60 秒内最多 3 条
+- D1 缺失返回 503 + 可读提示
+- `COMMENTS_IP_SALT` 建议设置为随机值
+
+## 关键文件
+
+| 文件 | 职责 |
+| --- | --- |
+| `build.py` | 站点配置、front matter、Markdown、模板、构建、原子替换 |
+| `studio.py` | 本地写作 API、图片上传、构建 API、本地评论模拟、静态托管 |
+| `studio/studio.js` | Studio 全栈前端状态、编辑器、预览、保存、构建、删除 |
+| `templates/base.html` | 共用骨架、导航、主题启动脚本、页脚 |
+| `templates/index.html` | 首页 hero、标签筛选、文章网格 |
+| `templates/post.html` | 文章页、目录、上下篇、相关文章、评论区 |
+| `static/style.css` | 前台 + 评论区 + Studio iframe 的共享视觉层 |
+| `static/main.js` | 主题、阅读进度、代码复制、TOC、搜索筛选、评论 UI |
+| `functions/api/comments.js` | Pages Function，直连 D1 |
+| `schema.sql` | comments 表、索引、约束 |
+| `README.md` | 使用、部署、D1 配置、接口说明 |
+
+## 如何运行
+
+```powershell
+cd "C:\Users\q1778\OneDrive\文档\DeepSeek\Edward's Website\my-blog"
+python -m pip install -r requirements.txt
+python build.py
+python studio.py --no-browser
+```
+
+打开：
+
+- Studio：http://127.0.0.1:8000/
+- 已构建站点：http://127.0.0.1:8000/site/
+- 直接看静态文件：在 `dist/` 中启动任意静态服务器
+
+`python studio.py` 默认会自动打开浏览器；`--port` 可改端口。
+
+## 已验证结果
+
+运行环境：Python 3.13.14、markdown 3.11.5、Edge 159.0.4402.78。
+
+已通过：
+
+1. `python -m py_compile build.py studio.py`
+2. Node 语法检查：
+   `static/main.js`、`studio/studio.js`、`functions/api/comments.js`
+3. 构建：5 篇文章、2,766 字、18 个输出文件、无未替换模板占位符
+4. Local Studio API 冒烟测试：文章列表、单篇读取、预览、本地评论
+   GET/POST/DELETE、错误 token 拒绝、文章新建/更新/改名/删除、图片上传、
+   路径穿越防护、非本地 Host 拒绝、构建 API、临时文件清理
+5. Studio 浏览器 UI 集成测试：
+   打开最新文章 -> 初始预览 -> 新建文章 -> 自动 slug
+   `ui-integration-test` -> 编辑正文 -> 实时预览更新 -> 保存成功 ->
+   文件名更新 -> 视图切换 -> 深色模式切换
+6. 前台 UI 集成测试：
+   标签筛选（CSS）、搜索（python）、深色模式、评论表单发表、
+   删除凭证本地保存、评论删除、本地模式提示
+7. Pages Function 独立测试：用 Node 内置 SQLite 模拟 D1，覆盖
+   503、空列表、创建、列表、跨站拒绝、honeypot、空作者拒绝、
+   错误删除凭证、正确删除、管理员删除、IP 限流、schema 建表
+8. 无界面 Edge 实际渲染检查：亮色首页、暗色首页、文章页、评论区、
+   Local Studio 分屏界面
+
+临时测试脚本、截图、测试文章、测试留言均已删除，项目目录只保留
+源码、示例内容、构建产物和文档。
+
+## 尚未验证 / 需要用户完成
+
+**没有实际登录 Cloudflare 部署，也没有创建线上 D1 数据库。**
+
+下一 AI 若要上线，需要用户提供/完成：
+
+1. Cloudflare Pages 项目（建议 Git 集成）。
+2. 构建命令：
+
+   ```bash
+   python -m pip install -r requirements.txt && python build.py
+   ```
+
+   输出目录：`dist`。
+3. 创建 D1 并执行 `schema.sql`：
+
+   ```bash
+   npx wrangler d1 create edward-notes-comments
+   npx wrangler d1 execute edward-notes-comments --remote --file=./schema.sql
+   ```
+
+4. 在 Pages 的 Production 与 Preview 环境中绑定 D1：
+
+   - variable name: `DB`
+   - database: `edward-notes-comments`
+
+5. 可选环境变量：
+
+   - `COMMENTS_IP_SALT`：随机长字符串
+   - `COMMENTS_ADMIN_TOKEN`：管理员删除密钥，**不要**放进前端
+   - `PYTHON_VERSION=3.12`（或 Cloudflare 当前支持的 Python 3.x）
+
+6. 部署后设置 `build.py` 的 `SITE_URL` 为正式域名，重新构建。
+
+## 已知限制 / 可选后续
+
+- 编辑器关闭软换行（为了行号对齐）；超长段落需要横向滚动。若改成软换行，
+  必须同步处理行号，当前是最简单可靠方案。
+- 没有自动保存/崩溃恢复，仅有未保存离开提示。
+- 评论没有回复、分页或审核后台；管理员删除只能调用 API。
+- 评论绑定 `post_slug`。文章改 slug 后，旧 slug 的评论不会迁移。
+- 本地评论数据 `.studio-comments.json` 被忽略，不进入部署。
+- `dist/` 已构建但被 `.gitignore` 忽略；交接 ZIP 中已附带当前构建结果。
+- 本机没有可用的 Node/Playwright 依赖；UI 验证使用无界面 Edge + CDP，
+  相关临时脚本已删除。
+
+## 建议的下一轮动作
+
+1. 先跑 `python build.py` 和 `python studio.py --no-browser`，确认环境。
+2. 如果继续改 UI/功能，遵守技术约束，改完必须至少重新构建，并检查：
+   - 首页 5 张卡片
+   - 文章页评论区
+   - Studio 保存新文章 + 预览
+3. 得到用户 Cloudflare 授权后，按上面的 D1/Pages 步骤上线。
+4. 上线后第一件事：在正式域名发一条测试留言，刷新并删除，确认
+   Functions、D1、环境变量、CORS/Origin 全部正常。
+
+## 交接判断
+
+核心需求已实现并验证。剩余工作主要是**实际部署与线上 D1 联调**，不是代码
+开发。若接手者只看到代码而没有 Cloudflare 权限，应先完成本地复核，然后
+把部署清单交给用户，不要擅自修改架构或引入依赖。
+
+
+

@@ -1,0 +1,1779 @@
+/* Edward's Notes — Local Studio.
+   Native JavaScript. No frameworks, no build step, no npm. */
+(function () {
+  "use strict";
+
+  var $ = function (selector, scope) {
+    return (scope || document).querySelector(selector);
+  };
+  var $$ = function (selector, scope) {
+    return Array.prototype.slice.call((scope || document).querySelectorAll(selector));
+  };
+
+  var isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+  var themeKey = "edward-theme";
+  var viewKey = "edward-studio-view";
+  var viewportKey = "edward-studio-viewport";
+
+  var els = {
+    body: document.body,
+    root: document.documentElement,
+    sidebar: $("[data-sidebar]"),
+    sidebarBackdrop: $("[data-sidebar-backdrop]"),
+    sidebarToggle: $("[data-sidebar-toggle]"),
+    sidebarClose: $("[data-sidebar-close]"),
+    sidebarSearch: $("[data-sidebar-search]"),
+    statTotal: $("[data-stat-total]"),
+    serverState: $("[data-server-state]"),
+    listCount: $("[data-list-count]"),
+    postList: $("[data-post-list]"),
+    newPostButtons: $$("[data-new-post]"),
+    buildButtons: $$("[data-build-site]"),
+    buildLabel: $("[data-build-label]"),
+    viewSiteLinks: $$("[data-view-site]"),
+    workspaceTitle: $("[data-workspace-title]"),
+    viewModeButtons: $$("[data-view-mode]"),
+    themeToggle: $("[data-theme-toggle]"),
+    detailsToggles: $$("[data-toggle-details]"),
+    saveButton: $("[data-save]"),
+    saveButtonLabel: $("[data-save-button-label]"),
+    saveState: $("[data-save-state]"),
+    saveLabel: $("[data-save-label]"),
+    welcome: $("[data-welcome]"),
+    editorShell: $("[data-editor-shell]"),
+    documentFile: $("[data-document-file]"),
+    draftBadge: $("[data-draft-badge]"),
+    titleInput: $("[data-title-input]"),
+    dateInput: $("[data-date-input]"),
+    tagsInput: $("[data-tags-input]"),
+    slugInput: $("[data-slug-input]"),
+    summaryInput: $("[data-summary-input]"),
+    coverInput: $("[data-cover-input]"),
+    draftInput: $("[data-draft-input]"),
+    detailsPanel: $("[data-details-panel]"),
+    coverPreview: $("[data-cover-preview]"),
+    coverPreviewImage: $("[data-cover-preview] img"),
+    uploadCoverButton: $("[data-upload-cover]"),
+    deletePostButton: $("[data-delete-post]"),
+    urlPreview: $("[data-url-preview]"),
+    splitView: $("[data-split-view]"),
+    lineNumbers: $("[data-line-numbers]"),
+    editor: $("[data-editor]"),
+    editorStats: $("[data-editor-stats]"),
+    previewFrame: $("[data-preview]"),
+    previewViewport: $(".preview-viewport"),
+    previewPlaceholder: $("[data-preview-placeholder]"),
+    previewError: $("[data-preview-error]"),
+    previewErrorMessage: $("[data-preview-error-message]"),
+    previewState: $("[data-preview-state]"),
+    previewUrl: $("[data-preview-url]"),
+    previewMeta: $("[data-preview-meta]"),
+    previewStage: $("[data-preview-stage]"),
+    previewViewportButtons: $$("[data-preview-viewport]"),
+    refreshButtons: $$("[data-refresh-preview]"),
+    toastRegion: $("[data-toast-region]"),
+    confirmModal: $("[data-confirm-modal]"),
+    confirmMark: $("[data-confirm-mark]"),
+    confirmTitle: $("[data-confirm-title]"),
+    confirmMessage: $("[data-confirm-message]"),
+    confirmOk: $("[data-confirm-ok]"),
+    confirmCancel: $("[data-confirm-cancel]"),
+    bodyImageInput: $("[data-body-image-input]"),
+    coverImageInput: $("[data-cover-image-input]"),
+    toolbar: $(".format-toolbar"),
+  };
+
+  var state = {
+    posts: [],
+    stats: { total: 0, published: 0, drafts: 0, words: 0 },
+    current: null,
+    originalSlug: null,
+    isNew: false,
+    dirty: false,
+    saving: false,
+    building: false,
+    slugTouched: false,
+    detailsOpen: false,
+    view: "split",
+    viewport: "desktop",
+    revision: 0,
+    previewTimer: null,
+    previewAbort: null,
+    previewSequence: 0,
+    previewReady: false,
+    confirmResolver: null,
+    confirmPreviousFocus: null,
+    search: "",
+    uploadTarget: "body",
+    lastSavedAt: null,
+  };
+
+  function storageGet(key, fallback) {
+    try {
+      var value = localStorage.getItem(key);
+      return value === null ? fallback : value;
+    } catch (error) {
+      return fallback;
+    }
+  }
+
+  function storageSet(key, value) {
+    try {
+      localStorage.setItem(key, value);
+    } catch (error) {
+      /* Private mode may deny storage. */
+    }
+  }
+
+  function node(tag, className, text) {
+    var element = document.createElement(tag);
+    if (className) element.className = className;
+    if (text !== undefined && text !== null) element.textContent = text;
+    return element;
+  }
+
+  function localDateISO() {
+    var now = new Date();
+    now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+    return now.toISOString().slice(0, 10);
+  }
+
+  function formatNumber(value) {
+    return Number(value || 0).toLocaleString("zh-CN");
+  }
+
+  function formatClock(date) {
+    try {
+      return new Intl.DateTimeFormat("zh-CN", {
+        hour: "2-digit",
+        minute: "2-digit",
+      }).format(date || new Date());
+    } catch (error) {
+      return "";
+    }
+  }
+
+  function shortDate(value) {
+    var months = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
+    var parts = String(value || "").split("-");
+    if (parts.length < 3) return value || "";
+    var month = Number(parts[1]);
+    return (months[month - 1] || parts[1]) + " " + parts[2];
+  }
+
+  function parseTags(value) {
+    var seen = {};
+    return String(value || "")
+      .split(/[,，、#\n]/)
+      .map(function (tag) {
+        return tag.trim();
+      })
+      .filter(function (tag) {
+        if (!tag) return false;
+        var key = tag.toLowerCase();
+        if (seen[key]) return false;
+        seen[key] = true;
+        return true;
+      });
+  }
+
+  function slugifyTitle(value) {
+    return String(value || "")
+      .normalize("NFKD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/['’"]/g, "")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 80);
+  }
+
+  function normalizeSlug(value) {
+    return String(value || "")
+      .normalize("NFC")
+      .trim()
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}_-]+/gu, "-")
+      .replace(/-{2,}/g, "-")
+      .replace(/^[-._]+|[-._]+$/g, "")
+      .slice(0, 80);
+  }
+
+  function defaultSlug() {
+    return "post-" + localDateISO().replace(/-/g, "");
+  }
+
+  function formatError(error) {
+    if (!error) return "未知错误";
+    var message = error.message || String(error);
+    if (error.detail && error.detail !== message) {
+      message += " · " + error.detail;
+    }
+    return message;
+  }
+
+  async function api(url, options) {
+    var settings = options || {};
+    var headers = Object.assign({ Accept: "application/json" }, settings.headers || {});
+    var init = {
+      method: settings.method || "GET",
+      headers: headers,
+      cache: "no-store",
+    };
+    if (settings.signal) init.signal = settings.signal;
+    if (settings.body !== undefined) {
+      headers["Content-Type"] = "application/json";
+      init.body = JSON.stringify(settings.body);
+    }
+
+    var response;
+    try {
+      response = await fetch(url, init);
+    } catch (error) {
+      if (error && error.name === "AbortError") throw error;
+      throw new Error("无法连接 Local Studio，请确认 studio.py 仍在运行。");
+    }
+
+    var text = await response.text();
+    var data = null;
+    try {
+      data = text ? JSON.parse(text) : {};
+    } catch (error) {
+      data = null;
+    }
+
+    if (!response.ok) {
+      var requestError = new Error(
+        (data && (data.error || data.message)) || "请求失败（HTTP " + response.status + "）"
+      );
+      requestError.status = response.status;
+      requestError.detail = data && data.detail;
+      throw requestError;
+    }
+    return data || {};
+  }
+
+  /* ---------------------------------------------------------------------
+     Toasts
+     --------------------------------------------------------------------- */
+
+  function dismissToast(element) {
+    if (!element || !element.parentNode) return;
+    element.classList.remove("is-visible");
+    window.setTimeout(function () {
+      if (element.parentNode) element.parentNode.removeChild(element);
+    }, 260);
+  }
+
+  function toast(title, message, kind, duration) {
+    var type = kind || "success";
+    var existing = $$(".toast", els.toastRegion);
+    if (existing.length >= 4) dismissToast(existing[0]);
+
+    var card = node("div", "toast is-" + type);
+    var icon = node("span", "toast-icon", type === "error" ? "!" : type === "info" ? "i" : "✓");
+    var content = node("div", "toast-content");
+    content.appendChild(node("strong", "", title));
+    if (message) content.appendChild(node("p", "", message));
+    var close = node("button", "toast-close", "×");
+    close.type = "button";
+    close.setAttribute("aria-label", "关闭提示");
+    close.addEventListener("click", function () {
+      dismissToast(card);
+    });
+
+    card.appendChild(icon);
+    card.appendChild(content);
+    card.appendChild(close);
+    els.toastRegion.appendChild(card);
+    window.requestAnimationFrame(function () {
+      card.classList.add("is-visible");
+    });
+    window.setTimeout(function () {
+      dismissToast(card);
+    }, duration || (type === "error" ? 7000 : 4200));
+  }
+
+  /* ---------------------------------------------------------------------
+     Small UI state helpers
+     --------------------------------------------------------------------- */
+
+  function setTheme(theme, options) {
+    var settings = options || {};
+    var next = theme === "dark" ? "dark" : "light";
+    els.root.setAttribute("data-theme", next);
+    if (settings.persist !== false) storageSet(themeKey, next);
+    if (els.themeToggle) {
+      els.themeToggle.setAttribute(
+        "aria-label",
+        next === "dark" ? "切换到浅色模式" : "切换到深色模式"
+      );
+    }
+    if (settings.refresh !== false && state.current) {
+      schedulePreview(80);
+    }
+  }
+
+  function toggleTheme() {
+    setTheme(els.root.getAttribute("data-theme") === "dark" ? "light" : "dark");
+  }
+
+  function setServerState(kind) {
+    if (!els.serverState) return;
+    els.serverState.className = "server-state is-" + kind;
+    var label = els.serverState.querySelector("span");
+    if (label) {
+      label.textContent = kind === "online" ? "已连接" : kind === "offline" ? "连接失败" : "连接中";
+    }
+  }
+
+  function setSaveStatus(kind, label) {
+    if (!els.saveState) return;
+    els.saveState.className = "save-state" + (kind ? " is-" + kind : "");
+    if (els.saveLabel) els.saveLabel.textContent = label;
+  }
+
+  var target = null, publishing = false, filterMode = "all", checkId = 0;
+  var publishButton = $("[data-publish]");
+  var panel = $("[data-publish-panel]");
+  var form = $("[data-target-form]");
+  var banner = $("[data-publish-result]");
+
+  function showResult(text, url) {
+    banner.hidden = false;
+    $("[data-publish-text]").textContent = text;
+    var link = $("[data-publish-link]");
+    link.hidden = !url;
+    if (url) link.href = url;
+  }
+
+  function setTarget(value) {
+    target = value;
+    $("[data-target]").textContent = value.repo || "仅本机";
+    publishButton.title = value.repo ? "保存并提交所有非草稿页面到 " + value.repo : "仅在本机生成，点击侧栏发布设置可连接网站";
+    updateSaveControls();
+  }
+
+  async function configure(local) {
+    var status = $("[data-target-status]");
+    status.textContent = local ? "切换中…" : "正在检查仓库访问权限…";
+    var data = local ? {} : Object.fromEntries(new FormData(form));
+    var controls = $$("button", form);
+    controls.forEach(function (button) { button.disabled = true; });
+    try {
+      setTarget(await api("/api/publish/config", {method:"POST",body:data}));
+      checkId++;
+      banner.hidden = true;
+      panel.close();
+      toast(local ? "已切换到本机" : "发布设置已保存", local ? "不会更改线上内容。" : "下次发布将提交到 " + target.repo, "success");
+    } catch (error) { status.textContent = formatError(error); }
+    finally { controls.forEach(function (button) { button.disabled = false; }); }
+  }
+
+  async function verifyLive(id, cfg, revision, slug) {
+    var url = "https://" + cfg.project + ".pages.dev/posts/" + slug;
+    for (var i = 0; i < 18 && checkId === id; i++) {
+      await new Promise(function (done) { setTimeout(done, 5000); });
+      if (checkId !== id) return;
+      try {
+        var check = await api("/api/publish/check", {method:"POST", body:{target:cfg,revision:revision}});
+        if (checkId !== id) return;
+        if (check.live) {
+          showResult("已上线 · " + cfg.project + ".pages.dev", url);
+          return;
+        }
+      } catch (_) { /* Temporary network failure. */ }
+    }
+    if (checkId === id) showResult("已提交，尚未确认上线。请检查 Pages 部署记录及项目名。");
+  }
+
+  async function publish() {
+    if (!target || publishing || state.saving || state.building || !state.current) return;
+    if (!els.titleInput.value.trim() || !els.editor.value.trim()) {
+      toast("还不能发布", "请填写标题和正文。", "error");
+      (els.titleInput.value.trim() ? els.editor : els.titleInput).focus();
+      return;
+    }
+    var id = ++checkId, cfg = target;
+    publishing = true;
+    var oldChoice = els.draftInput.value;
+    els.draftInput.value = "publish";
+    els.draftInput.disabled = true;
+    updateSaveControls();
+    showResult("正在保存文章…");
+    try {
+      if (!await savePost({silent:true,fromPublish:true})) {
+        els.draftInput.value = oldChoice;
+        showResult("保存失败，未提交发布。");
+        return;
+      }
+      if (state.dirty) {
+        showResult("编辑内容已变化，请确认后再次发布。");
+        return;
+      }
+      var slug = state.originalSlug;
+      showResult(cfg.repo ? "正在生成网站并提交到 " + cfg.repo + "…" : "正在生成本地页面…");
+      var result = await api("/api/publish", {method:"POST",body:{slug:slug,version:state.current.version,target:cfg}});
+      if (!cfg.repo) {
+        showResult("已发布到本机 · 共 " + result.posts + " 篇，尚未连接公网", "/site/posts/" + slug + ".html");
+      } else if (!cfg.project) {
+        showResult("已提交到 " + cfg.repo + " · 请在发布设置中补充 Pages 项目名以核对上线状态。");
+      } else {
+        showResult("已提交到 " + cfg.repo + " · 等待 Pages 上线…");
+        verifyLive(id, cfg, result.revision, slug);
+      }
+    } catch (error) {
+      showResult("文章已保存，未确认发布成功。" + formatError(error));
+    } finally {
+      publishing = false;
+      els.draftInput.disabled = false;
+      updateSaveControls();
+    }
+  }
+
+  function updateSaveControls() {
+    publishButton.disabled = !state.current || !target || state.saving || publishing || state.building;
+    publishButton.textContent = publishing ? "发布中…" : target && target.repo ? "发布到网站 ↑" : "发布到本地 ↑";
+    $("[data-open-publish]").disabled = publishing;
+    els.deletePostButton.disabled = publishing || state.saving;
+    els.buildButtons.forEach(function (b) { b.disabled = publishing || state.building; });
+    if (!els.saveButton) return;
+    els.saveButton.disabled = !state.current || state.saving || publishing;
+    if (els.saveButtonLabel) {
+      els.saveButtonLabel.textContent = state.saving ? "保存中…" : "保存";
+    }
+  }
+
+  function updateDocumentTitle() {
+    var title = state.current ? (els.titleInput.value.trim() || "未命名文章") : "Writing Room";
+    document.title = (state.dirty ? "● " : "") + title + " · Edward's Notes";
+  }
+
+  function updateWorkspaceMeta() {
+    if (!state.current) {
+      els.workspaceTitle.textContent = "写作台";
+      return;
+    }
+    var title = els.titleInput.value.trim() || "未命名文章";
+    els.workspaceTitle.textContent = title;
+    els.documentFile.textContent = state.current.filename || (state.isNew ? "尚未保存" : "");
+    els.draftBadge.hidden = els.draftInput.value !== "draft";
+    var displaySlug = normalizeSlug(els.slugInput.value) || "preview";
+    if (els.urlPreview) els.urlPreview.textContent = "/posts/" + displaySlug + ".html";
+    if (els.previewUrl) els.previewUrl.textContent = "/posts/" + displaySlug + ".html";
+    updateDocumentTitle();
+  }
+
+  // Keep the recovery copy separate from posts on disk.
+  var recoveryKey = "edward-studio-recovery-v1";
+  var recoveryTimer, recoveryWarning = false;
+  function stash() {
+    clearTimeout(recoveryTimer);
+    if (!state.current || !state.dirty) return;
+    try {
+      var post = collectPayload();
+      post.title = els.titleInput.value;
+      post.summary = els.summaryInput.value;
+      localStorage.setItem(recoveryKey, JSON.stringify({
+        post: post, slug: state.originalSlug, time: new Date().toLocaleString()
+      }));
+    } catch (_) {
+      if (!recoveryWarning) toast("无法暂存", "浏览器存储不可用，请及时保存到文件。", "error");
+      recoveryWarning = true;
+    }
+  }
+  function clearBackup() {
+    clearTimeout(recoveryTimer);
+    try { localStorage.removeItem(recoveryKey); } catch (_) {}
+  }
+  async function restore() {
+    var copy;
+    try { copy = JSON.parse(storageGet(recoveryKey, "null")); } catch (_) { return false; }
+    if (!copy || !copy.post) return false;
+    var accepted = await askConfirm({
+      title:"发现未保存的修改",
+      message:copy.time + " · " + (copy.post.title || "未命名文章") + "。恢复为一篇新草稿，原文件保持不变。",
+      confirmText:"恢复草稿", cancelText:"暂不恢复", mark:"↺"
+    });
+    if (!accepted) return false;
+    loadDraft(copy.post, copy.slug ? uniqueNewSlug() : copy.post.slug);
+    return true;
+  }
+  function loadDraft(post, slug) {
+    post = normalizePost(Object.assign({}, post, {slug:slug, draft:true}));
+    state.isNew = true;
+    state.originalSlug = null;
+    state.current = post;
+    state.lastSavedAt = null;
+    state.revision = 0;
+    state.slugTouched = false;
+    fillForm(post);
+    showEditor();
+    toggleDetails(false);
+    renderPostList();
+    closeSidebar();
+    markDirty();
+    runPreview();
+  }
+  async function importDraft(file) {
+    if (!file) return;
+    if (file.size > 2*1024*1024) return toast("文件过大","请选择 2 MB 以内的文本。","error");
+    try {
+      var text = new TextDecoder("utf-8", {fatal:true}).decode(await file.arrayBuffer());
+      var post = await api("/api/import", {method:"POST",body:{text:text,name:file.name.replace(/\.[^.]+$/, "")}});
+      if (!(await ensureCanLeave())) return;
+      loadDraft(post, uniqueNewSlug());
+      toast("已导入新草稿","检查内容后按 Ctrl + S 保存。","success");
+    } catch (error) { toast("导入失败",formatError(error),"error"); }
+  }
+
+  function markDirty() {
+    clearTimeout(recoveryTimer);
+    recoveryTimer = setTimeout(stash, 350);
+    if (!state.current) return;
+    state.dirty = true;
+    state.revision += 1;
+    setSaveStatus("dirty", state.saving ? "有新修改" : "未保存");
+    updateDocumentTitle();
+    updateSaveControls();
+  }
+
+  function setView(mode, options) {
+    var settings = options || {};
+    var allowed = ["split", "edit", "preview"];
+    if (allowed.indexOf(mode) === -1) mode = "split";
+    if (window.innerWidth <= 860 && mode === "split") mode = "edit";
+    state.view = mode;
+    els.splitView.setAttribute("data-view", mode);
+    els.viewModeButtons.forEach(function (button) {
+      var active = button.getAttribute("data-view-mode") === mode;
+      button.classList.toggle("is-active", active);
+      button.setAttribute("aria-pressed", String(active));
+    });
+    if (settings.persist !== false) storageSet(viewKey, mode);
+  }
+
+  function setViewport(viewport, options) {
+    var settings = options || {};
+    var next = viewport === "phone" ? "phone" : "desktop";
+    state.viewport = next;
+    els.previewStage.setAttribute("data-viewport", next);
+    els.previewViewportButtons.forEach(function (button) {
+      var active = button.getAttribute("data-preview-viewport") === next;
+      button.classList.toggle("is-active", active);
+      button.setAttribute("aria-pressed", String(active));
+    });
+    if (settings.persist !== false) storageSet(viewportKey, next);
+  }
+
+  function toggleDetails(force) {
+    if (!state.current) return;
+    var open = typeof force === "boolean" ? force : !state.detailsOpen;
+    state.detailsOpen = open;
+    els.detailsPanel.hidden = !open;
+    els.detailsToggles.forEach(function (button) {
+      button.classList.toggle("is-open", open);
+      button.setAttribute("aria-expanded", String(open));
+    });
+    if (open) updateCoverPreview();
+  }
+
+  function openSidebar() {
+    if (window.innerWidth > 860) return;
+    els.body.classList.add("sidebar-open");
+    if (els.sidebarToggle) els.sidebarToggle.setAttribute("aria-expanded", "true");
+    if (els.sidebarSearch) {
+      window.setTimeout(function () {
+        els.sidebarSearch.focus();
+      }, 180);
+    }
+  }
+
+  function closeSidebar() {
+    els.body.classList.remove("sidebar-open");
+    if (els.sidebarToggle) els.sidebarToggle.setAttribute("aria-expanded", "false");
+  }
+
+  /* ---------------------------------------------------------------------
+     Confirmation dialog
+     --------------------------------------------------------------------- */
+
+  function closeConfirm(result) {
+    if (!els.confirmModal || els.confirmModal.hidden) return;
+    var resolver = state.confirmResolver;
+    var previousFocus = state.confirmPreviousFocus;
+    state.confirmResolver = null;
+    state.confirmPreviousFocus = null;
+    els.confirmModal.hidden = true;
+    els.body.classList.remove("modal-open");
+    if (resolver) resolver(Boolean(result));
+    if (previousFocus && typeof previousFocus.focus === "function") {
+      previousFocus.focus();
+    }
+  }
+
+  function askConfirm(options) {
+    var config = options || {};
+    if (state.confirmResolver) {
+      state.confirmResolver(false);
+      state.confirmResolver = null;
+    }
+    return new Promise(function (resolve) {
+      state.confirmResolver = resolve;
+      state.confirmPreviousFocus = document.activeElement;
+      els.confirmMark.textContent = config.mark || "!";
+      els.confirmTitle.textContent = config.title || "请确认";
+      els.confirmMessage.textContent = config.message || "";
+      els.confirmOk.textContent = config.confirmText || "确定";
+      els.confirmCancel.textContent = config.cancelText || "取消";
+      els.confirmOk.classList.toggle("confirm-danger", Boolean(config.danger));
+      els.confirmModal.hidden = false;
+      els.body.classList.add("modal-open");
+      window.setTimeout(function () {
+        els.confirmOk.focus();
+      }, 30);
+    });
+  }
+
+  async function ensureCanLeave() {
+    if (publishing) return false;
+    if (state.saving) {
+      toast("正在保存", "请等保存完成后再切换文章。", "info");
+      return false;
+    }
+    if (!state.dirty) return true;
+    var leave = await askConfirm({
+      title: "还有未保存的文字",
+      message: "离开后，当前文章里尚未保存的修改会消失。要先保存吗？可先取消，再按保存。",
+      confirmText: "放弃修改",
+      danger: true,
+      mark: "!",
+    });
+    if (leave) clearBackup();
+    return leave;
+  }
+
+  /* ---------------------------------------------------------------------
+     Post list
+     --------------------------------------------------------------------- */
+
+  function renderPostList() {
+    var query = state.search.trim().toLowerCase();
+    var filtered = state.posts.filter(function (post) {
+      if (filterMode !== "all" && post.draft !== (filterMode === "draft")) return false;
+      if (!query) return true;
+      var haystack = [
+        post.title,
+        post.slug,
+        post.summary,
+        Array.isArray(post.tags) ? post.tags.join(" ") : "",
+      ]
+        .join(" ")
+        .toLowerCase();
+      return haystack.indexOf(query) !== -1;
+    });
+
+    els.postList.replaceChildren();
+    if (els.statTotal) {
+      els.statTotal.textContent = String(state.stats.total || state.posts.length).padStart(2, "0");
+    }
+    if (els.listCount) {
+      els.listCount.textContent = String(filtered.length).padStart(2, "0");
+    }
+
+    if (filtered.length === 0) {
+      els.postList.appendChild(
+        node(
+          "div",
+          "post-list-empty",
+          query || filterMode !== "all" ? "没有找到相符的文章。\n换个关键词试试。" : "纸页还是空的。\n写下第一篇吧。"
+        )
+      );
+      return;
+    }
+
+    var fragment = document.createDocumentFragment();
+    filtered.forEach(function (post) {
+      var button = node("button", "post-item");
+      button.type = "button";
+      button.setAttribute("data-slug", post.slug);
+      var active =
+        state.current &&
+        !state.isNew &&
+        post.slug === state.originalSlug;
+      button.classList.toggle("is-active", Boolean(active));
+      button.title = post.title || "未命名文章";
+
+      var top = node("span", "post-item-top");
+      top.appendChild(node("span", "post-item-date", shortDate(post.date)));
+      top.appendChild(node("span", "post-item-dot"));
+      top.appendChild(node("span", "", post.reading_minutes ? post.reading_minutes + " MIN" : "—"));
+      if (post.draft) top.appendChild(node("span", "post-item-badge", "草稿"));
+
+      var title = node("strong", "post-item-title", post.title || "未命名文章");
+      var meta = node("span", "post-item-meta");
+      var tags = Array.isArray(post.tags) ? post.tags : [];
+      var tagText = tags.length
+        ? tags.slice(0, 2).map(function (tag) { return "#" + tag; }).join("  ")
+        : "未添加标签";
+      meta.appendChild(node("span", "post-item-tags", tagText));
+      meta.appendChild(
+        node("span", "post-item-words", formatNumber(post.word_count) + " 字")
+      );
+
+      button.appendChild(top);
+      button.appendChild(title);
+      button.appendChild(meta);
+      button.addEventListener("click", function () {
+        openPost(post.slug);
+      });
+      fragment.appendChild(button);
+    });
+    els.postList.appendChild(fragment);
+  }
+
+  async function loadPosts(options) {
+    var settings = options || {};
+    setServerState("pending");
+    try {
+      var data = await api("/api/posts");
+      state.posts = Array.isArray(data.posts) ? data.posts : [];
+      state.stats = data.stats || {
+        total: state.posts.length,
+        drafts: state.posts.filter(function (post) { return post.draft; }).length,
+      };
+      renderPostList();
+      setServerState("online");
+      return true;
+    } catch (error) {
+      setServerState("offline");
+      if (!settings.silent) {
+        els.postList.replaceChildren(
+          node(
+            "div",
+            "post-list-empty",
+            "无法连接 Local Studio。\n请确认 studio.py 正在运行。"
+          )
+        );
+        toast("无法读取文章列表", formatError(error), "error");
+      }
+      return false;
+    }
+  }
+
+  /* ---------------------------------------------------------------------
+     Editor state
+     --------------------------------------------------------------------- */
+
+  function normalizePost(post) {
+    return {
+      version: post.version,
+      slug: String(post.slug || ""),
+      title: String(post.title || ""),
+      date: String(post.date || localDateISO()),
+      tags: Array.isArray(post.tags) ? post.tags : [],
+      summary: String(post.summary || ""),
+      cover: String(post.cover || ""),
+      draft: Boolean(post.draft),
+      word_count: Number(post.word_count || 0),
+      reading_minutes: Number(post.reading_minutes || 0),
+      filename: String(post.filename || ""),
+      content: String(post.content || ""),
+    };
+  }
+
+  function clearPreview() {
+    state.previewReady = false;
+    els.previewViewport.classList.remove("has-preview");
+    els.previewError.hidden = true;
+    if (els.previewFrame) els.previewFrame.removeAttribute("srcdoc");
+    if (els.previewMeta) els.previewMeta.textContent = "—";
+    if (els.previewState) {
+      els.previewState.className = "preview-state";
+      els.previewState.textContent = "等待同步";
+    }
+  }
+
+  function fillForm(post, options) {
+    checkId++;
+    banner.hidden = true;
+    var settings = options || {};
+    els.titleInput.value = post.title || "";
+    els.dateInput.value = post.date || localDateISO();
+    els.tagsInput.value = Array.isArray(post.tags) ? post.tags.join(", ") : "";
+    els.slugInput.value = post.slug || "";
+    els.summaryInput.value = post.summary || "";
+    els.coverInput.value = post.cover || "";
+    els.draftInput.value = post.draft ? "draft" : "publish";
+    els.editor.value = post.content || "";
+    els.editor.scrollTop = 0;
+    els.editor.scrollLeft = 0;
+    updateLineNumbers();
+    updateEditorStats();
+    updateWorkspaceMeta();
+    updateCoverPreview();
+    if (settings.clearPreview !== false) clearPreview();
+    window.requestAnimationFrame(syncEditorScroll);
+  }
+
+  function syncMetadataFromPost(post) {
+    els.titleInput.value = post.title || "";
+    els.dateInput.value = post.date || localDateISO();
+    els.tagsInput.value = Array.isArray(post.tags) ? post.tags.join(", ") : "";
+    els.slugInput.value = post.slug || "";
+    els.summaryInput.value = post.summary || "";
+    els.coverInput.value = post.cover || "";
+    els.draftInput.value = post.draft ? "draft" : "publish";
+    updateWorkspaceMeta();
+    updateCoverPreview();
+  }
+
+  function showWelcome() {
+    state.current = null;
+    state.originalSlug = null;
+    state.isNew = false;
+    state.dirty = false;
+    state.detailsOpen = false;
+    els.welcome.hidden = false;
+    els.editorShell.hidden = true;
+    els.detailsPanel.hidden = true;
+    els.detailsToggles.forEach(function (button) {
+      button.classList.remove("is-open");
+      button.setAttribute("aria-expanded", "false");
+    });
+    els.workspaceTitle.textContent = "写作台";
+    setSaveStatus("", "就绪");
+    updateSaveControls();
+    renderPostList();
+    updateDocumentTitle();
+  }
+
+  function showEditor() {
+    els.welcome.hidden = true;
+    els.editorShell.hidden = false;
+  }
+
+  async function openPost(slug, options) {
+    var settings = options || {};
+    if (!slug) return;
+    if (
+      !settings.force &&
+      state.current &&
+      !state.isNew &&
+      slug === state.originalSlug
+    ) {
+      closeSidebar();
+      return;
+    }
+    if (!settings.skipConfirm && !(await ensureCanLeave())) return;
+
+    try {
+      var data = await api("/api/posts/" + encodeURIComponent(slug));
+      var post = normalizePost(data.post || {});
+      state.current = post;
+      state.originalSlug = post.slug;
+      state.isNew = false;
+      state.slugTouched = true;
+      state.dirty = false;
+      state.revision = 0;
+      state.lastSavedAt = new Date();
+      fillForm(post);
+      showEditor();
+      toggleDetails(false);
+      renderPostList();
+      setSaveStatus("saved", "已保存 · " + formatClock(state.lastSavedAt));
+      updateSaveControls();
+      closeSidebar();
+      runPreview();
+    } catch (error) {
+      toast("打开文章失败", formatError(error), "error");
+    }
+  }
+
+  function uniqueNewSlug() {
+    var base = defaultSlug();
+    var candidate = base;
+    var index = 2;
+    var existing = {};
+    state.posts.forEach(function (post) {
+      existing[post.slug] = true;
+    });
+    while (existing[candidate]) {
+      candidate = base + "-" + index;
+      index += 1;
+    }
+    return candidate;
+  }
+
+  async function newPost() {
+    if (!(await ensureCanLeave())) return;
+    var today = localDateISO();
+    var post = {
+      slug: uniqueNewSlug(),
+      title: "",
+      date: today,
+      tags: [],
+      summary: "",
+      cover: "",
+      draft: true,
+      word_count: 0,
+      reading_minutes: 0,
+      filename: "",
+      content: "",
+    };
+    state.current = post;
+    state.originalSlug = null;
+    state.isNew = true;
+    state.dirty = false;
+    state.slugTouched = false;
+    state.lastSavedAt = null;
+    state.revision = 0;
+    fillForm(post);
+    showEditor();
+    toggleDetails(false);
+    renderPostList();
+    setSaveStatus("", "新文章");
+    updateSaveControls();
+    closeSidebar();
+    window.requestAnimationFrame(function () {
+      els.titleInput.focus();
+    });
+    runPreview();
+  }
+
+  function currentSlug() {
+    var slug = normalizeSlug(els.slugInput.value);
+    if (slug) return slug;
+    if (state.originalSlug) return state.originalSlug;
+    return defaultSlug();
+  }
+
+  function collectPayload() {
+    return {
+      slug: currentSlug(),
+      title: els.titleInput.value.trim(),
+      date: els.dateInput.value || localDateISO(),
+      tags: parseTags(els.tagsInput.value),
+      summary: els.summaryInput.value.trim(),
+      cover: els.coverInput.value.trim(),
+      draft: els.draftInput.value === "draft",
+      content: els.editor.value,
+    };
+  }
+
+  async function savePost(options) {
+    if (publishing && !options?.fromPublish) return false;
+    var settings = options || {};
+    if (!state.current || state.saving) return false;
+    var payload = collectPayload();
+    if (!payload.title) {
+      toast("还不能保存", "请先给文章写一个标题。", "error");
+      els.titleInput.focus();
+      return false;
+    }
+    if (!payload.slug) {
+      payload.slug = defaultSlug();
+      els.slugInput.value = payload.slug;
+    }
+    if (!els.slugInput.value.trim()) {
+      els.slugInput.value = payload.slug;
+    }
+
+    var revision = state.revision;
+    var previousOriginalSlug = state.originalSlug;
+    var url = state.isNew
+      ? "/api/posts"
+      : "/api/posts/" + encodeURIComponent(state.originalSlug);
+    var method = state.isNew ? "POST" : "PUT";
+
+    state.saving = true;
+    setSaveStatus("saving", "保存中…");
+    updateSaveControls();
+
+    try {
+      var data = await api(url, { method: method, body: payload });
+      var post = normalizePost(data.post || {});
+      var changedWhileSaving = state.revision !== revision;
+
+      state.originalSlug = post.slug;
+      state.isNew = false;
+      state.lastSavedAt = new Date();
+
+      if (!changedWhileSaving) {
+        clearBackup();
+        state.current = post;
+        state.dirty = false;
+        state.slugTouched = true;
+        syncMetadataFromPost(post);
+        setSaveStatus("saved", "已保存 · " + formatClock(state.lastSavedAt));
+      } else {
+        state.current.filename = post.filename;
+        state.current.slug = post.slug;
+        state.dirty = true;
+        setSaveStatus("dirty", "有新修改");
+      }
+
+      await loadPosts({ silent: true });
+      renderPostList();
+      updateWorkspaceMeta();
+      updateSaveControls();
+
+      if (changedWhileSaving) {
+        toast(
+          "已保存上一版本",
+          "保存期间又有新的修改，当前内容仍标记为未保存。",
+          "info"
+        );
+      } else if (!settings.silent) {
+        toast("文章已保存", "写入 posts/" + (post.filename || post.slug + ".md"), "success");
+      }
+      schedulePreview(100);
+      return true;
+    } catch (error) {
+      setSaveStatus("error", "保存失败");
+      updateSaveControls();
+      toast("保存失败", formatError(error), "error");
+      return false;
+    } finally {
+      state.saving = false;
+      updateSaveControls();
+    }
+  }
+
+  async function deleteCurrentPost() {
+    if (publishing || state.saving) return;
+    if (!state.current) return;
+    if (state.isNew) {
+      if (state.dirty) {
+        var discard = await askConfirm({
+          title: "丢弃这篇新文章？",
+          message: "还没有保存的文字会消失。这个操作无法撤销。",
+          confirmText: "丢弃草稿",
+          danger: true,
+        });
+        if (!discard) return;
+        clearBackup();
+      }
+      showWelcome();
+      toast("草稿已丢弃", "没有写入任何文件。", "info");
+      return;
+    }
+
+    var title = els.titleInput.value.trim() || "未命名文章";
+    var confirmed = await askConfirm({
+      title: "永久删除这篇文章？",
+      message: "《" + title + "》对应的 Markdown 文件将从 posts/ 中删除，已部署的旧页面会在下次构建后消失。",
+      confirmText: "永久删除",
+      danger: true,
+      mark: "×",
+    });
+    if (!confirmed) return;
+
+    var deletedSlug = state.originalSlug;
+    try {
+      await api("/api/posts/" + encodeURIComponent(deletedSlug), { method: "DELETE" });
+      clearBackup();
+      state.posts = state.posts.filter(function (post) {
+        return post.slug !== deletedSlug;
+      });
+      state.stats.total = state.posts.length;
+      state.stats.drafts = state.posts.filter(function (post) { return post.draft; }).length;
+      state.current = null;
+      state.originalSlug = null;
+      state.dirty = false;
+      toast("文章已删除", "posts/ 中对应的 Markdown 文件已移除。", "success");
+      renderPostList();
+      if (state.posts.length) {
+        await openPost(state.posts[0].slug, { skipConfirm: true, force: true });
+      } else {
+        showWelcome();
+      }
+    } catch (error) {
+      toast("删除失败", formatError(error), "error");
+    }
+  }
+
+  /* ---------------------------------------------------------------------
+     Live preview
+     --------------------------------------------------------------------- */
+
+  function setPreviewState(kind, label) {
+    if (!els.previewState) return;
+    els.previewState.className = "preview-state" + (kind ? " is-" + kind : "");
+    els.previewState.textContent = label;
+  }
+
+  function schedulePreview(delay) {
+    if (!state.current) return;
+    window.clearTimeout(state.previewTimer);
+    setPreviewState("rendering", "等待同步…");
+    state.previewTimer = window.setTimeout(function () {
+      runPreview();
+    }, typeof delay === "number" ? delay : 420);
+  }
+
+  async function runPreview() {
+    if (!state.current) return;
+    window.clearTimeout(state.previewTimer);
+    if (state.previewAbort) {
+      state.previewAbort.abort();
+      state.previewAbort = null;
+    }
+    var controller = new AbortController();
+    state.previewAbort = controller;
+    var sequence = ++state.previewSequence;
+    setPreviewState("rendering", "渲染中…");
+
+    var payload = collectPayload();
+    payload.theme = els.root.getAttribute("data-theme") || "light";
+    payload.title = payload.title || "未命名文章";
+
+    try {
+      var data = await api("/api/preview", {
+        method: "POST",
+        body: payload,
+        signal: controller.signal,
+      });
+      if (sequence !== state.previewSequence) return;
+      els.previewFrame.srcdoc = data.html || "";
+      state.previewReady = true;
+      els.previewViewport.classList.add("has-preview");
+      els.previewError.hidden = true;
+      setPreviewState("", "已同步");
+      if (els.previewMeta) {
+        els.previewMeta.textContent =
+          formatNumber(data.word_count) +
+          " 字 · " +
+          (data.reading_minutes || 1) +
+          " 分钟阅读";
+      }
+      updateWorkspaceMeta();
+    } catch (error) {
+      if (error && error.name === "AbortError") return;
+      if (sequence !== state.previewSequence) return;
+      setPreviewState("error", "预览失败");
+      if (els.previewError) {
+        els.previewErrorMessage.textContent = formatError(error);
+        els.previewError.hidden = false;
+      }
+    } finally {
+      if (state.previewAbort === controller) state.previewAbort = null;
+    }
+  }
+
+  /* ---------------------------------------------------------------------
+     Markdown editor
+     --------------------------------------------------------------------- */
+
+  function syncEditorScroll() {
+    els.lineNumbers.scrollTop = els.editor.scrollTop;
+  }
+
+  function updateLineNumbers() {
+    var count = els.editor.value.split("\n").length;
+    var numbers = [];
+    for (var index = 1; index <= count; index += 1) numbers.push(index);
+    els.lineNumbers.textContent = numbers.join("\n");
+    syncEditorScroll();
+  }
+
+  function updateEditorStats() {
+    var value = els.editor.value;
+    var lines = value.split("\n").length;
+    els.editorStats.textContent =
+      formatNumber(value.length) + " 字符 · " + formatNumber(lines) + " 行";
+    updateLineNumbers();
+  }
+
+  function notifyEditorChanged() {
+    els.editor.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+
+  function replaceSelection(before, after, placeholder) {
+    var start = els.editor.selectionStart;
+    var end = els.editor.selectionEnd;
+    var selected = els.editor.value.slice(start, end);
+    var body = selected || placeholder || "";
+    els.editor.setRangeText(before + body + after, start, end, "end");
+    els.editor.selectionStart = start + before.length;
+    els.editor.selectionEnd = start + before.length + body.length;
+    els.editor.focus();
+    notifyEditorChanged();
+  }
+
+  function transformLines(prefix, toggle) {
+    var start = els.editor.selectionStart;
+    var end = els.editor.selectionEnd;
+    var value = els.editor.value;
+    var lineStart = value.lastIndexOf("\n", start - 1) + 1;
+    var lineEnd = value.indexOf("\n", end);
+    if (lineEnd === -1) lineEnd = value.length;
+    var block = value.slice(lineStart, lineEnd);
+    var lines = block.split("\n");
+    var allPrefixed = lines.every(function (line) {
+      return !line.trim() || line.indexOf(prefix) === 0;
+    });
+    var transformed = lines
+      .map(function (line) {
+        if (toggle !== false && allPrefixed && line.indexOf(prefix) === 0) {
+          return line.slice(prefix.length);
+        }
+        return line.trim() ? prefix + line : prefix;
+      })
+      .join("\n");
+    els.editor.setRangeText(transformed, lineStart, lineEnd, "select");
+    els.editor.focus();
+    notifyEditorChanged();
+  }
+
+  function insertBlock(text) {
+    var start = els.editor.selectionStart;
+    var end = els.editor.selectionEnd;
+    var value = els.editor.value;
+    var leading = start > 0 && value.charAt(start - 1) !== "\n" ? "\n" : "";
+    var trailing = value.charAt(end) === "\n" ? "" : "\n";
+    var insertion = leading + text + trailing;
+    els.editor.setRangeText(insertion, start, end, "end");
+    els.editor.focus();
+    notifyEditorChanged();
+  }
+
+  function handleToolbarAction(action) {
+    if (!state.current) return;
+    switch (action) {
+      case "bold":
+        replaceSelection("**", "**", "加粗文字");
+        break;
+      case "italic":
+        replaceSelection("*", "*", "斜体文字");
+        break;
+      case "heading":
+        transformLines("## ", true);
+        break;
+      case "quote":
+        transformLines("> ", true);
+        break;
+      case "list":
+        transformLines("- ", true);
+        break;
+      case "link":
+        replaceSelection("[", "](https://example.com)", "链接文字");
+        break;
+      case "code":
+        insertBlock("```\n" + (els.editor.value.slice(els.editor.selectionStart, els.editor.selectionEnd) || "在这里写代码") + "\n```");
+        break;
+      case "divider":
+        insertBlock("\n---\n");
+        break;
+      case "image":
+        state.uploadTarget = "body";
+        els.bodyImageInput.click();
+        break;
+      default:
+        break;
+    }
+  }
+
+  function handleTab(event) {
+    event.preventDefault();
+    var start = els.editor.selectionStart;
+    var end = els.editor.selectionEnd;
+    var value = els.editor.value;
+    if (start === end) {
+      if (event.shiftKey) {
+        var lineStart = value.lastIndexOf("\n", start - 1) + 1;
+        var before = value.slice(lineStart, start);
+        var removeCount = before.endsWith("  ") ? 2 : before.endsWith(" ") ? 1 : 0;
+        if (removeCount) {
+          els.editor.setRangeText("", start - removeCount, start, "end");
+          notifyEditorChanged();
+        }
+      } else {
+        els.editor.setRangeText("  ", start, end, "end");
+        notifyEditorChanged();
+      }
+      return;
+    }
+
+    var lineStart = value.lastIndexOf("\n", start - 1) + 1;
+    var lineEnd = value.indexOf("\n", end);
+    if (lineEnd === -1) lineEnd = value.length;
+    var block = value.slice(lineStart, lineEnd);
+    var transformed = block
+      .split("\n")
+      .map(function (line) {
+        if (event.shiftKey) return line.replace(/^ {1,2}|^\t/, "");
+        return "  " + line;
+      })
+      .join("\n");
+    var delta = transformed.length - block.length;
+    els.editor.setRangeText(transformed, lineStart, lineEnd, "select");
+    if (event.shiftKey) {
+      els.editor.selectionStart = Math.max(lineStart, start + Math.min(delta, 0));
+      els.editor.selectionEnd = Math.max(els.editor.selectionStart, end + delta);
+    }
+    notifyEditorChanged();
+  }
+
+  function handleEnter(event) {
+    if (event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
+    var start = els.editor.selectionStart;
+    var end = els.editor.selectionEnd;
+    if (start !== end) return;
+    var value = els.editor.value;
+    var lineStart = value.lastIndexOf("\n", start - 1) + 1;
+    var line = value.slice(lineStart, start);
+    var match = line.match(/^(\s*)([-*+]|\d+\.|>)\s+(.*)$/);
+    if (!match) return;
+    event.preventDefault();
+    if (!match[3].trim()) {
+      els.editor.setRangeText("", lineStart, start, "end");
+      notifyEditorChanged();
+      return;
+    }
+    var marker = match[2];
+    if (/^\d+\.$/.test(marker)) {
+      marker = String(parseInt(marker, 10) + 1) + ".";
+    }
+    els.editor.setRangeText("\n" + match[1] + marker + " ", start, end, "end");
+    notifyEditorChanged();
+  }
+
+  function handleEditorKeydown(event) {
+    var modifier = event.metaKey || event.ctrlKey;
+    var key = event.key.toLowerCase();
+    if (modifier && !event.altKey && (key === "b" || key === "i" || key === "k")) {
+      event.preventDefault();
+      handleToolbarAction(key === "b" ? "bold" : key === "i" ? "italic" : "link");
+      return;
+    }
+    if (event.key === "Tab") {
+      handleTab(event);
+      return;
+    }
+    if (event.key === "Enter") {
+      handleEnter(event);
+    }
+  }
+
+  function updateCoverPreview() {
+    if (!els.coverPreview || !els.coverPreviewImage) return;
+    var cover = els.coverInput.value.trim();
+    if (!cover) {
+      els.coverPreview.hidden = true;
+      els.coverPreviewImage.removeAttribute("src");
+      return;
+    }
+    var url;
+    if (/^(?:https?:)?\/\//i.test(cover) || /^data:/i.test(cover)) {
+      url = cover;
+    } else {
+      var clean = cover.replace(/^\/+/, "");
+      if (clean.indexOf("static/") === 0) {
+        url = "/" + clean;
+      } else if (clean.indexOf("images/") === 0) {
+        url = "/static/" + clean;
+      } else {
+        url = "/static/images/" + clean;
+      }
+    }
+    els.coverPreview.hidden = false;
+    els.coverPreviewImage.onerror = function () {
+      els.coverPreview.hidden = true;
+    };
+    els.coverPreviewImage.onload = function () {
+      els.coverPreview.hidden = false;
+    };
+    els.coverPreviewImage.src = url;
+  }
+
+  /* ---------------------------------------------------------------------
+     Image upload
+     --------------------------------------------------------------------- */
+
+  function readFileAsDataURL(file) {
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onload = function () {
+        resolve(String(reader.result || ""));
+      };
+      reader.onerror = function () {
+        reject(new Error("无法读取图片文件。"));
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function uploadImage(file) {
+    if (!file) return null;
+    if (file.size > 8 * 1024 * 1024) {
+      toast("图片太大", "单张图片请控制在 8MB 以内。", "error");
+      return null;
+    }
+    if (["image/png", "image/jpeg", "image/gif", "image/webp"].indexOf(file.type) === -1) {
+      toast("不支持的图片格式", "请使用 PNG、JPEG、GIF 或 WebP。", "error");
+      return null;
+    }
+    try {
+      var dataUrl = await readFileAsDataURL(file);
+      var data = await api("/api/upload", {
+        method: "POST",
+        body: { filename: file.name, data: dataUrl },
+      });
+      return data;
+    } catch (error) {
+      toast("图片上传失败", formatError(error), "error");
+      return null;
+    }
+  }
+
+  async function handleBodyImage(file) {
+    var current = state.current;
+    var result = await uploadImage(file);
+    if (state.current !== current) return;
+    if (!result) return;
+    var alternate = String(file.name || "图片").replace(/\.[^.]+$/, "").replace(/[\[\]\n]/g, " ");
+    var markdown = "![" + (alternate || "图片") + "](" + result.path + ")";
+    insertBlock(markdown);
+    toast("图片已插入", result.path, "success");
+  }
+
+  async function handleCoverImage(file) {
+    var current = state.current;
+    var result = await uploadImage(file);
+    if (state.current !== current) return;
+    if (!result) return;
+    els.coverInput.value = result.path;
+    markDirty();
+    updateCoverPreview();
+    toggleDetails(true);
+    schedulePreview(120);
+    toast("封面已上传", "已填入封面路径：" + result.path, "success");
+  }
+
+  /* ---------------------------------------------------------------------
+     Build
+     --------------------------------------------------------------------- */
+
+  function setBuilding(busy) {
+    state.building = busy;
+    updateSaveControls();
+    els.buildButtons.forEach(function (button) {
+      button.disabled = busy;
+      button.classList.toggle("is-loading", busy);
+    });
+    if (els.buildLabel) {
+      els.buildLabel.textContent = busy ? "构建中…" : "生成本地网站";
+    }
+  }
+
+  async function buildSite() {
+    if (state.building) return;
+    if (state.dirty) {
+      var proceed = await askConfirm({
+        title: "先保存，再构建？",
+        message: "当前文章还有未保存的修改。构建会读取磁盘上的 Markdown，建议先保存当前版本。",
+        confirmText: "保存并构建",
+        cancelText: "暂不构建",
+        mark: "↗",
+      });
+      if (!proceed) return;
+      if (state.current) {
+        var saved = await savePost({ silent: true });
+        if (!saved || state.dirty) return;
+      }
+    }
+
+    setBuilding(true);
+    try {
+      var data = await api("/api/build", { method: "POST", body: {} });
+      var result = data.result || {};
+      var link = $(".preview-result") || node("a", "preview-result");
+      link.href = "/site/";
+      link.target = "_blank";
+      link.rel = "noopener";
+      link.textContent = "查看生成的网站 ↗";
+      $(".build-btn").after(link);
+      toast(
+        "静态站点构建完成",
+        result.posts +
+          " 篇文章 · " +
+          result.files +
+          " 个文件 · " +
+          result.seconds +
+          "s · 在侧栏点击「浏览站点」查看。",
+        "success",
+        6500
+      );
+    } catch (error) {
+      toast("构建失败", formatError(error), "error", 8000);
+    } finally {
+      setBuilding(false);
+    }
+  }
+
+  /* ---------------------------------------------------------------------
+     Events
+     --------------------------------------------------------------------- */
+
+  function bindEvents() {
+    publishButton.onclick = publish;
+    $("[data-dismiss-publish]").onclick = function () { checkId++; banner.hidden = true; };
+    $("[data-open-publish]").onclick = function () {
+      form.elements.repo.value = target?.repo || "";
+      form.elements.project.value = target?.project || "";
+      $("[data-target-status]").textContent = "";
+      panel.showModal();
+    };
+    $("[data-close-publish]").onclick = function () { panel.close(); };
+    $("[data-local-only]").onclick = function () { configure(true); };
+    form.onsubmit = function (event) { event.preventDefault(); configure(false); };
+    $$("[data-filter-posts]").forEach(function (button) {
+      button.onclick = function () {
+        filterMode = button.dataset.filterPosts;
+        $$("[data-filter-posts]").forEach(function (item) { item.setAttribute("aria-pressed", String(item === button)); });
+        renderPostList();
+      };
+    });
+    var wrap = $("[data-wrap]");
+    function setWrap(on) {
+      els.editor.wrap = on ? "soft" : "off";
+      els.lineNumbers.hidden = on;
+      wrap.textContent = on ? "自动换行 ✓" : "显示行号 ✓";
+      wrap.setAttribute("aria-pressed", String(on));
+      syncEditorScroll();
+    }
+    setWrap(storageGet("studio-wrap", "on") === "on");
+    wrap.onclick = function () {
+      var on = els.editor.wrap !== "soft";
+      setWrap(on);
+      storageSet("studio-wrap", on ? "on" : "off");
+    };
+    $("[data-import]").onclick = function () { $("[data-import-file]").click(); };
+    $("[data-import-file]").onchange = function () { importDraft(this.files[0]); this.value = ""; };
+    window.addEventListener("pagehide", stash);
+    document.addEventListener("visibilitychange", function () { if (document.hidden) stash(); });
+    els.editor.addEventListener("paste", function (event) {
+      var file = event.clipboardData && event.clipboardData.files[0];
+      if (file && /^image\//.test(file.type)) {
+        event.preventDefault();
+        handleBodyImage(file);
+      }
+    });
+    els.newPostButtons.forEach(function (button) {
+      button.addEventListener("click", newPost);
+    });
+    els.buildButtons.forEach(function (button) {
+      button.addEventListener("click", buildSite);
+    });
+    els.sidebarToggle.addEventListener("click", openSidebar);
+    els.sidebarClose.addEventListener("click", closeSidebar);
+    els.sidebarBackdrop.addEventListener("click", closeSidebar);
+    els.sidebarSearch.addEventListener("input", function () {
+      state.search = els.sidebarSearch.value;
+      renderPostList();
+    });
+
+    els.viewModeButtons.forEach(function (button) {
+      button.addEventListener("click", function () {
+        setView(button.getAttribute("data-view-mode"));
+      });
+    });
+    els.themeToggle.addEventListener("click", toggleTheme);
+    els.detailsToggles.forEach(function (button) {
+      button.addEventListener("click", function () {
+        toggleDetails();
+      });
+    });
+    els.saveButton.addEventListener("click", function () {
+      savePost();
+    });
+    els.deletePostButton.addEventListener("click", deleteCurrentPost);
+    els.uploadCoverButton.addEventListener("click", function () {
+      els.coverImageInput.click();
+    });
+
+    els.titleInput.addEventListener("input", function () {
+      if (!state.slugTouched) {
+        var generated = slugifyTitle(els.titleInput.value);
+        if (generated) els.slugInput.value = generated;
+      }
+      markDirty();
+      updateWorkspaceMeta();
+      schedulePreview();
+    });
+    els.dateInput.addEventListener("input", function () {
+      markDirty();
+      schedulePreview();
+    });
+    els.tagsInput.addEventListener("input", function () {
+      markDirty();
+      schedulePreview();
+    });
+    els.slugInput.addEventListener("input", function () {
+      state.slugTouched = true;
+      markDirty();
+      updateWorkspaceMeta();
+      schedulePreview();
+    });
+    els.slugInput.addEventListener("blur", function () {
+      var normalized = normalizeSlug(els.slugInput.value);
+      if (normalized && normalized !== els.slugInput.value) {
+        els.slugInput.value = normalized;
+        updateWorkspaceMeta();
+      }
+    });
+    els.summaryInput.addEventListener("input", function () {
+      markDirty();
+      schedulePreview();
+    });
+    els.coverInput.addEventListener("input", function () {
+      markDirty();
+      updateCoverPreview();
+      schedulePreview();
+    });
+    els.draftInput.addEventListener("change", function () {
+      markDirty();
+      updateWorkspaceMeta();
+    });
+
+    els.editor.addEventListener("input", function () {
+      markDirty();
+      updateEditorStats();
+      schedulePreview();
+    });
+    els.editor.addEventListener("scroll", syncEditorScroll, { passive: true });
+    els.editor.addEventListener("keydown", handleEditorKeydown);
+
+    if (els.toolbar) {
+      els.toolbar.addEventListener("click", function (event) {
+        var button = event.target.closest("[data-md-action]");
+        if (!button) return;
+        handleToolbarAction(button.getAttribute("data-md-action"));
+      });
+    }
+
+    els.bodyImageInput.addEventListener("change", function () {
+      var file = els.bodyImageInput.files && els.bodyImageInput.files[0];
+      els.bodyImageInput.value = "";
+      if (file) handleBodyImage(file);
+    });
+    els.coverImageInput.addEventListener("change", function () {
+      var file = els.coverImageInput.files && els.coverImageInput.files[0];
+      els.coverImageInput.value = "";
+      if (file) handleCoverImage(file);
+    });
+
+    els.previewViewportButtons.forEach(function (button) {
+      button.addEventListener("click", function () {
+        setViewport(button.getAttribute("data-preview-viewport"));
+      });
+    });
+    els.refreshButtons.forEach(function (button) {
+      button.addEventListener("click", function () {
+        runPreview();
+      });
+    });
+
+    els.confirmOk.addEventListener("click", function () {
+      closeConfirm(true);
+    });
+    els.confirmCancel.addEventListener("click", function () {
+      closeConfirm(false);
+    });
+    els.confirmModal.addEventListener("click", function (event) {
+      if (event.target === els.confirmModal) closeConfirm(false);
+    });
+
+    document.addEventListener("keydown", function (event) { if (panel.open) return;
+      if (!els.confirmModal.hidden) {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          closeConfirm(false);
+        }
+        return;
+      }
+
+      var modifier = event.metaKey || event.ctrlKey;
+      var key = event.key.toLowerCase();
+      if (modifier && key === "s") {
+        event.preventDefault();
+        if (state.current) savePost();
+        return;
+      }
+      if (event.key === "Escape") {
+        closeSidebar();
+        return;
+      }
+
+      var target = event.target;
+      var tagName = target && target.tagName ? target.tagName.toLowerCase() : "";
+      var editing =
+        tagName === "input" ||
+        tagName === "textarea" ||
+        tagName === "select" ||
+        (target && target.isContentEditable);
+      if (!editing && !modifier && !event.altKey && key === "n") {
+        event.preventDefault();
+        newPost();
+      }
+    });
+
+    window.addEventListener("beforeunload", function (event) {
+      if (!state.dirty) return;
+      stash();
+      event.preventDefault();
+      event.returnValue = "";
+    });
+
+    window.addEventListener("resize", function () {
+      if (window.innerWidth <= 860 && state.view === "split") {
+        setView("edit", { persist: false });
+      }
+    });
+  }
+
+  function updateShortcutLabels() {
+    if (isMac) return;
+    $$("kbd").forEach(function (key) {
+      if (key.textContent.indexOf("⌘") !== -1) {
+        key.textContent = key.textContent.replace(/⌘\s*/g, "Ctrl ");
+      }
+    });
+    $$(".pane-shortcuts, .welcome-tips span").forEach(function (item) {
+      if (item.textContent.indexOf("⌘") !== -1) {
+        item.textContent = item.textContent.replace(/⌘\s*/g, "Ctrl ");
+      }
+    });
+  }
+
+  async function init() {
+    setTheme(els.root.getAttribute("data-theme") || "light", {
+      persist: false,
+      refresh: false,
+    });
+    bindEvents();
+    updateShortcutLabels();
+
+    var storedView = storageGet(viewKey, "split");
+    var startView = ["split", "edit", "preview"].indexOf(storedView) !== -1 ? storedView : "split";
+    setView(startView, { persist: false });
+    setViewport(storageGet(viewportKey, "desktop"), { persist: false });
+    els.dateInput.value = localDateISO();
+    updateSaveControls();
+    setSaveStatus("", "就绪");
+
+    try { setTarget(await api("/api/publish")); }
+    catch (_) { toast("未读取到发布设置", "请重启新版后台，或重新配置发布目标。", "error"); }
+    var loaded = await loadPosts();
+    if (loaded && await restore()) return;
+    if (loaded && state.posts.length > 0) {
+      await openPost(state.posts[0].slug, { skipConfirm: true, force: true });
+    } else if (loaded) {
+      showWelcome();
+    }
+  }
+
+  init();
+})();
+

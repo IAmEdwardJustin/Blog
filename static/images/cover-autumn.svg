@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 675" width="1200" height="675">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#d8bf91"/>
+      <stop offset=".55" stop-color="#b88855"/>
+      <stop offset="1" stop-color="#7d4b35"/>
+    </linearGradient>
+    <radialGradient id="leaf" cx=".3" cy=".25" r=".8">
+      <stop offset="0" stop-color="#d9663e"/>
+      <stop offset="1" stop-color="#8d2f20"/>
+    </radialGradient>
+    <filter id="grain">
+      <feTurbulence type="fractalNoise" baseFrequency=".75" numOctaves="3" stitchTiles="stitch"/>
+      <feColorMatrix type="saturate" values="0"/>
+      <feComponentTransfer><feFuncA type="linear" slope=".16"/></feComponentTransfer>
+    </filter>
+  </defs>
+  <rect width="1200" height="675" fill="url(#bg)"/>
+  <g stroke="#f0e1c7" stroke-opacity=".18" fill="none">
+    <circle cx="870" cy="322" r="270"/>
+    <circle cx="870" cy="322" r="208"/>
+    <circle cx="870" cy="322" r="338" stroke-dasharray="1 9"/>
+    <path d="M0 580c230-54 390-46 600 12s390 58 600 8"/>
+    <path d="M0 610c230-54 390-46 600 12s390 58 600 8"/>
+  </g>
+  <path d="M870 80c97 54 146 128 146 232 0 70-22 130-70 188-41-49-69-95-83-142-25-83-11-172 7-278Z" fill="url(#leaf)" opacity=".9"/>
+  <path d="M870 80c-5 112-3 216 8 309 9 78 28 130 59 174" fill="none" stroke="#f2d8b5" stroke-opacity=".58" stroke-width="1.5"/>
+  <g fill="none" stroke="#f2d8b5" stroke-opacity=".28">
+    <path d="M874 156c-40 21-66 47-82 79M880 214c50 12 84 34 105 65M882 274c-48 15-82 40-103 75M889 342c45 10 79 31 102 62"/>
+  </g>
+  <g fill="#f0dfc2" font-family="Georgia, serif">
+    <text x="84" y="136" font-size="15" letter-spacing="6" opacity=".68">AUTUMN NOTES</text>
+    <text x="80" y="456" font-size="108" letter-spacing="-7" opacity=".82">slow</text>
+    <text x="84" y="492" font-size="15" letter-spacing="8" opacity=".55">A SEASON OF LESS, BUT BETTER</text>
+  </g>
+  <circle cx="248" cy="246" r="2.4" fill="#f0dfc2" opacity=".6"/>
+  <circle cx="160" cy="284" r="1.2" fill="#f0dfc2" opacity=".45"/>
+  <circle cx="1080" cy="540" r="1.8" fill="#f0dfc2" opacity=".4"/>
+  <rect x="54" y="54" width="1092" height="567" fill="none" stroke="#f8ead2" stroke-opacity=".28"/>
+  <rect width="1200" height="675" filter="url(#grain)" opacity=".55"/>
+</svg>

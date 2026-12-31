@@ -1,0 +1,13 @@
+dist/
+.dist-build/
+.dist-old/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.DS_Store
+Thumbs.db
+.studio-comments.json
+
+.studio-publish.json
+.studio-publish.tmp

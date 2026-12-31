@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="{{SITE_LANGUAGE}}" data-theme="{{HTML_THEME}}"{{HTML_ATTRS}}>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{PAGE_TITLE}}</title>
+  <meta name="description" content="{{META_DESCRIPTION}}">
+  <meta name="author" content="{{AUTHOR}}">
+  <meta name="theme-color" content="#f4f0e6">
+  <meta property="og:title" content="{{OG_TITLE}}">
+  <meta property="og:description" content="{{OG_DESCRIPTION}}">
+  <meta property="og:type" content="{{OG_TYPE}}">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="{{ROOT}}static/images/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ROOT}}static/style.css">
+  {{THEME_SCRIPT}}
+</head>
+<body class="{{BODY_CLASS}}">
+  <a class="skip-link" href="#main">跳到正文</a>
+
+  <div class="grain" aria-hidden="true"></div>
+  <div class="reading-progress" data-reading-progress aria-hidden="true"><span></span></div>
+
+  <header class="site-header" data-header>
+    <div class="header-inner">
+      <a class="brand" href="{{ROOT}}index.html" aria-label="{{SITE_NAME}} 首页">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 44 44" fill="none">
+            <circle cx="22" cy="22" r="20" stroke="currentColor" stroke-width="1.1"/>
+            <path d="M10 27c5-14 9-14 11 0 1.8 10 6.5 6 12-7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+            <circle cx="30.5" cy="13.5" r="2.2" fill="currentColor"/>
+          </svg>
+        </span>
+        <span class="brand-word">
+          <strong>{{SITE_NAME}}</strong>
+          <small>{{SITE_TAGLINE}}</small>
+        </span>
+      </a>
+
+      <nav class="site-nav" id="site-navigation" data-site-nav aria-label="主导航">
+        <a href="{{ROOT}}index.html">首页</a>
+        <a href="{{ROOT}}index.html#writing">文章</a>
+        <a href="{{ROOT}}index.html#about">关于</a>
+      </nav>
+
+      <div class="header-actions">
+        <button class="theme-toggle" type="button" data-theme-toggle aria-label="切换深浅色主题">
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="1.5"/>
+            <path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M18.7 5.3l-1.4 1.4M6.7 17.3l-1.4 1.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+          </svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M20 15.2A8.2 8.2 0 0 1 8.8 4 8.4 8.4 0 1 0 20 15.2Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+          </svg>
+        </button>
+        <button class="nav-toggle" type="button" data-nav-toggle aria-label="打开导航" aria-expanded="false" aria-controls="site-navigation">
+          <span></span><span></span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    {{CONTENT}}
+  </main>
+
+  <footer class="site-footer" id="about">
+    <div class="footer-inner">
+      <div class="footer-lead">
+        <p class="eyebrow eyebrow--light"><span></span> ABOUT THIS JOURNAL</p>
+        <h2>写给未来某天<br>愿意重读的自己。</h2>
+        <p class="footer-copy">{{SITE_DESCRIPTION}}</p>
+      </div>
+      <div class="footer-grid">
+        <div class="footer-col">
+          <p class="footer-label">NAVIGATE</p>
+          <a href="{{ROOT}}index.html">首页</a>
+          <a href="{{ROOT}}index.html#writing">全部文章</a>
+          <a href="{{ROOT}}index.html#about">关于这本笔记</a>
+        </div>
+        <div class="footer-col">
+          <p class="footer-label">COLOPHON</p>
+          <p>原生 HTML / CSS / JS</p>
+          <p>Python 静态生成</p>
+          <p>无框架，无追踪</p>
+        </div>
+        <div class="footer-col footer-col--signature">
+          <span class="footer-seal" aria-hidden="true">E</span>
+          <p>由 {{AUTHOR}} 在<br>某个安静的夜里手写。</p>
+        </div>
+      </div>
+      <div class="footer-bottom">
+        <span>© {{YEAR}} {{SITE_NAME}}</span>
+        <span class="footer-star" aria-hidden="true">✳</span>
+        <span>MADE SLOWLY, ON PURPOSE.</span>
+      </div>
+    </div>
+  </footer>
+
+  <button class="to-top" type="button" data-to-top aria-label="回到顶部">
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  </button>
+
+  <script src="{{ROOT}}static/main.js" defer></script>
+</body>
+</html>

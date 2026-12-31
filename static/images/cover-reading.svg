@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 675" width="1200" height="675">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#27384a"/>
+      <stop offset="1" stop-color="#101b26"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f0e7d4"/>
+      <stop offset="1" stop-color="#c9b895"/>
+    </linearGradient>
+    <filter id="noise">
+      <feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="2" stitchTiles="stitch"/>
+      <feColorMatrix type="saturate" values="0"/>
+      <feComponentTransfer><feFuncA type="linear" slope=".11"/></feComponentTransfer>
+    </filter>
+  </defs>
+  <rect width="1200" height="675" fill="url(#bg)"/>
+  <g transform="translate(650 82)">
+    <rect x="0" y="44" width="352" height="472" rx="2" fill="#0b1219" opacity=".5"/>
+    <rect x="24" y="16" width="352" height="472" rx="2" fill="#e6d9c2" opacity=".12" transform="rotate(5 200 252)"/>
+    <rect x="12" y="0" width="352" height="472" rx="2" fill="url(#paper)"/>
+    <path d="M12 0h352v472H12z" fill="none" stroke="#fff6e4" stroke-opacity=".35"/>
+    <g fill="#253448">
+      <rect x="48" y="52" width="148" height="10" opacity=".85"/>
+      <rect x="48" y="76" width="96" height="4" opacity=".28"/>
+      <rect x="48" y="122" width="250" height="3" opacity=".25"/>
+      <rect x="48" y="138" width="266" height="3" opacity=".25"/>
+      <rect x="48" y="154" width="232" height="3" opacity=".25"/>
+      <rect x="48" y="170" width="258" height="3" opacity=".25"/>
+      <rect x="48" y="186" width="188" height="3" opacity=".25"/>
+      <rect x="48" y="222" width="250" height="3" opacity=".25"/>
+      <rect x="48" y="238" width="262" height="3" opacity=".25"/>
+      <rect x="48" y="254" width="210" height="3" opacity=".25"/>
+      <rect x="48" y="270" width="244" height="3" opacity=".25"/>
+      <rect x="48" y="286" width="166" height="3" opacity=".25"/>
+      <rect x="48" y="330" width="82" height="5" opacity=".6"/>
+      <rect x="48" y="348" width="252" height="3" opacity=".2"/>
+      <rect x="48" y="364" width="236" height="3" opacity=".2"/>
+      <rect x="48" y="380" width="258" height="3" opacity=".2"/>
+    </g>
+    <path d="M308 0v472" stroke="#8f7957" stroke-opacity=".2"/>
+    <path d="M286 430c20-35 39-35 58 0" fill="none" stroke="#c55336" stroke-width="1.5" opacity=".8"/>
+  </g>
+  <g fill="none" stroke="#e8dcc6" stroke-opacity=".25">
+    <circle cx="320" cy="330" r="168"/>
+    <circle cx="320" cy="330" r="218" stroke-dasharray="2 8"/>
+    <path d="M120 330h400M320 130v400"/>
+  </g>
+  <g fill="#f0e7d4" font-family="Georgia, serif">
+    <text x="80" y="112" font-size="14" letter-spacing="7" opacity=".58">READING NOTES</text>
+    <text x="78" y="560" font-size="78" letter-spacing="-5" opacity=".9">read slowly.</text>
+    <text x="80" y="596" font-size="13" letter-spacing="7" opacity=".42">A BOOK IS A ROOM WITH MANY DOORS</text>
+  </g>
+  <circle cx="1070" cy="618" r="2" fill="#f0e7d4" opacity=".4"/>
+  <rect x="54" y="54" width="1092" height="567" fill="none" stroke="#f0e7d4" stroke-opacity=".2"/>
+  <rect width="1200" height="675" filter="url(#noise)" opacity=".55"/>
+</svg>

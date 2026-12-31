@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Writing Room · Edward's Notes</title>
+  <link rel="icon" href="/static/images/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/studio/studio.css">
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("edward-theme");
+        var theme = saved || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+        document.documentElement.setAttribute("data-theme", theme);
+      } catch (error) {
+        document.documentElement.setAttribute("data-theme", "light");
+      }
+    })();
+  </script>
+</head>
+<body>
+  <svg class="icon-sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="1.5"/><path d="m16 16 4.5 4.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+    <symbol id="i-save" viewBox="0 0 24 24"><path d="M5 4h11l3 3v13H5V4Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M8 4v6h8V4M8 20v-6h8v6" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></symbol>
+    <symbol id="i-build" viewBox="0 0 24 24"><path d="M4 19h16M7 15.5 12 4l5 11.5M9 11h6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-arrow-out" viewBox="0 0 24 24"><path d="M8 16 16 8M9 8h7v7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="1.5"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M18.7 5.3l-1.4 1.4M6.7 17.3l-1.4 1.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 15.2A8.2 8.2 0 0 1 8.8 4 8.4 8.4 0 1 0 20 15.2Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></symbol>
+    <symbol id="i-split" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="1.5" stroke="currentColor" stroke-width="1.4"/><path d="M12 5v14" stroke="currentColor" stroke-width="1.4"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4l11-11-4-4L4 16v4ZM13.5 6.5l4 4" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.8 12S6.2 5.8 12 5.8 21.2 12 21.2 12 17.8 18.2 12 18.2 2.8 12 2.8 12Z" stroke="currentColor" stroke-width="1.4"/><circle cx="12" cy="12" r="2.8" stroke="currentColor" stroke-width="1.4"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.5 8A8 8 0 1 0 20 13" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M20 4v4.5h-4.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="2.8" width="10" height="18.4" rx="2" stroke="currentColor" stroke-width="1.4"/><path d="M10.5 18.5h3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+    <symbol id="i-desktop" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="1.5" stroke="currentColor" stroke-width="1.4"/><path d="M8 20h8M12 16v4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="1.5" stroke="currentColor" stroke-width="1.4"/><circle cx="8.5" cy="9.5" r="1.5" stroke="currentColor" stroke-width="1.3"/><path d="m4.5 18 5.2-5.3 3.4 3.2 2.5-2.4 4 4.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M9 7V4.5h6V7M7 7l1 13h8l1-13M10 11v5M14 11v5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.2 4L19 6.8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 2.5c.5 5.6 3.9 9 9.5 9.5-5.6.5-9 3.9-9.5 9.5-.5-5.6-3.9-9-9.5-9.5 5.6-.5 9-3.9 9.5-9.5Z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+  </svg>
+
+  <div class="studio-app">
+    <aside class="sidebar" id="studio-sidebar" data-sidebar aria-label="文章列表">
+      <header class="sidebar-head">
+        <a class="studio-brand" href="/site/" title="打开静态站点">
+          <span class="studio-brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 42 42" fill="none">
+              <circle cx="21" cy="21" r="19" stroke="currentColor" stroke-width="1"/>
+              <path d="M10 26c5-14 9-14 11 .5 1.8 9.5 6 5.5 11-7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+              <circle cx="29" cy="13" r="2" fill="currentColor"/>
+            </svg>
+          </span>
+          <span class="studio-brand-word">
+            <strong>Edward's Notes</strong>
+            <small>LOCAL STUDIO</small>
+          </span>
+        </a>
+        <button class="sidebar-close icon-btn" type="button" data-sidebar-close aria-label="关闭文章列表">
+          <svg class="icon"><use href="#i-close"/></svg>
+        </button>
+      </header>
+
+      <div class="sidebar-new">
+        <button class="new-post-btn" type="button" data-new-post>
+          <span class="new-post-icon"><svg class="icon"><use href="#i-plus"/></svg></span>
+          <span>写一篇新文章</span>
+          <kbd>N</kbd>
+        </button>
+        <button class="import-btn" type="button" data-import>↑　导入 Markdown 或 TXT</button>
+        <input type="file" data-import-file accept=".md,.markdown,.txt" hidden>
+      </div>
+
+      <label class="sidebar-search">
+        <svg class="icon"><use href="#i-search"/></svg>
+        <span class="visually-hidden">搜索文章</span>
+        <input type="search" data-sidebar-search placeholder="筛选标题或标签…" autocomplete="off">
+      </label>
+
+      <div class="sidebar-statusline">
+        <span><strong data-stat-total>0</strong> 篇文章</span>
+        <span class="server-state is-pending" data-server-state><i></i><span>连接中</span></span>
+      </div>
+
+      <div class="list-heading">
+        <div class="state-tabs"><button type="button" data-filter-posts="all" aria-pressed="true">全部</button><button type="button" data-filter-posts="draft" aria-pressed="false">草稿</button><button type="button" data-filter-posts="ready" aria-pressed="false">非草稿</button></div>
+        <span data-list-count>0</span>
+      </div>
+
+      <div class="post-list" data-post-list>
+        <div class="post-list-skeleton"><i></i><i></i><i></i></div>
+      </div>
+
+      <footer class="sidebar-foot">
+        <div class="sidebar-site">
+          <span class="sidebar-site-label">本地站点</span>
+          <a href="/site/" target="_blank" rel="noopener" data-view-site>
+            浏览站点 <svg class="icon"><use href="#i-arrow-out"/></svg>
+          </a>
+        </div>
+        <button class="build-btn" type="button" data-build-site>
+          <svg class="icon"><use href="#i-build"/></svg>
+          <span data-build-label>生成本地网站</span>
+        </button>
+        <button class="publish-settings" data-open-publish type="button"><span data-target>仅本机</span><strong>发布设置 ⚙</strong></button>
+      </footer>
+    </aside>
+
+    <button class="sidebar-backdrop" type="button" data-sidebar-backdrop aria-label="关闭文章列表" tabindex="-1"></button>
+
+    <main class="workspace">
+      <header class="topbar">
+        <button class="icon-btn sidebar-toggle" type="button" data-sidebar-toggle aria-label="打开文章列表" aria-expanded="false" aria-controls="studio-sidebar">
+          <svg class="icon"><use href="#i-menu"/></svg>
+        </button>
+        <div class="topbar-title">
+          <span class="topbar-kicker">WRITING ROOM</span>
+          <span class="topbar-current" data-workspace-title>选择一篇文章</span>
+        </div>
+
+        <div class="view-switch" role="group" aria-label="切换编辑视图">
+          <button type="button" data-view-mode="edit" aria-label="仅编辑" title="仅编辑">
+            <svg class="icon"><use href="#i-edit"/></svg>
+          </button>
+          <button class="is-active" type="button" data-view-mode="split" aria-label="分屏" title="分屏">
+            <svg class="icon"><use href="#i-split"/></svg>
+          </button>
+          <button type="button" data-view-mode="preview" aria-label="仅预览" title="仅预览">
+            <svg class="icon"><use href="#i-eye"/></svg>
+          </button>
+        </div>
+
+        <div class="topbar-actions">
+          <span class="save-state" data-save-state><i></i><span data-save-label>就绪</span></span>
+          <button class="icon-btn" type="button" data-theme-toggle aria-label="切换深色模式">
+            <svg class="icon icon-sun"><use href="#i-sun"/></svg>
+            <svg class="icon icon-moon"><use href="#i-moon"/></svg>
+          </button>
+          <button class="ghost-btn details-toggle" type="button" data-toggle-details aria-expanded="false" aria-controls="article-details">
+            文章信息
+            <svg class="icon chevron"><use href="#i-chevron"/></svg>
+          </button>
+          <button class="primary-btn save-btn" type="button" data-save disabled>
+            <svg class="icon"><use href="#i-save"/></svg>
+            <span data-save-button-label>保存</span>
+            <kbd>⌘S</kbd>
+          </button>
+          <button class="primary-btn publish-main" data-publish type="button" disabled>发布到本地 ↑</button>
+        </div>
+      </header>
+
+      <section class="welcome" data-welcome>
+        <div class="welcome-visual" aria-hidden="true">
+          <span class="welcome-orbit welcome-orbit--one"></span>
+          <span class="welcome-orbit welcome-orbit--two"></span>
+          <span class="welcome-glyph">写</span>
+          <span class="welcome-caption">WRITE · REVISE · PUBLISH</span>
+        </div>
+        <div class="welcome-copy">
+          <p class="eyebrow"><span></span> LOCAL STUDIO · EST. 2026</p>
+          <h1>把想法，<br>写成一座<br><em>可以重读的岛。</em></h1>
+          <p class="welcome-lede">选择左侧的一篇文章继续修改，或从一个空白标题开始。预览与最终静态页面共用同一份 CSS 和同一套渲染器。</p>
+          <div class="welcome-actions">
+            <button class="primary-btn large" type="button" data-new-post>
+              <svg class="icon"><use href="#i-plus"/></svg>
+              开始写一篇
+            </button>
+            <button class="ghost-btn large" type="button" data-build-site>
+              <svg class="icon"><use href="#i-build"/></svg>
+              构建站点
+            </button>
+          </div>
+          <div class="welcome-tips">
+            <div><kbd>⌘ S</kbd><span>保存文章</span></div>
+            <div><kbd>⌘ B</kbd><span>加粗文字</span></div>
+            <div><kbd>N</kbd><span>新建文章</span></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="editor-shell" data-editor-shell hidden>
+        <div class="document-head">
+          <div class="publish-result" data-publish-result role="status" hidden>
+            <span data-publish-text></span><a data-publish-link hidden target="_blank" rel="noopener">查看文章 ↗</a>
+            <button type="button" data-dismiss-publish aria-label="关闭发布结果">×</button>
+          </div>
+          <div class="document-eyebrow">
+            <select class="draft-choice" data-draft-input aria-label="文章发布状态">
+              <option value="draft">草稿 · 仅自己可见</option>
+              <option value="publish">纳入下次生成</option>
+            </select>
+            <span class="document-file" data-document-file>尚未保存</span>
+            <span class="draft-badge" data-draft-badge hidden>草稿</span>
+          </div>
+          <input class="title-input" data-title-input type="text" placeholder="给这篇文章一个标题…" aria-label="文章标题" maxlength="160" autocomplete="off" spellcheck="false">
+          <div class="document-meta-row">
+            <label class="inline-field">
+              <span>日期</span>
+              <input type="date" data-date-input aria-label="发布日期">
+            </label>
+            <label class="inline-field inline-field--tags">
+              <span>标签</span>
+              <input type="text" data-tags-input aria-label="文章标签" placeholder="设计, 随笔">
+            </label>
+            <label class="inline-field inline-field--slug">
+              <span>网址标识</span>
+              <input type="text" data-slug-input aria-label="文章 slug" placeholder="my-first-post" spellcheck="false">
+            </label>
+            <button class="meta-expand" type="button" data-toggle-details aria-expanded="false" aria-controls="article-details">
+              摘要与封面
+              <svg class="icon chevron"><use href="#i-chevron"/></svg>
+            </button>
+          </div>
+
+          <div class="details-panel" id="article-details" data-details-panel hidden>
+            <div class="details-grid">
+              <label class="details-field details-field--summary">
+                <span>文章摘要 <small>留空会从正文自动截取</small></span>
+                <textarea data-summary-input rows="2" maxlength="320" placeholder="一两句话，说明这篇文章在讲什么。"></textarea>
+              </label>
+              <div class="details-field">
+                <span>封面图 <small>本地路径或外链</small></span>
+                <div class="cover-input-row">
+                  <input type="text" data-cover-input placeholder="images/cover.jpg" spellcheck="false">
+                  <button class="mini-btn" type="button" data-upload-cover>
+                    <svg class="icon"><use href="#i-image"/></svg>
+                    上传
+                  </button>
+                </div>
+                <div class="cover-preview" data-cover-preview hidden><img alt="封面预览"></div>
+              </div>
+              
+              <div class="details-field details-field--danger">
+                <span>危险操作</span>
+                <button class="delete-btn" type="button" data-delete-post>
+                  <svg class="icon"><use href="#i-trash"/></svg>
+                  删除这篇文章
+                </button>
+              </div>
+            </div>
+            <div class="url-preview">
+              <span>发布后的地址</span>
+              <code data-url-preview>/posts/…</code>
+            </div>
+          </div>
+        </div>
+
+        <div class="split-view" data-split-view data-view="split">
+          <section class="editor-pane">
+            <header class="pane-head">
+              <div class="pane-label">
+                <span class="pane-dot"></span>
+                <span>MARKDOWN</span>
+                <span class="pane-hint">正文</span>
+              </div>
+              <div class="format-toolbar" role="group" aria-label="Markdown 格式工具">
+                <button type="button" data-md-action="bold" title="加粗 (⌘B)"><strong>B</strong></button>
+                <button type="button" data-md-action="italic" title="斜体 (⌘I)"><em>I</em></button>
+                <button type="button" data-md-action="heading" title="二级标题"><span>H2</span></button>
+                <span class="toolbar-rule" aria-hidden="true"></span>
+                <button type="button" data-md-action="quote" title="引用"><span>“</span></button>
+                <button type="button" data-md-action="list" title="无序列表"><span>≡</span></button>
+                <button type="button" data-md-action="link" title="链接 (⌘K)"><span>↗</span></button>
+                <button type="button" data-md-action="code" title="代码块"><span>{ }</span></button>
+                <button type="button" data-md-action="image" title="插入图片"><svg class="icon"><use href="#i-image"/></svg></button>
+                <button type="button" data-md-action="divider" title="分隔线"><span>—</span></button>
+              </div>
+            </header>
+            <div class="editor-area">
+              <div class="line-gutter" data-line-numbers aria-hidden="true">1</div>
+              <textarea class="markdown-input" data-editor aria-label="Markdown 正文" placeholder="# 从这里开始写&#10;&#10;把第一句话放在这里。" spellcheck="false" wrap="off" autocomplete="off" autocapitalize="off"></textarea>
+            </div>
+            <footer class="pane-foot">
+              <button type="button" data-wrap aria-pressed="true" title="切换自动换行与行号模式">自动换行</button>
+              <span data-editor-stats>0 字 · 1 行</span>
+              <span class="pane-shortcuts">Tab 缩进 · ⌘S 保存</span>
+            </footer>
+          </section>
+
+          <div class="split-divider" aria-hidden="true"></div>
+
+          <section class="preview-pane">
+            <header class="pane-head">
+              <div class="pane-label">
+                <span class="pane-live-dot"></span>
+                <span>实时预览</span>
+                <span class="preview-state" data-preview-state>等待同步</span>
+              </div>
+              <div class="preview-actions">
+                <button type="button" data-preview-viewport="desktop" class="is-active" title="桌面预览" aria-pressed="true">
+                  <svg class="icon"><use href="#i-desktop"/></svg>
+                </button>
+                <button type="button" data-preview-viewport="phone" title="手机预览" aria-pressed="false">
+                  <svg class="icon"><use href="#i-phone"/></svg>
+                </button>
+                <button type="button" data-refresh-preview title="刷新预览" aria-label="刷新预览">
+                  <svg class="icon"><use href="#i-refresh"/></svg>
+                </button>
+              </div>
+            </header>
+            <div class="preview-stage" data-preview-stage data-viewport="desktop">
+              <div class="browser-frame">
+                <div class="browser-chrome">
+                  <span class="browser-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                  <span class="browser-url" data-preview-url>/posts/preview.html</span>
+                  <span class="browser-secure" title="Local Studio">●</span>
+                </div>
+                <div class="preview-viewport">
+                  <iframe data-preview title="文章实时预览" sandbox="allow-scripts"></iframe>
+                  <div class="preview-placeholder" data-preview-placeholder>
+                    <span class="preview-placeholder-mark">✳</span>
+                    <p>开始写作后，这里会出现与线上完全一致的页面。</p>
+                  </div>
+                  <div class="preview-error" data-preview-error hidden>
+                    <span>!</span>
+                    <p data-preview-error-message>预览暂时不可用。</p>
+                    <button type="button" data-refresh-preview>重试</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <footer class="pane-foot">
+              <span>由 <code>build.py</code> 同源渲染</span>
+              <span data-preview-meta>—</span>
+              <span class="preview-theme-note">与前台共享 style.css</span>
+            </footer>
+          </section>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <dialog class="publish-panel" data-publish-panel aria-labelledby="pub-heading">
+    <form data-target-form>
+      <button class="close-panel" data-close-publish type="button" aria-label="关闭">×</button>
+      <small>EDWARD’S NOTES　 /　 PUBLISH</small>
+      <h2 id="pub-heading">发布设置</h2>
+      <p>默认只生成本地网站。连接后，点击「发布到网站」会保存当前文章，并将全站非草稿页面、静态资源和评论接口提交到 GitHub。</p>
+      <label>GitHub 仓库<input name="repo" placeholder="用户名/博客专用仓库" autocomplete="off" required></label>
+      <label>Cloudflare Pages 项目名（可稍后填）<input name="project" placeholder="例如 edward-notes" autocomplete="off"></label>
+      <details><summary>第一次用？查看连接步骤</summary>
+        <ol>
+          <li><a href="https://github.com/new" target="_blank" rel="noopener">新建专用仓库 ↗</a>，填写仓库名并保存。首次发布时按 Git 提示登录。</li>
+          <li>发布一次，生成 <code>edward-pages</code> 分支。</li>
+          <li>在 <a href="https://dash.cloudflare.com/" target="_blank" rel="noopener">Cloudflare Pages ↗</a> 中连接该仓库，生产分支选 <code>edward-pages</code>，构建命令填 <code>exit 0</code>，输出目录填 <code>dist</code>。</li>
+          <li>回来填入项目名，即可自动核对上线结果。评论还需要绑定 D1，详见 README。</li>
+        </ol>
+      </details>
+      <p data-target-status role="status"></p>
+      <div class="config-actions"><button class="ghost-btn" data-local-only type="button">改为仅本机</button><button class="primary-btn" type="submit">检查并保存</button></div>
+    </form>
+  </dialog>
+  <div class="toast-region" data-toast-region aria-live="polite" aria-atomic="false"></div>
+
+  <div class="modal-backdrop" data-confirm-modal hidden>
+    <div class="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-message">
+      <span class="confirm-mark" data-confirm-mark>!</span>
+      <p class="confirm-kicker">PLEASE CONFIRM</p>
+      <h2 id="confirm-title" data-confirm-title>请确认</h2>
+      <p id="confirm-message" data-confirm-message></p>
+      <div class="confirm-actions">
+        <button class="ghost-btn" type="button" data-confirm-cancel>取消</button>
+        <button class="primary-btn" type="button" data-confirm-ok>确定</button>
+      </div>
+    </div>
+  </div>
+
+  <input type="file" hidden accept="image/png,image/jpeg,image/gif,image/webp" data-body-image-input>
+  <input type="file" hidden accept="image/png,image/jpeg,image/gif,image/webp" data-cover-image-input>
+
+  <script src="/studio/studio.js" defer></script>
+</body>
+</html>
