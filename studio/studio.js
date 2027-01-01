@@ -383,6 +383,8 @@
       (els.titleInput.value.trim() ? els.editor : els.titleInput).focus();
       return;
     }
+    if (!await desk.check(snapshot)) return;
+    if (JSON.stringify(snapshot)!==JSON.stringify(collectPayload()) || state.saving || publishing) return;
     var id = ++checkId, cfg = target;
     publishing = true;
     var oldChoice = els.draftInput.value;
@@ -512,7 +514,19 @@
     } catch (error) { toast("导入失败",formatError(error),"error"); }
   }
 
+  let autosave;
   function markDirty() {
+    clearTimeout(autosave);
+    autosave = setTimeout(function attempt() {
+      if (!state.dirty || !state.current || !desk.auto()) return;
+      if (publishing || state.saving || state.building || document.querySelector("dialog[open]") || !els.confirmModal.hidden) {
+        autosave=setTimeout(attempt,1500);
+        return;
+      }
+      const p=collectPayload();
+      if (!(p.title || p.title_en) || (!state.isNew && (p.slug!==state.originalSlug || p.date!==state.current.date))) return;
+      savePost({silent:true});
+    },3000);
     clearTimeout(recoveryTimer);
     recoveryTimer = setTimeout(stash, 350);
     if (!state.current) return;
@@ -1878,6 +1892,12 @@
       els.summaryInput.focus();
     };
     const snippets = [
+      ["数学论文","## 摘要\n\n## 定义与记号\n\n## 主要定理\n\n**证明**　\n\n## 参考文献","## Abstract\n\n## Notation\n\n## Theorem\n\n**Proof**\n\n## References"],
+      ["小说","## 第一章\n\n\n\n* * *\n\n","## Chapter One\n\n\n\n* * *\n\n"],
+      ["随笔","## 一\n\n\n\n## 二\n\n\n\n## 三","## I\n\n\n\n## II\n\n\n\n## III"],
+      ["时评","## 事件\n\n## 背景\n\n## 我的看法\n\n## 资料来源","## Events\n\n## Context\n\n## Perspective\n\n## Sources"],
+      ["摄影","## 拍摄手记\n\n地点 · 时间\n\n相机 · 镜头 · 胶卷\n\n## 影像","## Field notes\n\nPlace · Date\n\nCamera · Lens · Film\n\n## Photographs"],
+      ["音乐","## 创作缘起\n\n调性 · 速度 · 编制\n\n## 聆听\n\n## 曲式分析","## Inspiration\n\nKey · Tempo · Scoring\n\n## Listen\n\n## Form"],
       ["竞赛题解","## 题目\n\n\n\n## 思路\n\n\n\n## 证明\n\n\n\n## 评注","## Problem\n\n\n\n## Strategy\n\n\n\n## Proof\n\n\n\n## Notes"],
       ["阅读笔记","## 摘录\n\n> \n\n## 我的理解\n\n\n\n## 待查问题","## Passage\n\n> \n\n## Reflections\n\n\n\n## Open questions"],
       ["技术笔记","## 问题\n\n\n\n## 实现\n\n~~~python\n\n~~~\n\n## 验证","## Problem\n\n\n\n## Implementation\n\n~~~python\n\n~~~\n\n## Tests"],
@@ -1914,6 +1934,18 @@
   }
 
 
+  const desk = initDesk({api,els,state,collectPayload,savePost,formatError,insertBlock,notifyEditorChanged,
+    uploadImage,target:()=>target,restore(p){
+      fillForm(normalizePost({...p,slug:currentSlug(),date:els.dateInput.value,draft:true}));
+      markDirty(); schedulePreview(0);
+    }});
+  $("[data-matrix]").onclick=()=>{
+    const size=prompt("行数 × 列数（1 至 8）","3x3")?.match(/^([1-8])\s*[x×*]\s*([1-8])$/i);
+    if (!size) return;
+    const cells=Array.from({length:+size[1]},(_,i)=>Array.from({length:+size[2]},(_,j)=>'a_{'+(i+1)+(j+1)+'}').join(" & "));
+    mathSource.setRangeText("\\begin{pmatrix}"+cells.join(" \\\\ ")+"\\end{pmatrix}",mathSource.selectionStart,mathSource.selectionEnd,"select");
+    chooseMode(true); mathSource.focus();
+  };
   function bindEvents() {
     $("[data-library]").onclick = function () { openManager(); };
     bindWritingTools();

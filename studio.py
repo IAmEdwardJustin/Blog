@@ -30,6 +30,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 import build as site_builder
 import publisher
 import management
+import desk
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -305,7 +306,10 @@ def update_post(original_slug: str, payload: dict[str, object]) -> dict[str, obj
             raise ApiError(409, "Slug 已被使用", f"「{data['slug']}」已经对应另一篇文章。")
         if new_path.resolve() != old_path.resolve() and new_path.exists():
             raise ApiError(409, "文件名冲突", f"{new_path.name} 已存在。")
-        write_post_file(new_path, serialize_post(data))
+        content = serialize_post(data)
+        if old_path.read_text("utf8") != content:
+            desk.backup(post_to_dict(original, True))
+        write_post_file(new_path, content)
         if new_path.resolve() != old_path.resolve():
             old_path.unlink(missing_ok=True)
 
@@ -763,7 +767,9 @@ class StudioHandler(BaseHTTPRequestHandler):
                     raise ApiError(409, "正在同步，请等待本次操作完成。")
                 try:
                     with MUTATION_LOCK:
-                        if path == "/api/manage/list":
+                        if path == "/api/manage/desk":
+                            result = desk.handle(data)
+                        elif path == "/api/manage/list":
                             posts, _ = collect_posts()
                             result = management.snapshot(posts)
                             result["posts"] = [post_to_dict(post) for post in posts]
@@ -1022,6 +1028,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"端口 {args.port} 可能已被占用，可以试试 --port {args.port + 1}。", file=sys.stderr)
         return 1
 
+    threading.Thread(target=desk.run, args=(MUTATION_LOCK,), daemon=True).start()
     print_banner(args.port)
     if not args.no_browser:
         threading.Timer(

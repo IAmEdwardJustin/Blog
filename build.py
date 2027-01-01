@@ -872,9 +872,20 @@ def render_sections(posts: list[Post], key: str = "", search_file: str = "") -> 
     return apply_tokens(read_template("base.html"), mapping, "base.html")
 
 
+def home_library(posts):
+    icons = read_template("sections.html").split("</svg>",1)[0] + "</svg>"
+    links = []
+    for key,(label,english,_) in SECTIONS.items():
+        count = sum(p.section == key for p in posts)
+        links.append(f'<a class="v-{key}" href="sections/{key}.html"><svg aria-hidden="true" viewBox="0 0 160 112"><use href="#art-{key}"/></svg><span>{ui(label,english)}</span><small>{count:02}</small></a>')
+    random = f'<button type="button" data-shuffle>{ui("随便翻翻","Surprise me")} ↗</button>' if posts else ""
+    return f'{icons}<nav class="home-library" aria-label="{ui("栏目","Collections")}"><div><a href="sections.html">{ui("按栏目阅读","Collections")} →</a>{random}</div><section>{"".join(links)}</section></nav>'
+
+
 def render_index(posts: list[Post], search_file: str = "") -> str:
     root = ""
     content = apply_tokens(read_template("index.html"), {
+        "LIBRARY": home_library(posts),
         "WRITING": render_writing(posts, root, ui("文章手记","Latest writing"), search_file),
         "ART": asset_root(root) + "static/images/",
         "SITE_DESCRIPTION": html.escape(ui(SITE_DESCRIPTION, BIO)), "AUTHOR": html.escape(AUTHOR),

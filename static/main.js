@@ -477,6 +477,11 @@
   }
   function positionKey(slug, lang) { return "notes-position:" + slug + ":" + lang; }
 
+  const shuffle = $("[data-shuffle]");
+  if (shuffle) shuffle.onclick = () => {
+    const cards = $all("a.post-card");
+    if(cards.length) location.href=cards[Math.floor(Math.random()*cards.length)].href;
+  };
   var recent = $("[data-recent]");
   if (recent) {
     function showRecent() {
@@ -507,7 +512,7 @@
          face:"字体",serif:"宋体",sans:"黑体",close:"关闭",clear:"清除进度",settings:"阅读",
          smaller:"减小字号",larger:"增大字号",normal:"恢复默认",bookmark:"进度仅保存在本机",stop:"关闭记录",enable:"记住进度"};
     const key = positionKey(article.dataset.post, prose.lang);
-    const longPost = Number(article.dataset.minutes) >= 5;
+    const longPost = prose.children.length>0;
     let tracking = longPost && recall("notes-remember") !== false;
     let saved = tracking ? recall(key) : null;
     const blocks = Array.from(prose.children);
@@ -620,7 +625,54 @@
     larger.onclick = () => applyType(prefs.step+1,prefs.sans,true);
     serif.onclick = () => applyType(prefs.step,false,true);
     sans.onclick = () => applyType(prefs.step,true,true);
-    reset.onclick = () => applyType(0,false,true);
+    const options = recall("notes-layout") || {};
+    const controls = [];
+    function preference(key,label,choices) {
+      const row=document.createElement("div");
+      row.className="reader-pref";
+      const title=document.createElement("span"), group=document.createElement("div");
+      title.textContent=label;
+      row.append(title,group);
+      $(".reader-local",dialog).before(row);
+      choices.forEach((name,index)=>{
+        const b=document.createElement("button");
+        b.textContent=name;
+        group.append(b);
+        controls.push(()=>b.setAttribute("aria-pressed",String((options[key]||0)===index)));
+        b.onclick=()=>{options[key]=index;layout(true);};
+      });
+    }
+    preference("leading",english?"Spacing":"行距",["1.7","1.95","2.2"]);
+    preference("width",english?"Width":"版心",english?["Slim","Book","Wide"]:["窄","标准","宽"]);
+    preference("paper",english?"Page":"纸色",english?["Ivory","White","Sage","Dark"]:["米白","雪白","青绿","夜间"]);
+    preference("focus",english?"Focus":"沉浸",english?["Off","On"]:["关","开"]);
+    function layout(persist) {
+      const inset=(header?.offsetHeight||0)+16;
+      const point=persist && prose.getBoundingClientRect().top<=inset ? pointAt(inset):null;
+      options.leading ??= 1;
+      options.width ??= 1;
+      options.paper ??= currentTheme()==="dark"?3:0;
+      if(persist) setTheme(options.paper===3?"dark":"light",true);
+      root.dataset.stock=String(options.paper);
+      prose.style.lineHeight=[1.7,1.95,2.2][options.leading];
+      article.dataset.measure=String(options.width);
+      document.body.classList.toggle("quiet-reading",!!options.focus);
+      controls.forEach(update=>update());
+      if(persist)storeLocal("notes-layout",options);
+      if(point) goTo(point,false);
+      requestScrollUpdate();
+    }
+    if(currentTheme()==="dark") options.paper=3;
+    else if(options.paper===3)options.paper=0;
+    layout(false);
+    themeButtons.forEach(b=>b.addEventListener("click",()=>{
+      options.paper=currentTheme()==="dark"?3:0;
+      layout(false);storeLocal("notes-layout",options);
+    }));
+    reset.onclick = () => {
+      Object.assign(options,{width:1,leading:1,paper:0,focus:0});
+      layout(true);applyType(0,false,true);
+    };
     applyType(prefs.step,prefs.sans,false);
 
     function refreshStart() {

@@ -266,6 +266,8 @@
         </div>
 
         <div class="writing-tools">
+          <button type="button" data-desk>写作工具</button>
+          <button type="button" data-plan>定时发布</button>
           <label class="outline-label"><span>大纲</span><select data-outline aria-label="跳转到文章标题"></select></label>
           <button type="button" data-follow aria-pressed="true" title="光标移动到不同章节时，预览跟随">联动预览</button>
           <button type="button" data-digest title="从当前语言的正文提取一段摘要">提取摘要</button>
@@ -399,6 +401,14 @@
         <button type="button" data-math-mode="block" aria-pressed="false">独立公式</button>
       </div>
       <div class="math-examples">
+        <button type="button" data-matrix>自定义矩阵</button>
+        <button type="button" data-tex="\prod_{i=1}^n a_i">连乘</button>
+        <button type="button" data-tex="\overrightarrow{AB}">向量</button>
+        <button type="button" data-tex="\binom{n}{k}">组合数</button>
+        <button type="button" data-tex="\infty ">∞</button>
+        <button type="button" data-tex="\theta ">θ</button>
+        <button type="button" data-tex="\pi ">π</button>
+        <button type="button" data-tex="\Rightarrow ">⇒</button>
         <button type="button" data-tex="\frac{a}{b}">分式</button>
         <button type="button" data-tex="\sqrt{x^2+y^2}">根式</button>
         <button type="button" data-tex="\sum_{k=1}^{n} k">求和</button>
@@ -453,6 +463,11 @@
     <div data-lib-summary></div><ul data-lib-titles></ul>
     <div class="lib-confirm-actions"><button type="button" data-lib-cancel>取消</button><button type="button" data-lib-accept>确认</button></div>
   </dialog>
+  <dialog id="desk" aria-label="写作工具">
+    <header><small>EDWARD’S NOTES　 /　 STUDIO</small><button type="button" aria-label="关闭">×</button></header>
+    <nav></nav><section></section><output aria-live="polite"></output>
+  </dialog>
+  <script src="/studio/desk.js" defer></script>
   <script src="/studio/manager.js" defer></script>
   <script src="/studio/studio.js" defer></script>
 </body>
