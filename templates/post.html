@@ -1,6 +1,7 @@
-<article class="post" data-article>
+<article class="post" data-article data-post="{{SLUG}}" data-minutes="{{READING_MINUTES}}">
   <header class="post-hero">
     <div class="post-kicker" data-reveal>
+      {{PIN_BADGE}}
       {{SECTION_LINK}}
       <span class="kicker-rule" aria-hidden="true"></span>
       <time datetime="{{DATE_ISO}}">{{DATE_PRETTY}}</time>
@@ -10,6 +11,11 @@
     {{FALLBACK}}
     <h1 lang="{{TEXT_LANG}}" data-reveal>{{TITLE}}</h1>
     <p lang="{{TEXT_LANG}}" class="post-summary" data-reveal>{{SUMMARY}}</p>
+    <div class="reader-actions" hidden>
+      <button type="button" data-start-reading></button>
+      <button type="button" data-reader-open></button>
+      <button type="button" data-reader-clear hidden></button>
+    </div>
     <div class="post-meta" data-reveal>
       <div class="post-author">
         <span class="author-mark" aria-hidden="true">{{AUTHOR_INITIAL}}</span>

@@ -45,6 +45,7 @@
     draftBadge: $("[data-draft-badge]"),
     titleInput: $("[data-title-input]"),
     dateInput: $("[data-date-input]"),
+    pin: $("[data-pin]"),
     column: $("[data-column]"),
     columnFilter: $("[data-column-filter]"),
     tagsInput: $("[data-tags-input]"),
@@ -643,7 +644,8 @@
   function renderPostList() {
     var query = state.search.trim().toLowerCase();
     var filtered = state.posts.filter(function (post) {
-      if (filterMode !== "all" && post.draft !== (filterMode === "draft")) return false;
+      if (filterMode === "pinned" && !post.pinned) return false;
+      if (["draft","ready"].includes(filterMode) && post.draft !== (filterMode === "draft")) return false;
       var chosen = els.columnFilter.value;
       if (chosen && (post.section || "none") !== chosen) return false;
       if (!query) return true;
@@ -685,6 +687,7 @@
     }
 
     var fragment = document.createDocumentFragment();
+    filtered.sort((a,b) => Number(b.pinned) - Number(a.pinned));
     filtered.forEach(function (post) {
       var button = node("button", "post-item");
       button.type = "button";
@@ -705,6 +708,7 @@
       if (post.draft) top.appendChild(node("span", "post-item-badge", "草稿"));
 
       var title = node("strong", "post-item-title", post.title || "未命名文章");
+      if (post.pinned) title.prepend(node("span","pin-tag","置顶"));
       var meta = node("span", "post-item-meta");
       var tags = Array.isArray(post.tags) ? post.tags : [];
       var tagText = tags.length
@@ -777,6 +781,7 @@
       title: String(post.title || ""),
       date: String(post.date || localDateISO()),
       section: post.section || "",
+      pinned: Boolean(post.pinned),
       tags: Array.isArray(post.tags) ? post.tags : [],
       summary: String(post.summary || ""),
       cover: String(post.cover || ""),
@@ -856,6 +861,7 @@
     var settings = options || {};
     els.titleInput.value = (edition === "en" ? post.title_en : post.title) || "";
     els.dateInput.value = post.date || localDateISO();
+    setPinned(post.pinned);
     els.column.value = post.section || "";
     els.tagsInput.value = Array.isArray(post.tags) ? post.tags.join(", ") : "";
     els.slugInput.value = post.slug || "";
@@ -880,6 +886,7 @@
   function syncMetadataFromPost(post) {
     els.titleInput.value = (edition === "en" ? post.title_en : post.title) || "";
     els.dateInput.value = post.date || localDateISO();
+    setPinned(post.pinned);
     els.column.value = post.section || "";
     els.tagsInput.value = Array.isArray(post.tags) ? post.tags.join(", ") : "";
     els.slugInput.value = post.slug || "";
@@ -1021,6 +1028,7 @@
       slug: currentSlug(),
       title: editions.zh.title.trim(),
       date: els.dateInput.value || localDateISO(),
+      pinned: els.pin.getAttribute("aria-pressed") === "true",
       section: els.column.value,
       tags: parseTags(els.tagsInput.value),
       summary: editions.zh.summary.trim(),
@@ -1209,6 +1217,9 @@
         signal: controller.signal,
       });
       if (sequence !== state.previewSequence) return;
+      els.previewFrame.onload = function () {
+        if (sequence === state.previewSequence) syncChapter(true);
+      };
       els.previewFrame.srcdoc = data.html || "";
       state.previewReady = true;
       els.previewViewport.classList.add("has-preview");
@@ -1252,6 +1263,7 @@
   }
 
   function updateEditorStats() {
+    rebuildOutline();
     var value = els.editor.value;
     var lines = value.split("\n").length;
     els.editorStats.textContent =
@@ -1390,7 +1402,7 @@
   }
 
   function handleEnter(event) {
-    if (event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.isComposing || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
     var start = els.editor.selectionStart;
     var end = els.editor.selectionEnd;
     if (start !== end) return;
@@ -1718,7 +1730,178 @@
      Events
      --------------------------------------------------------------------- */
 
+  const outline = $("[data-outline]");
+  const follow = $("[data-follow]");
+  const focusMode = $("[data-focus-mode]");
+  const snippetPanel = $("[data-snippet-panel]");
+  let chapters = [], currentChapter = -1, previousMode = "split";
+
+  function setPinned(value) {
+    els.pin.setAttribute("aria-pressed", String(!!value));
+    $("span",els.pin).textContent = value ? "已置顶" : "置顶";
+  }
+
+  // Ignore fenced code when building the Markdown navigation.
+  function headingsFor(text) {
+    let fence = null, offset = 0;
+    const list = [];
+    for (const line of text.split("\n")) {
+      const delimiter = /^ {0,3}(\x60{3,}|~{3,})(.*)$/.exec(line);
+      if (fence) {
+        if (delimiter && delimiter[1][0] === fence[0] && delimiter[1].length >= fence.length &&
+            !delimiter[2].trim()) fence = null;
+      } else if (delimiter) {
+        fence = delimiter[1];
+      } else {
+        const heading = /^ {0,3}(#{1,6})\s+(.+?)\s*#*\s*$/.exec(line);
+        if (heading) list.push({pos:offset, level:heading[1].length, title:heading[2]});
+      }
+      offset += line.length + 1;
+    }
+    return list;
+  }
+
+  function rebuildOutline() {
+    const next = headingsFor(els.editor.value);
+    if (next.length !== chapters.length || !outline.options.length ||
+        next.some((item,i)=>item.level !== chapters[i].level || item.title !== chapters[i].title)) {
+      outline.replaceChildren(new Option(next.length ? "回到开头" : "添加 ## 标题生成大纲","-1"));
+      for (const [i,item] of next.entries()) {
+        outline.add(new Option("　".repeat(Math.max(0,item.level-2)) + item.title, String(i)));
+      }
+      outline.disabled = !next.length;
+    }
+    chapters = next;
+    syncChapter(false);
+  }
+
+  function syncChapter(force) {
+    let index = -1;
+    for (let i=0;i<chapters.length && chapters[i].pos <= els.editor.selectionStart;i++) index=i;
+    outline.value = String(index);
+    if ((force || currentChapter !== index) && follow.getAttribute("aria-pressed")==="true" &&
+        els.previewFrame.contentWindow && (index >= 0 || currentChapter >= 0)) {
+      const begin = chapters[index]?.pos || 0;
+      const end = chapters[index+1]?.pos || els.editor.value.length;
+      const fraction = Math.max(0,Math.min(1,(els.editor.selectionStart - begin) / Math.max(1,end - begin)));
+      els.previewFrame.contentWindow.postMessage({type:"studio-heading",index:index,fraction:fraction},"*");
+    }
+    currentChapter = index;
+  }
+
+  function jumpTo(index) {
+    const editor = els.editor;
+    if (state.view === "preview") setView("split");
+    const pos = chapters[index]?.pos || 0;
+    // Measure wrapped lines using the browser's actual textarea typography.
+    const copy = editor.cloneNode(false);
+    copy.removeAttribute("data-editor");
+    copy.style.cssText = "position:fixed;left:-10000px;visibility:hidden;height:1px;min-height:0;padding-bottom:0;overflow:hidden";
+    copy.style.width = editor.clientWidth + "px";
+    copy.value = editor.value.slice(0,pos) + "x";
+    editor.parentElement.appendChild(copy);
+    const top = copy.scrollHeight;
+    copy.remove();
+    editor.focus({preventScroll:true});
+    editor.setSelectionRange(pos,pos);
+    editor.scrollTop = Math.max(0,top - 65);
+    syncChapter(true);
+  }
+
+  function toggleFocus() {
+    const on = els.body.classList.toggle("focus-writing");
+    if (on) previousMode = state.view;
+    setView(on ? "edit" : previousMode,{persist:false});
+    focusMode.setAttribute("aria-pressed",String(on));
+    focusMode.textContent = on ? "退出专注 · Esc" : "专注写作";
+    els.editor.focus({preventScroll:true});
+  }
+
+  function suggestSummary() {
+    const text = els.editor.value
+      .replace(/^ {0,3}(\x60{3,}|~{3,})[^\n]*\n[\s\S]*?^\1\s*$/gm,"")
+      .replace(/\$\$[\s\S]*?\$\$|!\[[^\]]*\]\([^)]*\)/g,"")
+      .replace(/^#{1,6} .*$/gm,"")
+      .replace(/\[([^\]]+)\]\([^)]*\)/g,"$1")
+      .replace(/[*_~\x60>#|]/g,"").replace(/\s+/g," ").trim();
+    if (!text) return "";
+    const limit = edition === "en" ? 220 : 120;
+    if (text.length <= limit) return text;
+    let prefix = text.slice(0,limit);
+    const stop = Math.max(...["。","！","？",". ","! ","? "].map(c=>prefix.lastIndexOf(c)));
+    if (stop > limit/3) return prefix.slice(0,stop+1);
+    if (edition === "en") prefix = prefix.replace(/\s+\S*$/,"");
+    return prefix.trimEnd()+"…";
+  }
+
+  function bindWritingTools() {
+    els.pin.onclick = function () {
+      setPinned(els.pin.getAttribute("aria-pressed")!=="true");
+      markDirty();
+      schedulePreview(90);
+    };
+    follow.setAttribute("aria-pressed",storageGet("studio-follow","true"));
+    follow.onclick = function () {
+      const value = String(follow.getAttribute("aria-pressed")!=="true");
+      follow.setAttribute("aria-pressed",value);
+      storageSet("studio-follow",value);
+      syncChapter(true);
+    };
+    outline.onchange = () => jumpTo(Number(outline.value));
+    ["click","keyup","select","selectionchange"].forEach(name =>
+      els.editor.addEventListener(name,()=>syncChapter(false)));
+    focusMode.onclick = toggleFocus;
+    $("[data-digest]").onclick = async function () {
+      const summary = suggestSummary();
+      if (!summary) return toast("暂无可提取的正文","先写几段文字再试试。","info");
+      if (els.summaryInput.value.trim() && !await askConfirm({
+        title:"用以下摘录替换当前摘要？",message:summary,confirmText:"替换摘要"
+      })) return;
+      els.summaryInput.value = summary;
+      els.summaryInput.dispatchEvent(new Event("input"));
+      if (els.body.classList.contains("focus-writing")) toggleFocus();
+      toggleDetails(true);
+      els.summaryInput.focus();
+    };
+    const snippets = [
+      ["竞赛题解","## 题目\n\n\n\n## 思路\n\n\n\n## 证明\n\n\n\n## 评注","## Problem\n\n\n\n## Strategy\n\n\n\n## Proof\n\n\n\n## Notes"],
+      ["阅读笔记","## 摘录\n\n> \n\n## 我的理解\n\n\n\n## 待查问题","## Passage\n\n> \n\n## Reflections\n\n\n\n## Open questions"],
+      ["技术笔记","## 问题\n\n\n\n## 实现\n\n~~~python\n\n~~~\n\n## 验证","## Problem\n\n\n\n## Implementation\n\n~~~python\n\n~~~\n\n## Tests"],
+      ["对比表格","| 项目 | 方案一 | 方案二 |\n| --- | --- | --- |\n|  |  |  |","| Item | A | B |\n| --- | --- | --- |\n|  |  |  |"],
+      ["脚注","[^1]\n\n[^1]: 注释内容","[^1]\n\n[^1]: Footnote"],
+      ["分节标题","## 新章节","## New section"]
+    ];
+    const grid = $(".snippet-grid",snippetPanel);
+    snippets.forEach(([label,zh,en]) => {
+      const button = node("button","ghost-btn",label);
+      button.type = "button";
+      button.onclick = function () {
+        snippetPanel.close();
+        const cursor = els.editor.selectionEnd;
+        els.editor.setSelectionRange(cursor,cursor);
+        insertBlock("\n"+(edition === "en" ? en : zh)+"\n");
+      };
+      grid.appendChild(button);
+    });
+    $("[data-snippets]").onclick = ()=>snippetPanel.showModal();
+    $("[data-snippet-close]").onclick = ()=>snippetPanel.close();
+    document.addEventListener("keydown",function (event) {
+      if (!state.current || $("dialog[open]") || !els.confirmModal.hidden || event.isComposing) return;
+      const mod = event.ctrlKey || event.metaKey;
+      if (mod && event.key==="/") {
+        event.preventDefault();
+        snippetPanel.showModal();
+      } else if ((mod && event.shiftKey && event.key.toLowerCase()==="f") ||
+          (event.key==="Escape" && els.body.classList.contains("focus-writing"))) {
+        event.preventDefault();
+        toggleFocus();
+      }
+    });
+  }
+
+
   function bindEvents() {
+    bindWritingTools();
     bindMedia();
     $$("[data-edition]").forEach(function (button) {
       button.onclick = function () {
@@ -1760,6 +1943,12 @@
     window.addEventListener("pagehide", stash);
     document.addEventListener("visibilitychange", function () { if (document.hidden) stash(); });
     els.editor.addEventListener("paste", function (event) {
+      const pasted = event.clipboardData?.getData("text/plain")?.trim();
+      if (els.editor.selectionStart !== els.editor.selectionEnd && /^https?:\/\/[^\s]+$/i.test(pasted)) {
+        event.preventDefault();
+        replaceSelection("[", "](" + pasted.replaceAll("(", "%28").replaceAll(")", "%29") + ")", "");
+        return;
+      }
       var file = event.clipboardData && event.clipboardData.files[0];
       if (file && /^image\//.test(file.type)) {
         event.preventDefault();
@@ -1896,7 +2085,7 @@
       if (event.target === els.confirmModal) closeConfirm(false);
     });
 
-    document.addEventListener("keydown", function (event) { if (panel.open || mathPanel.open) return;
+    document.addEventListener("keydown", function (event) { if (panel.open || mathPanel.open || snippetPanel.open) return;
       if (event.altKey && event.code === "Equal" && state.current) { event.preventDefault(); openMath(); return; }
       if (!els.confirmModal.hidden) {
         if (event.key === "Escape") {

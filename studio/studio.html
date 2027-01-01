@@ -87,7 +87,7 @@
       </div>
 
       <div class="list-heading">
-        <div class="state-tabs"><button type="button" data-filter-posts="all" aria-pressed="true">全部</button><button type="button" data-filter-posts="draft" aria-pressed="false">草稿</button><button type="button" data-filter-posts="ready" aria-pressed="false">非草稿</button></div>
+        <div class="state-tabs"><button type="button" data-filter-posts="all" aria-pressed="true">全部</button><button type="button" data-filter-posts="draft" aria-pressed="false">草稿</button><button type="button" data-filter-posts="pinned" aria-pressed="false">置顶</button><button type="button" data-filter-posts="ready" aria-pressed="false">非草稿</button></div>
         <span data-list-count>0</span>
       </div>
 
@@ -193,6 +193,9 @@
               <option value="draft">草稿 · 仅自己可见</option>
               <option value="publish">纳入下次生成</option>
             </select>
+            <button type="button" class="pin-choice" data-pin aria-pressed="false" title="保存并发布后在首页和所属栏目置顶">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M7 3h10m-9 0v7l-4 5h16l-4-5V3M12 15v7"/></svg><span>置顶</span>
+            </button>
             <label class="choose-column">栏目 <select data-column aria-label="所属栏目"><option value="">未分类</option></select></label>
             <div class="edition-tabs" role="group" aria-label="编辑语言">
               <button type="button" data-edition="zh" aria-pressed="true">中文</button>
@@ -258,6 +261,13 @@
           </div>
         </div>
 
+        <div class="writing-tools">
+          <label class="outline-label"><span>大纲</span><select data-outline aria-label="跳转到文章标题"></select></label>
+          <button type="button" data-follow aria-pressed="true" title="光标移动到不同章节时，预览跟随">联动预览</button>
+          <button type="button" data-digest title="从当前语言的正文提取一段摘要">提取摘要</button>
+          <button type="button" data-snippets title="插入模板（Ctrl + /）">插入模板</button>
+          <button type="button" data-focus-mode aria-pressed="false" title="专注写作（Ctrl + Shift + F）">专注写作</button>
+        </div>
         <div class="split-view" data-split-view data-view="split">
           <section class="editor-pane">
             <header class="pane-head">
@@ -368,6 +378,13 @@
   <input type="file" hidden accept="image/png,image/jpeg,image/gif,image/webp" data-body-image-input multiple>
   <input type="file" hidden accept="image/png,image/jpeg,image/gif,image/webp" data-cover-image-input>
 
+  <dialog class="publish-panel" data-snippet-panel aria-label="插入模板">
+    <button type="button" class="close-panel" data-snippet-close aria-label="关闭">×</button>
+    <small>EDWARD’S NOTES　 /　 MARKDOWN</small>
+    <h2>插入模板</h2>
+    <p>在光标处插入，保留已有文字。模板跟随当前编辑语言。</p>
+    <div class="snippet-grid"></div>
+  </dialog>
   <dialog class="publish-panel math-panel" data-math-panel aria-labelledby="math-label">
     <form data-math-form>
       <button type="button" class="close-panel" aria-label="关闭" data-math-close>×</button>

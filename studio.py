@@ -154,6 +154,7 @@ def normalize_payload(payload: dict[str, object], original_slug: str | None = No
         "slug": slug,
         "date": parse_iso_date(payload.get("date")).isoformat(),
         "section": normalize_section(payload.get("section")),
+        "pinned": site_builder._parse_bool(payload.get("pinned"), False),
         "tags": normalize_tags(payload.get("tags")),
         "summary": summary,
         "cover": cover,
@@ -172,8 +173,9 @@ def post_to_dict(post: site_builder.Post, include_content: bool = False) -> dict
         "has_en": bool(post.content_en),
         "date": post.date_iso,
         "section": post.section,
+        "pinned": post.pinned,
         "tags": post.tags,
-        "summary": post.summary,
+        "summary": post.raw_summary if include_content else post.summary,
         "cover": post.cover,
         "draft": post.draft,
         "word_count": post.word_count,
@@ -239,6 +241,7 @@ def serialize_post(payload: dict[str, object]) -> str:
         f"summary_en: {json.dumps(payload['summary_en'], ensure_ascii=False)}",
         f"date: {payload['date']}",
         f"section: {payload['section'] or 'none'}",
+        f"pinned: {'true' if payload['pinned'] else 'false'}",
         f"tags: [{', '.join(json.dumps(tag, ensure_ascii=False) for tag in tags)}]",
         f"summary: {json.dumps(str(payload['summary']), ensure_ascii=False)}",
         f"cover: {json.dumps(str(payload['cover']), ensure_ascii=False)}",
@@ -288,6 +291,7 @@ def update_post(original_slug: str, payload: dict[str, object]) -> dict[str, obj
         raise ApiError(404, "找不到这篇文章")
     old_path, original = found
     payload.setdefault("section", original.section)
+    payload.setdefault("pinned", original.pinned)
     for field in ("title_en", "summary_en", "content_en"):
         payload.setdefault(field, getattr(original, field))
     data = normalize_payload(payload, original_slug=original_slug)
@@ -808,7 +812,7 @@ class StudioHandler(BaseHTTPRequestHandler):
                     **meta, "content": body, "draft": True,
                     "title": meta.get("title") or payload.get("name"),
                 })
-                self._json(200, {"title": post.title, "content": body,
+                self._json(200, {"title": post.title, "content": body, "pinned": post.pinned,
                                  "title_en": post.title_en, "summary_en": post.summary_en, "content_en": content_en, "tags": post.tags, "section": post.section,
                                  "date": post.date_iso, "summary": meta.get("summary") or "",
                                  "cover": post.cover})

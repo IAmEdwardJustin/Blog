@@ -147,6 +147,8 @@
      --------------------------------------------------------------------- */
 
   var article = $("[data-article]");
+  var prose = $(".prose");
+  var updateReader = null;
   var progress = $("[data-reading-progress] span");
   var toTop = $("[data-to-top]");
   var ticking = false;
@@ -156,14 +158,12 @@
     if (header) header.classList.toggle("is-scrolled", scrollY > 14);
     if (toTop) toTop.classList.toggle("is-visible", scrollY > 720);
 
-    if (article && progress) {
-      var rect = article.getBoundingClientRect();
-      var top = rect.top + scrollY;
-      var height = Math.max(rect.height, 1);
-      var viewport = window.innerHeight;
-      var travelled = scrollY - top + 70;
-      var total = Math.max(height - viewport + 140, 1);
-      var ratio = clamp(travelled / total, 0, 1);
+    if (prose && progress) {
+      var rect = prose.getBoundingClientRect();
+      var inset = header ? header.offsetHeight + 16 : 80;
+      var total = Math.max(1, rect.height - window.innerHeight + inset + 40);
+      var ratio = clamp((inset - rect.top) / total, 0, 1);
+      if (updateReader) updateReader(ratio, rect, inset);
       progress.style.transform = "scaleX(" + ratio.toFixed(4) + ")";
     }
     ticking = false;
@@ -241,6 +241,19 @@
     var activeTag = filterButtons.some(function (b) { return b.dataset.filter === storedList.tag; })
       ? storedList.tag : "all";
     var activeQuery = storedList.query || "";
+    var indexState = "idle";
+    function loadSearchText() {
+      if (indexState !== "idle" || !postGrid.dataset.indexSrc) return;
+      indexState = "loading";
+      var script = document.createElement("script");
+      script.src = postGrid.dataset.indexSrc;
+      script.onload = function () {
+        indexState = window.journalText ? "ready" : "error";
+        syncFilters();
+      };
+      script.onerror = function () { indexState = "error"; syncFilters(); };
+      document.head.appendChild(script);
+    }
     searchInput.value = activeQuery;
     var sort = $("[data-sort]");
     if (["old", "new", "long"].includes(storedList.sort)) sort.value = storedList.sort;
@@ -262,6 +275,7 @@
       var ordered = cards.slice();
       if (sort.value === "old") ordered.reverse();
       if (sort.value === "long") ordered.sort(function (a,b) { return b.dataset.words - a.dataset.words; });
+      ordered.sort((a,b) => Number(b.dataset.pinned) - Number(a.dataset.pinned));
       ordered.forEach(function (card) { postGrid.appendChild(card); });
       syncFilters();
     }
@@ -280,18 +294,25 @@
     function syncFilters() {
       rememberList({listing:{tag:activeTag,query:activeQuery,sort:sort.value}});
       var query = activeQuery.trim().toLowerCase();
+      if (query) loadSearchText();
+      var words = query.split(/\s+/);
       var visible = 0;
 
       cards.forEach(function (card) {
         var tags = (card.getAttribute("data-tags") || "").split("|");
         var haystack = card.getAttribute("data-search") || "";
         var matchesTag = activeTag === "all" || tags.indexOf(activeTag) !== -1;
-        var matchesQuery = query.split(/\s+/).every(function (word) { return haystack.includes(word); });
+        var text = window.journalText?.[card.dataset.slug];
+        var matchesQuery = words.every(function (word) {
+          return haystack.includes(word) || (typeof text === "string" && text.includes(word));
+        });
         card.classList.toggle("is-hidden", !(matchesTag && matchesQuery));
         if (matchesTag && matchesQuery) visible += 1;
       });
 
       var first = $(".post-card:not(.is-hidden)", postGrid);
+      var latest = $(".card-latest", postGrid);
+      if (latest) latest.hidden = sort.value !== "new";
       cards.forEach(function (card) { card.classList.toggle("post-card--featured", card === first); });
       filterButtons.forEach(function (button) {
         var selected = button.getAttribute("data-filter") === activeTag;
@@ -302,8 +323,10 @@
       if (resultCount) {
         resultCount.textContent = visible + (english ? (visible === 1 ? " post" : " posts") : " 篇文章");
       }
+      if (query && indexState === "loading") resultCount.textContent = english ? "Searching…" : "正在搜索…";
+      if (query && indexState === "error") resultCount.textContent += english ? " · Full text unavailable" : " · 全文索引未加载";
       if (noResults) {
-        noResults.hidden = visible !== 0 || cards.length === 0;
+        noResults.hidden = visible !== 0 || cards.length === 0 || indexState === "loading";
       }
       resetButtons.forEach(function (button) {
         button.hidden = activeTag === "all" && !query;
@@ -318,6 +341,10 @@
     });
 
     if (searchInput) {
+      searchInput.addEventListener("focus", function () {
+        if (indexState === "error") indexState = "idle";
+        loadSearchText();
+      });
       var searchTimer;
       searchInput.addEventListener("input", function () {
         window.clearTimeout(searchTimer);
@@ -425,7 +452,6 @@
      Heading anchors and table-of-contents highlighting
      --------------------------------------------------------------------- */
 
-  var prose = $(".prose");
   var headings = prose
     ? $all("h2[id], h3[id]", prose)
     : [];
@@ -439,50 +465,244 @@
     heading.appendChild(anchor);
   });
 
-  var tocLinks = $all(".toc a");
-  if (headings.length && tocLinks.length) {
-    var activeToc = "";
-    var tocTicking = false;
-
-    function updateToc() {
-      var marker = window.scrollY + window.innerHeight * 0.24;
-      var current = headings[0];
-      headings.forEach(function (heading) {
-        var headingTop = heading.getBoundingClientRect().top + window.scrollY;
-        if (headingTop + heading.offsetHeight * 0.4 <= marker) {
-          current = heading;
-        }
-      });
-      headings.forEach(function (heading) {
-        var isCurrent = heading === current;
-        var link = tocLinks.find(function (item) {
-          return item.getAttribute("href") === "#" + heading.id;
-        });
-        if (!link) return;
-        if (isCurrent && activeToc !== heading.id) {
-          activeToc = heading.id;
-          link.classList.add("is-active");
-          link.setAttribute("aria-current", "location");
-        } else if (!isCurrent) {
-          link.classList.remove("is-active");
-          link.removeAttribute("aria-current");
-        }
-      });
-      tocTicking = false;
-    }
-
-    window.addEventListener(
-      "scroll",
-      function () {
-        if (!tocTicking) {
-          window.requestAnimationFrame(updateToc);
-          tocTicking = true;
-        }
-      },
-      { passive: true }
-    );
-    updateToc();
+  // Positions and display preferences stay in this browser.
+  function recall(key) {
+    try { return JSON.parse(localStorage.getItem(key)); } catch (_) { return null; }
   }
+  function storeLocal(key, value) {
+    try {
+      if (value === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, JSON.stringify(value));
+    } catch (_) { /* Reading works without storage. */ }
+  }
+  function positionKey(slug, lang) { return "notes-position:" + slug + ":" + lang; }
+
+  var recent = $("[data-recent]");
+  if (recent) {
+    function showRecent() {
+      recent.hidden = true;
+      var key = recall("notes-last");
+      var card = $all(".post-card").find(function (c) {
+        return positionKey(c.dataset.slug, c.dataset.language) === key;
+      });
+      var saved = card && recall(key);
+      if (recall("notes-remember") === false || !saved || !(saved.percent > 0 && saved.percent < 100)) return;
+      recent.href = card.href + "#resume";
+      $("[data-recent-label]").textContent = english ? "Continue" : "继续阅读";
+      $("[data-recent-title]").textContent = $(".card-title", card).textContent;
+      $("[data-recent-progress]").textContent = saved.percent + "%";
+      recent.hidden = false;
+    }
+    showRecent();
+    window.addEventListener("pageshow", showRecent);
+    window.addEventListener("storage", showRecent);
+  }
+
+  if (prose && article && !isPreview) {
+    const labels = english
+      ? {start:"Start reading", resume:"Continue", menu:"Reading options", contents:"Contents", size:"Text size",
+         face:"Typeface", serif:"Serif", sans:"Sans", close:"Close", clear:"Clear position", settings:"Display",
+         smaller:"Smaller", larger:"Larger", normal:"Reset", bookmark:"Saved on this device", stop:"Stop saving", enable:"Save progress"}
+      : {start:"开始阅读",resume:"继续阅读",menu:"阅读设置",contents:"目录",size:"正文字号",
+         face:"字体",serif:"宋体",sans:"黑体",close:"关闭",clear:"清除进度",settings:"阅读",
+         smaller:"减小字号",larger:"增大字号",normal:"恢复默认",bookmark:"进度仅保存在本机",stop:"关闭记录",enable:"记住进度"};
+    const key = positionKey(article.dataset.post, prose.lang);
+    const longPost = Number(article.dataset.minutes) >= 5;
+    let tracking = longPost && recall("notes-remember") !== false;
+    let saved = tracking ? recall(key) : null;
+    const blocks = Array.from(prose.children);
+    const actions = $(".reader-actions");
+    const start = $("[data-start-reading]");
+    const clear = $("[data-reader-clear]");
+    const opener = $("[data-reader-open]");
+    const toc = $(".toc-panel");
+    const dock = document.createElement("button");
+    dock.type = "button";
+    dock.className = "reader-dock";
+    dock.hidden = true;
+    dock.setAttribute("aria-label", labels.menu);
+    dock.innerHTML = '<svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M1 4h2m2 0h12M1 9h2m2 0h12M1 14h2m2 0h12"/></svg><span></span><b></b>';
+    const dockLabel = $("span", dock);
+    const percent = $("b", dock);
+    document.body.append(dock);
+    const dialog = document.createElement("dialog");
+    dialog.className = "reader-dialog";
+    dialog.setAttribute("aria-label", labels.menu);
+    dialog.innerHTML = '<header><strong></strong><button type="button" data-close>×</button></header>' +
+      '<div class="reader-pref"><span></span><div><button data-smaller>A−</button><output></output><button data-larger>A+</button></div></div>' +
+      '<div class="reader-pref"><span></span><div><button data-serif></button><button data-sans></button></div></div>' +
+      '<div class="reader-local"><button data-default></button><button data-remember></button></div>';
+    document.body.append(dialog);
+    $("strong", dialog).textContent = labels.menu;
+    const close = $("[data-close]",dialog);
+    close.setAttribute("aria-label",labels.close);
+    close.onclick = () => dialog.close();
+    dialog.addEventListener("click", e => {
+      if (e.target !== dialog) return;
+      const r = dialog.getBoundingClientRect();
+      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dialog.close();
+    });
+    const sizes = $all(".reader-pref span",dialog);
+    sizes[0].textContent = labels.size;
+    sizes[1].textContent = labels.face;
+    const smaller = $("[data-smaller]",dialog), larger = $("[data-larger]",dialog);
+    const serif = $("[data-serif]",dialog), sans = $("[data-sans]",dialog);
+    const reset = $("[data-default]",dialog), remember = $("[data-remember]",dialog);
+    smaller.setAttribute("aria-label",labels.smaller);
+    larger.setAttribute("aria-label",labels.larger);
+    serif.textContent = labels.serif;
+    sans.textContent = labels.sans;
+    reset.textContent = labels.normal;
+    remember.hidden = !longPost;
+    remember.title = labels.bookmark;
+    const tocLinks = [];
+    let activeHeading;
+    if (toc) {
+      const list = toc.cloneNode(true);
+      list.className = "reader-chapters";
+      $(".toc-label", list).textContent = labels.contents;
+      dialog.append(list);
+      $all("a",list).forEach(link => {
+        link.onclick = () => dialog.close();
+      });
+      for (const entry of [toc,list]) {
+        $all("a",entry).forEach(link => {
+          const index = headings.findIndex(h => h.id === decodeURIComponent(link.hash.slice(1)));
+          if (index >= 0) tocLinks.push({link,index});
+        });
+      }
+    }
+    function openMenu() {
+      dialog.showModal();
+      const current = $(".is-active",dialog);
+      if (current) current.scrollIntoView({block:"nearest",behavior:"instant"});
+    }
+    dock.onclick = opener.onclick = openMenu;
+    opener.textContent = toc ? labels.contents + " · Aa" : labels.menu;
+    actions.hidden = false;
+
+    function pointAt(inset) {
+      let left = 0, right = blocks.length;
+      while (left < right) {
+        const mid = (left + right) >> 1;
+        if (blocks[mid].getBoundingClientRect().bottom <= inset) left = mid + 1;
+        else right = mid;
+      }
+      const block = blocks[left];
+      if (!block) return null;
+      const r = block.getBoundingClientRect();
+      return {index:left, fraction:clamp((inset - r.top) / Math.max(r.height,1),0,1)};
+    }
+    function goTo(point, smooth) {
+      const target = blocks[point?.index] || prose;
+      const r = target.getBoundingClientRect();
+      const offset = (header?.offsetHeight || 0) + 16;
+      const delta = (point?.fraction || 0) * r.height;
+      window.scrollBy({top:r.top + delta - offset,behavior:smooth && !reduceMotion ? "smooth" : "instant"});
+    }
+    let prefs = recall("notes-type") || {};
+    function applyType(step, face, preserve) {
+      const inset = (header?.offsetHeight || 0) + 16;
+      const point = preserve && prose.getBoundingClientRect().top <= inset ? pointAt(inset) : null;
+      prefs = {step:clamp(Number(step)||0,-2,4), sans:!!face};
+      prose.style.setProperty("--reader-step",prefs.step + "px");
+      prose.classList.toggle("read-sans",prefs.sans);
+      serif.setAttribute("aria-pressed", String(!prefs.sans));
+      sans.setAttribute("aria-pressed", String(prefs.sans));
+      $("output",dialog).textContent = Math.round(parseFloat(getComputedStyle(prose).fontSize)) + " px";
+      smaller.disabled = prefs.step <= -2;
+      larger.disabled = prefs.step >= 4;
+      if (preserve) storeLocal("notes-type",prefs);
+      if (point) goTo(point,false);
+      requestScrollUpdate();
+    }
+    smaller.onclick = () => applyType(prefs.step-1,prefs.sans,true);
+    larger.onclick = () => applyType(prefs.step+1,prefs.sans,true);
+    serif.onclick = () => applyType(prefs.step,false,true);
+    sans.onclick = () => applyType(prefs.step,true,true);
+    reset.onclick = () => applyType(0,false,true);
+    applyType(prefs.step,prefs.sans,false);
+
+    function refreshStart() {
+      start.textContent = saved ? labels.resume + " · " + saved.percent + "%" : labels.start + " ↓";
+      clear.textContent = labels.clear;
+      clear.hidden = !saved;
+      remember.textContent = tracking ? labels.stop : labels.enable;
+    }
+    function forget() {
+      saved = null;
+      storeLocal(key,null);
+      if (recall("notes-last") === key) storeLocal("notes-last",null);
+      refreshStart();
+    }
+    remember.onclick = () => {
+      tracking = !tracking;
+      storeLocal("notes-remember",tracking);
+      if (!tracking) forget();
+      refreshStart();
+    };
+    clear.onclick = forget;
+    start.onclick = () => goTo(saved,false);
+    refreshStart();
+    if (saved && location.hash === "#resume") {
+      const resume = () => {
+        goTo(saved,false);
+        history.replaceState(history.state,"",location.pathname + location.search);
+      };
+      if (document.readyState === "complete") resume();
+      else window.addEventListener("load",resume,{once:true});
+    }
+    let saveTimer, progressValue = 0, lastY = window.scrollY;
+    function savePosition() {
+      clearTimeout(saveTimer);
+      if (!tracking || !progressValue) return;
+      if (progressValue >= 100) { if (saved) forget(); return; }
+      const point = pointAt((header?.offsetHeight || 0)+16);
+      if (!point) return;
+      saved = {...point,percent:progressValue};
+      storeLocal(key,saved);
+      storeLocal("notes-last",key);
+      refreshStart();
+    }
+    window.addEventListener("pagehide",savePosition);
+    updateReader = (ratio,rect,inset) => {
+      const value = Math.floor(ratio*100);
+      dock.hidden = rect.top > inset + 20 || rect.bottom < window.innerHeight * .52;
+      if (Math.abs(window.scrollY - lastY) > 8) {
+        dock.classList.toggle("dock-quiet", window.innerWidth <= 900 && window.scrollY > lastY);
+        lastY = window.scrollY;
+      }
+      if (value !== progressValue) {
+        progressValue = value;
+        percent.textContent = value + "%";
+      }
+      if (!percent.textContent) percent.textContent = "0%";
+      if (tracking) {
+        clearTimeout(saveTimer);
+        saveTimer = setTimeout(savePosition,400);
+      }
+      let current = 0;
+      for (let i=0;i<headings.length;i++) {
+        if (headings[i].getBoundingClientRect().top > inset+48) break;
+        current=i;
+      }
+      if (current !== activeHeading) {
+        activeHeading = current;
+        let label = labels.settings;
+        tocLinks.forEach(({link,index}) => {
+          link.classList.toggle("is-active", index === current);
+          if (index === current) {
+            link.setAttribute("aria-current","location");
+            label=link.textContent;
+          } else link.removeAttribute("aria-current");
+        });
+        dockLabel.textContent = label;
+      }
+    };
+    if ("ResizeObserver" in window) new ResizeObserver(requestScrollUpdate).observe(prose);
+    requestScrollUpdate();
+  }
+
 
   /* ---------------------------------------------------------------------
      Gentle reveal-on-scroll

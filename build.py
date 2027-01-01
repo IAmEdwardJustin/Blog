@@ -99,6 +99,8 @@ class Post:
     draft: bool
     content: str
     section: str = ""
+    pinned: bool = False
+    raw_summary: str = ""
     title_en: str = ""
     summary_en: str = ""
     content_en: str = ""
@@ -327,6 +329,7 @@ def post_from_payload(payload: dict[str, object]) -> Post:
     post = Post(
         source=POSTS_DIR / "preview.md",
         section=section_key(payload.get("section")),
+        pinned=_parse_bool(payload.get("pinned"), False),
         title_en=str(payload.get("title_en") or "").strip(),
         summary_en=str(payload.get("summary_en") or "").strip(),
         content_en=str(payload.get("content_en") or "").strip(),
@@ -380,6 +383,8 @@ def read_post(path: Path) -> Post:
     summary = str(meta.get("summary") or "").strip() or make_summary(content)
     return Post(
         source=path,
+        pinned=_parse_bool(meta.get("pinned"), False),
+        raw_summary=str(meta.get("summary") or "").strip(),
         title_en=str(meta.get("title_en") or "").strip(),
         summary_en=str(meta.get("summary_en") or "").strip(),
         content_en=english_body,
@@ -565,10 +570,10 @@ def card_markup(post: Post, root: str, index: int, featured: bool = False) -> st
     tag_html = "".join(
         f'<span class="card-tag">#{html.escape(tag)}</span>' for tag in visible_tags
     )
-    search_blob = " ".join([post.title, post.summary, section_name(post.section), " ".join(post.tags), strip_markdown(post.content)]).lower()
+    search_blob = " ".join([post.title, post.summary, section_name(post.section), " ".join(post.tags)]).lower()
     return f"""
 <a class="{classes}" href="{root}posts/{quote(post.slug)}.html"
-   data-words="{post.word_count}" data-tags="{html.escape('|'.join(post.tags), quote=True)}"
+   data-pinned="{int(post.pinned)}" data-slug="{post.slug}" data-language="{text_language(post)}" data-words="{post.word_count}" data-tags="{html.escape('|'.join(post.tags), quote=True)}"
    data-search="{html.escape(search_blob, quote=True)}"
    data-index="{index}">
   {cover}
@@ -579,7 +584,7 @@ def card_markup(post: Post, root: str, index: int, featured: bool = False) -> st
       <span class="card-date"><time datetime="{post.date_iso}">{post.date_short}</time></span>
       <span class="card-dot" aria-hidden="true"></span>
       <span class="card-reading">{post.reading_label}</span>
-      {('<span class="card-latest">LATEST</span>' if featured else '')}
+      {pin_badge(post) or ('<span class="card-latest">LATEST</span>' if featured and index == 1 else '')}
     </div>
     <{heading_tag} class="card-title">{title_markup(post.title)}</{heading_tag}>
     <p class="card-excerpt">{html.escape(post.summary)}</p>
@@ -697,7 +702,19 @@ def preview_boot(theme: str) -> str:
     if (link) {{ event.preventDefault(); }}
   }});
   window.addEventListener("message", function (event) {{
-    if (!event.data || event.data.type !== "studio-theme") return;
+    if (event.source !== parent || !event.data) return;
+    if (event.data.type === "studio-heading") {{
+      const items = document.querySelectorAll(".prose h1,.prose h2,.prose h3,.prose h4,.prose h5,.prose h6");
+      const target = items[event.data.index];
+      if (!target) {{ window.scrollTo({{top:0,behavior:"instant"}}); return; }}
+      const next = items[event.data.index + 1];
+      const rect = target.getBoundingClientRect();
+      const end = next ? next.getBoundingClientRect().top : document.querySelector(".prose").getBoundingClientRect().bottom;
+      const offset = Math.max(0,(end - rect.top) * event.data.fraction - innerHeight * .33);
+      window.scrollBy({{top:rect.top + offset - 24,behavior:"instant"}});
+      return;
+    }}
+    if (event.data.type !== "studio-theme") return;
     document.documentElement.setAttribute("data-theme", event.data.theme === "dark" ? "dark" : "light");
   }});
 }})();
@@ -780,19 +797,28 @@ def base_mapping(
     }
 
 
-def render_writing(posts: list[Post], root: str, heading: str) -> str:
+def pin_badge(post: Post) -> str:
+    return f'<span class="pin-badge">{ui("置顶", "Pinned")}</span>' if post.pinned else ""
+
+
+def text_language(post: Post) -> str:
+    return "en" if en() != post.fallback else "zh-CN"
+
+
+def render_writing(posts: list[Post], root: str, heading: str, search_file: str) -> str:
     cards = "\n".join(card_markup(post, root, i + 1, featured=(i == 0))
-                      for i, post in enumerate(posts))
+                      for i, post in enumerate(sorted(posts, key=lambda p: not p.pinned)))
     if not cards:
         return f'<div class="shelf-empty"><p>{ui("暂无公开文章","No posts yet")}</p><a class="text-link" href="{root}index.html#writing">{ui("浏览全部文章","Browse all posts")} →</a></div>'
     return apply_tokens(read_template("writing.html"), {
+        "SEARCH_FILE": root + search_file,
         "LIST_HEADING": heading, "POSTS": cards, "TAG_FILTERS": tag_filters_markup(posts),
         "POST_COUNT": f"{len(posts):02d}",
         "TOTAL_WORDS": format_count(sum(post.word_count for post in posts)),
     }, "writing.html")
 
 
-def render_sections(posts: list[Post], key: str = "") -> str:
+def render_sections(posts: list[Post], key: str = "", search_file: str = "") -> str:
     root = "../" if key else ""
     groups = {k: [p for p in posts if p.section == k] for k in SECTIONS}
     name, en_title, description = SECTIONS.get(key, ("栏目", "Collections", "按主题翻阅文章"))
@@ -813,7 +839,7 @@ def render_sections(posts: list[Post], key: str = "") -> str:
   <span class="volume-total">{len(group)} {ui("篇","post" if len(group)==1 else "posts")}</span>
 </a>""")
     if key:
-        body = render_writing(groups[key], root, ui("本栏文章", "Posts"))
+        body = render_writing(groups[key], root, ui("本栏文章", "Posts"), search_file)
     else:
         rows = []
         year = None
@@ -846,10 +872,10 @@ def render_sections(posts: list[Post], key: str = "") -> str:
     return apply_tokens(read_template("base.html"), mapping, "base.html")
 
 
-def render_index(posts: list[Post]) -> str:
+def render_index(posts: list[Post], search_file: str = "") -> str:
     root = ""
     content = apply_tokens(read_template("index.html"), {
-        "WRITING": render_writing(posts, root, ui("文章手记","Latest writing")),
+        "WRITING": render_writing(posts, root, ui("文章手记","Latest writing"), search_file),
         "ART": asset_root(root) + "static/images/",
         "SITE_DESCRIPTION": html.escape(ui(SITE_DESCRIPTION, BIO)), "AUTHOR": html.escape(AUTHOR),
     }, "index.html")
@@ -886,7 +912,7 @@ def render_post_page(
     if "<li" in toc_html:
         toc_block = f"""
 <aside class="toc-panel" aria-label="{ui("文章目录","Contents")}">
-  <p class="toc-label">ON THIS PAGE</p>
+  <p class="toc-label">{ui("文章目录","Contents")}</p>
   <div class="toc">{toc_html}</div>
 </aside>"""
 
@@ -903,8 +929,9 @@ def render_post_page(
     content = apply_tokens(
         read_template("post.html"),
         {
+            "PIN_BADGE": pin_badge(post),
             "TITLE": title_markup(post.title),
-            "TEXT_LANG": ("zh-CN" if en() else "en") if post.fallback else ui("zh-CN","en"),
+            "TEXT_LANG": text_language(post),
             "FALLBACK": ('<p class="translation-notice">' +
                          ui("暂无中文译文，以下为英文原文。", "An English translation isn’t available yet. The original Chinese text follows.") +
                          '</p>') if post.fallback else "",
@@ -997,10 +1024,15 @@ def build_site(include_drafts: bool = False) -> BuildResult:
             with language(english):
                 folder = temp_dir / "en" if english else temp_dir
                 edition = [localized(post) for post in posts]
+                # Only published text for the current edition. Load on first search.
+                index = {post.slug: strip_markdown(post.content).lower() for post in edition}
+                data = "window.journalText = JSON.parse(" + json.dumps(json.dumps(index, ensure_ascii=False), ensure_ascii=False) + ");"
+                search_file = "search." + hashlib.sha256(data.encode()).hexdigest()[:16] + ".js"
+                _write(folder / search_file, data)
                 _write(folder / "sections.html", render_sections(edition))
                 for key in SECTIONS:
-                    _write(folder / "sections" / f"{key}.html", render_sections(edition, key))
-                _write(folder / "index.html", render_index(edition))
+                    _write(folder / "sections" / f"{key}.html", render_sections(edition, key, search_file))
+                _write(folder / "index.html", render_index(edition, search_file))
                 for post in edition:
                     page = render_post_page(post, posts=edition, root="../")
                     _write(folder / "posts" / f"{post.slug}.html", page)

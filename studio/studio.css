@@ -2636,3 +2636,32 @@ kbd {
 @media(max-width:540px){.editor-pane .pane-head{flex-wrap:wrap;flex-basis:auto;padding:6px 12px}.editor-pane .pane-label{width:100%}.format-toolbar{width:100%;justify-content:space-between}}
 mjx-assistive-mml {position:absolute!important;clip-path:inset(50%)!important;clip:rect(1px,1px,1px,1px)!important;width:1px!important;height:1px!important;overflow:hidden!important;padding:0!important}
 .math-result mjx-container {display:block;width:max-content;margin:0 auto!important}.math-result svg {display:inline-block}
+
+/* Writing and navigation controls */
+.pin-choice,.writing-tools button,.outline-label select {font:13px var(--sans);cursor:pointer;color:var(--ink-soft);border:1px solid transparent;border-radius:6px;background:transparent;white-space:nowrap;padding:6px 10px}
+.pin-choice {display:flex;align-items:center;gap:5px;border:1px solid var(--line);background:var(--surface)}
+.pin-choice[aria-pressed=true],.writing-tools [aria-pressed=true] {color:var(--accent);background:color-mix(in srgb,var(--accent) 9%,var(--surface))}
+.pin-choice[aria-pressed=true] svg {fill:currentColor}
+.pin-tag {font:11px var(--sans);padding:2px 5px;margin-right:6px;border-radius:4px;color:#ffbf9e;background:#e7997524;vertical-align:middle}
+.state-tabs {gap:3px}
+.state-tabs button {padding-inline:7px}
+.writing-tools {display:flex;gap:6px;padding:7px 16px;border-bottom:1px solid var(--line);background:var(--surface);align-items:center;overflow:auto;flex:none}
+.outline-label {display:flex;align-items:center;gap:10px;font:13px var(--sans);color:var(--ink-soft);white-space:nowrap}
+.outline-label select {width:clamp(145px,20vw,270px);background:var(--surface-2);color:var(--ink);border:1px solid var(--line);text-overflow:ellipsis}
+.writing-tools button:hover,.pin-choice:hover {background:var(--surface-2);color:var(--accent)}
+.writing-tools [data-focus-mode] {margin-left:auto;border:1px solid var(--line)}
+.snippet-grid {display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:18px}
+.snippet-grid button {padding:14px;font-size:14px}
+.focus-writing .sidebar,.focus-writing .sidebar-toggle,.focus-writing .details-toggle,.focus-writing .document-head,.focus-writing .view-switch,.focus-writing .publish-main,.focus-writing [data-follow] {display:none!important}
+.focus-writing .workspace {background:var(--surface)}
+.focus-writing .editor-shell {width:min(100%,870px);margin-inline:auto}
+.focus-writing .markdown-input {font-size:18px;line-height:2;font-family:var(--serif)}
+.focus-writing .markdown-input[wrap=off] {font:14px/var(--editor-line) var(--mono)}
+.focus-writing .topbar-actions {margin-left:auto}
+.focus-writing .topbar-title {display:flex}
+@media(max-width:860px){
+ .writing-tools {flex-wrap:wrap;gap:3px;padding:6px 12px}
+ .writing-tools button,.outline-label select {font-size:12px;padding:6px}
+ .outline-label {flex-basis:100%}
+ .outline-label select {width:0;flex:1}
+}
