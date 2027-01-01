@@ -31,6 +31,7 @@ import build as site_builder
 import publisher
 import management
 import desk
+import console_tools
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -631,6 +632,8 @@ class StudioHandler(BaseHTTPRequestHandler):
             length = int(raw_length)
         except ValueError as exc:
             raise ApiError(400, "Content-Length 不正确") from exc
+        if length < 0:
+            raise ApiError(400, "Content-Length 不正确")
         if length > MAX_JSON_BYTES:
             raise ApiError(413, "请求内容过大", "JSON 请求最大 16MB。")
         if length == 0:
@@ -767,7 +770,9 @@ class StudioHandler(BaseHTTPRequestHandler):
                     raise ApiError(409, "正在同步，请等待本次操作完成。")
                 try:
                     with MUTATION_LOCK:
-                        if path == "/api/manage/desk":
+                        if path == "/api/manage/console":
+                            result = console_tools.handle(data)
+                        elif path == "/api/manage/desk":
                             result = desk.handle(data)
                         elif path == "/api/manage/list":
                             posts, _ = collect_posts()
@@ -1028,6 +1033,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"端口 {args.port} 可能已被占用，可以试试 --port {args.port + 1}。", file=sys.stderr)
         return 1
 
+    threading.Thread(target=console_tools.daily, args=(MUTATION_LOCK,), daemon=True).start()
     threading.Thread(target=desk.run, args=(MUTATION_LOCK,), daemon=True).start()
     print_banner(args.port)
     if not args.no_browser:

@@ -199,6 +199,10 @@
   if (archiveSearch) {
     var rows = $all(".archive-row");
     var years = $all(".year-list h3");
+    const month=$("[data-month]");
+    month.hidden=false;
+    for(const value of new Set(rows.map(row=>$("time",row).dateTime.slice(0,7)))) month.add(new Option(value,value));
+    month.onchange=filterArchive;
     archiveSearch.hidden = false;
     archiveSearch.value = history.state?.archive || "";
     function filterArchive() {
@@ -207,7 +211,7 @@
       var count = 0;
       rows.forEach(function (row) {
         var text = row.dataset.terms.toLowerCase();
-        row.hidden = !terms.every(function (term) { return text.includes(term); });
+        row.hidden = !$("time",row).dateTime.startsWith(month.value) || !terms.every(function (term) { return text.includes(term); });
         if (!row.hidden) {
           visibleYears.add($("time", row).dateTime.slice(0, 4));
           count++;
@@ -220,7 +224,7 @@
     }
     archiveSearch.addEventListener("input", filterArchive);
     $("[data-archive-reset]").onclick = function () {
-      archiveSearch.value = "";
+      month.value="";archiveSearch.value = "";
       filterArchive();
       archiveSearch.focus();
     };
@@ -254,6 +258,19 @@
       script.onerror = function () { indexState = "error"; syncFilters(); };
       document.head.appendChild(script);
     }
+    const fav=document.createElement("button");
+    fav.className="fav-filter";
+    fav.type="button";
+    let onlySaved=false;
+    function showFav(){
+      const total=cards.filter(c=>recall("saved:"+c.dataset.slug)).length;
+      fav.textContent=(onlySaved?"★ ":"☆ ")+(english?"Saved ":"收藏 ")+total;
+      fav.setAttribute("aria-pressed",String(onlySaved));
+    }
+    fav.onclick=()=>{onlySaved=!onlySaved;syncFilters();};
+    $(".display-options").prepend(fav);
+    window.addEventListener("pageshow",()=>syncFilters());
+    window.addEventListener("storage",()=>syncFilters());
     searchInput.value = activeQuery;
     var sort = $("[data-sort]");
     if (["old", "new", "long"].includes(storedList.sort)) sort.value = storedList.sort;
@@ -293,6 +310,7 @@
 
     function syncFilters() {
       rememberList({listing:{tag:activeTag,query:activeQuery,sort:sort.value}});
+      showFav();
       var query = activeQuery.trim().toLowerCase();
       if (query) loadSearchText();
       var words = query.split(/\s+/);
@@ -301,11 +319,28 @@
       cards.forEach(function (card) {
         var tags = (card.getAttribute("data-tags") || "").split("|");
         var haystack = card.getAttribute("data-search") || "";
-        var matchesTag = activeTag === "all" || tags.indexOf(activeTag) !== -1;
+        var matchesTag = (!onlySaved || recall("saved:"+card.dataset.slug)) && (activeTag === "all" || tags.indexOf(activeTag) !== -1);
         var text = window.journalText?.[card.dataset.slug];
         var matchesQuery = words.every(function (word) {
-          return haystack.includes(word) || (typeof text === "string" && text.includes(word));
+          return haystack.includes(word) || (typeof text === "string" && text.toLowerCase().includes(word));
         });
+        const excerpt=$(".card-excerpt",card);
+        if(excerpt){
+          excerpt.dataset.original ??= excerpt.textContent;
+          excerpt.textContent=excerpt.dataset.original;
+          if(query && matchesQuery && typeof text==="string"){
+            const hit=words.find(w=>text.toLowerCase().includes(w));
+            const source=hit?text:excerpt.dataset.original;
+            const pos=Math.max(0,source.toLowerCase().indexOf(hit||words[0]));
+            const part=(pos>36?"…":"")+source.slice(Math.max(0,pos-36),pos+90)+(source.length>pos+90?"…":"");
+            excerpt.replaceChildren();
+            const escaped=words.slice(0,12).map(w=>w.replace(/[.*+?^$()|[\]\\]/g,"\\$&"));
+            part.split(new RegExp("("+escaped.join("|")+")","ig")).forEach((piece,i)=>{
+              if(i%2){const mark=document.createElement("mark");mark.textContent=piece;excerpt.append(mark);}
+              else excerpt.append(piece);
+            });
+          }
+        }
         card.classList.toggle("is-hidden", !(matchesTag && matchesQuery));
         if (matchesTag && matchesQuery) visible += 1;
       });
@@ -329,7 +364,7 @@
         noResults.hidden = visible !== 0 || cards.length === 0 || indexState === "loading";
       }
       resetButtons.forEach(function (button) {
-        button.hidden = activeTag === "all" && !query;
+        button.hidden = activeTag === "all" && !query && !onlySaved;
       });
     }
 
@@ -361,6 +396,7 @@
       button.addEventListener("click", function () {
         activeTag = "all";
         activeQuery = "";
+        onlySaved=false;
         if (searchInput) searchInput.value = "";
         syncFilters();
       });
@@ -584,6 +620,17 @@
     }
     dock.onclick = opener.onclick = openMenu;
     opener.textContent = toc ? labels.contents + " · Aa" : labels.menu;
+    const saveKey="saved:"+article.dataset.post;
+    const star=document.createElement("button");
+    star.type="button";
+    function reflectSaved(){
+      const yes=!!recall(saveKey);
+      star.textContent=yes?(english?"★ Saved":"★ 已收藏"):(english?"☆ Save":"☆ 收藏");
+      star.setAttribute("aria-pressed",String(yes));
+      star.title=english?"Stored in this browser":"仅保存在当前浏览器";
+    }
+    star.onclick=()=>{storeLocal(saveKey,recall(saveKey)?null:true);reflectSaved();};
+    actions.append(star);reflectSaved();
     actions.hidden = false;
 
     function pointAt(inset) {
@@ -887,6 +934,13 @@
 
       body.appendChild(top);
       body.appendChild(text);
+      if(comment.pinned)name.prepend(english?"Pinned · ":"置顶 · ");
+      if(comment.reply){
+        const reply=document.createElement("blockquote");
+        reply.className="author-note";
+        reply.textContent=(english?"Edward replied · ":"Edward 回复 · ")+comment.reply;
+        body.append(reply);
+      }
 
       if (canDelete) {
         var remove = document.createElement("button");
@@ -1135,4 +1189,42 @@
 
     loadComments();
   }
+})();
+
+;(()=>{
+  const en=document.documentElement.lang==="en";
+  const imgs=Array.from(document.querySelectorAll(".album img,.prose img:not(a img)"));
+  if(imgs.length&&!document.documentElement.dataset.preview){
+    const dialog=document.createElement("dialog");
+    dialog.className="lightbox";
+    dialog.setAttribute("aria-label",en?"Photographs":"照片浏览");
+    const image=document.createElement("img"),nav=document.createElement("div"),caption=document.createElement("span");
+    document.body.append(dialog);dialog.append(image,nav);
+    let index=0;
+    function change(i){
+      index=(i+imgs.length)%imgs.length;
+      image.src=imgs[index].src;image.alt=imgs[index].alt;
+      caption.textContent=(index+1)+" / "+imgs.length+" · "+image.alt;
+    }
+    function button(label,fn){
+      const b=document.createElement("button");b.textContent=label;b.onclick=fn;nav.append(b);
+    }
+    button("←",()=>change(index-1));nav.append(caption);button("→",()=>change(index+1));
+    button(en?"Close ×":"关闭 ×",()=>dialog.close());
+    dialog.onkeydown=e=>{if(e.key==="ArrowLeft")change(index-1);if(e.key==="ArrowRight")change(index+1);};
+    imgs.forEach((img,i)=>{
+      img.tabIndex=0;img.setAttribute("role","button");
+      img.setAttribute("aria-label",(en?"Zoom ":"放大 ")+(img.alt||i+1));
+      img.onclick=()=>{change(i);dialog.showModal();};
+      img.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();img.click();}};
+    });
+  }
+  document.querySelectorAll(".score audio").forEach(a=>a.onplay=()=>{
+    document.querySelectorAll(".score audio").forEach(b=>{if(a!==b)b.pause();});
+  });
+  document.querySelectorAll(".prose .formula-block").forEach((f,i)=>{
+    f.id="eq-"+(i+1);
+    const link=document.createElement("a");link.href="#"+f.id;link.className="eq-number";
+    link.textContent="("+(i+1)+")";f.after(link);
+  });
 })();

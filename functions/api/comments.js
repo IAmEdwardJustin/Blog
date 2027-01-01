@@ -147,27 +147,39 @@ function databaseUnavailable(env) {
 }
 
 async function readComments(env, slug) {
-  const rows = await env.DB.prepare(
-    `SELECT id, post_slug AS slug, author, content, created_at
-       FROM comments
-      WHERE post_slug = ?
-      ORDER BY created_at ASC
-      LIMIT 200`
-  )
-    .bind(slug)
-    .all();
+  const exists = await env.DB.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='comment_notes'").first();
+  const from = exists ? "comments c LEFT JOIN comment_notes n ON n.id=c.id WHERE c.post_slug=? AND coalesce(n.hidden,0)=0" : "comments c WHERE c.post_slug=?";
+  const fields = exists ? ",n.reply, n.pinned" : "";
+  const order = exists ? "coalesce(n.pinned,0) DESC," : "";
+  const rows=await env.DB.prepare("SELECT c.id,c.post_slug AS slug,c.author,c.content,c.created_at"+fields+
+    " FROM "+from+" ORDER BY "+order+" c.created_at ASC LIMIT 200").bind(slug).all();
+  const total=await env.DB.prepare("SELECT COUNT(*) AS total FROM "+from).bind(slug).first();
+  return {comments:rows.results||[],count:total.total,mode:"cloudflare"};
+}
 
-  const countRow = await env.DB.prepare(
-    "SELECT COUNT(*) AS total FROM comments WHERE post_slug = ?"
-  )
-    .bind(slug)
-    .first();
-
-  return {
-    comments: Array.isArray(rows.results) ? rows.results : [],
-    count: Number(countRow?.total || 0),
-    mode: "cloudflare",
-  };
+async function moderate(request,env){
+  const token=/^Bearer (\S+)$/i.exec(request.headers.get("Authorization")||"")?.[1];
+  if(request.headers.has("Origin") || !token || !env.COMMENTS_ADMIN_TOKEN ||
+     !timingSafeEqual(token,env.COMMENTS_ADMIN_TOKEN)) return fail(403,"管理员验证失败");
+  if(!env.DB)return fail(503,"未绑定数据库");
+  let data;
+  try{data=await readJson(request);}catch{return fail(400,"请求无效");}
+  const {op,id,value}=data;
+  try{
+    const schema="CREATE TABLE IF NOT EXISTS comment_notes(id INTEGER PRIMARY KEY,hidden INTEGER DEFAULT 0,pinned INTEGER DEFAULT 0,reply TEXT DEFAULT '', FOREIGN KEY(id) REFERENCES comments(id) ON DELETE CASCADE)";
+    if(op==="list"){
+      await env.DB.prepare(schema).run();
+      const rows=await env.DB.prepare("SELECT c.id,c.post_slug AS slug,c.author,c.content,c.created_at,n.hidden,n.pinned,n.reply FROM comments c LEFT JOIN comment_notes n ON c.id=n.id WHERE c.id<? ORDER BY c.id DESC LIMIT 201")
+        .bind(Number.isSafeInteger(data.before)?data.before:Number.MAX_SAFE_INTEGER).all();
+      return json({comments:rows.results.slice(0,200),more:rows.results.length>200});
+    }
+    if(!Number.isSafeInteger(id)||id<=0||!["hidden","pinned","reply"].includes(op))return fail(400,"操作无效");
+    if(op==="reply" ? typeof value!=="string"||value.length>2000 : typeof value!=="boolean")return fail(400,"参数无效");
+    await env.DB.prepare(schema).run();
+    const result=await env.DB.prepare("INSERT INTO comment_notes(id,"+op+") SELECT id,? FROM comments WHERE id=? ON CONFLICT(id) DO UPDATE SET "+op+"=excluded."+op)
+      .bind(op==="reply"?cleanContent(value):Number(value),id).run();
+    return result.meta.changes?json({ok:true}):fail(404,"留言不存在");
+  }catch{return fail(500,"管理操作失败");}
 }
 
 export async function onRequestGet(context) {
@@ -199,6 +211,7 @@ export async function onRequestGet(context) {
 }
 
 export async function onRequestPost(context) {
+  if(new URL(context.request.url).searchParams.has("manage"))return moderate(context.request,context.env);
   const { request, env } = context;
   if (!isSameOrigin(request)) {
     return fail(403, "不允许跨站提交留言");
@@ -238,6 +251,7 @@ export async function onRequestPost(context) {
 
   if (!slug) return fail(400, "文章 slug 无效");
   if (!author) return fail(400, "请填写你的名字");
+  if ((content.match(/https?:\/\//gi)||[]).length>5) return fail(400,"请减少留言中的链接数量");
   if (!content) return fail(400, "留言内容不能为空");
   if (author.length > MAX_NAME || content.length > MAX_CONTENT) {
     return fail(400, "留言长度超出限制");
@@ -253,9 +267,10 @@ export async function onRequestPost(context) {
       `INSERT INTO comments
          (post_slug, author, content, delete_token_hash, ip_hash, created_at)
        SELECT ?, ?, ?, ?, ?, ?
-       WHERE (SELECT COUNT(*) FROM comments WHERE ip_hash = ? AND created_at >= ?) < ?`
+       WHERE (SELECT COUNT(*) FROM comments WHERE ip_hash = ? AND created_at >= ?) < ?
+         AND NOT EXISTS (SELECT 1 FROM comments WHERE post_slug=? AND content=? AND created_at>=? AND ip_hash IS ?)`
     )
-      .bind(slug, author, content, deleteTokenHash, fingerprint, createdAt, fingerprint, since, RATE_LIMIT)
+      .bind(slug, author, content, deleteTokenHash, fingerprint, createdAt, fingerprint, since, RATE_LIMIT, slug, content, since, fingerprint)
       .run();
 
     if (result.meta?.changes === 0) {

@@ -189,13 +189,47 @@ function initDesk({api,els,state,collectPayload,savePost,formatError,insertBlock
       return !issues.length||confirm(issues.join("\n")+"\n仍要继续吗？");
     }catch(e){alert("检查未完成 "+formatError(e));return false;}
   }
-  const tabs=["历史版本","定时发布","图片库","智能排版","发布检查"];
+  function works(){
+    add("p","选择相应栏目后插入作品。附件在发布时随文章提交。单个文件最多 10 MB，请仅上传可公开的作品。");
+    function insert(text){box.close();els.editor.setSelectionRange(els.editor.selectionEnd,els.editor.selectionEnd);insertBlock("\n"+text+"\n");}
+    const picker=add("input");picker.type="file";picker.accept=".mp3,.pdf,.mid,.musicxml";
+    btn("插入音乐或乐谱",async()=>{
+      const file=picker.files[0];
+      if(!file||file.size>10485760)throw Error("请选择 10 MB 以内的附件");
+      const data=await new Promise((resolve,reject)=>{
+        const r=new FileReader();r.onerror=reject;r.onload=()=>resolve(r.result.split(",")[1]);r.readAsDataURL(file);
+      });
+      const {name}=await api("/api/manage/console",{method:"POST",body:{op:"upload",filename:file.name,data}});
+      insert("[work:"+name+"]");
+    });
+    add("p","摄影相册可从图片库批量插入。下方导入会重编码为 JPEG 去除原始 EXIF 信息，最多保留长边 3200 像素。");
+    const photos=add("input");photos.type="file";photos.accept="image/jpeg,image/png,image/webp";photos.multiple=true;
+    btn("插入脱敏相册",async()=>{
+      const lines=[];
+      for(const file of photos.files){
+        const img=await createImageBitmap(file),canvas=document.createElement("canvas");
+        const scale=Math.min(1,3200/Math.max(img.width,img.height));
+        canvas.width=img.width*scale;canvas.height=img.height*scale;
+        const ctx=canvas.getContext("2d");ctx.fillStyle="white";ctx.fillRect(0,0,canvas.width,canvas.height);
+        ctx.drawImage(img,0,0,canvas.width,canvas.height);img.close();
+        const blob=await new Promise(r=>canvas.toBlob(r,"image/jpeg",.93));
+        const result=await uploadImage(new File([blob],"photo.jpg",{type:"image/jpeg"}));
+        if(!result)throw Error("图片上传失败，请检查大小");
+        lines.push("![]("+result.path+")");
+      }
+      if(lines.length)insert(lines.join("\n\n"));
+    });
+    add("p","数学工具 · 定义、定理、证明和折叠题解");
+    for(const t of ["定义","定理","引理","推论","证明"])btn(t,()=>insert("**"+t+"**　"));
+    btn("折叠解答",()=>insert("[solution]\n\n**证明**　\n\n[/solution]"));
+  }
+  const tabs=["历史版本","定时发布","图片库","智能排版","发布检查","作品"];
   const views=[history,schedule,gallery,format,async()=>{
     const result=add("article","正在检查…");
     const warnings=await inspect(collectPayload());
     result.textContent=warnings.join("\n")||"未发现问题";
     add("p","核对两种语言的本地图片、文章链接、锚点及可识别的公式。外部链接请手动确认。");
-  }];
+  },works];
   const buttons=tabs.map((t,i)=>btn(t,()=>open(i),box.querySelector("nav")));
   async function open(i){
     const id=++epoch;

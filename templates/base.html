@@ -3,6 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  {{SEO}}
+  <link rel="alternate" type="application/rss+xml" title="RSS" href="{{ROOT}}feed.xml">
   <title>{{PAGE_TITLE}}</title>
   <meta name="description" content="{{META_DESCRIPTION}}">
   <meta name="author" content="{{AUTHOR}}">
@@ -76,6 +78,7 @@
       <div class="footer-grid">
         <div class="footer-col">
           <p class="footer-label">NAVIGATE</p>
+          <a href="{{ROOT}}feed.xml">RSS ↗</a>
           <a href="{{ROOT}}index.html">首页</a>
           <a href="{{ROOT}}index.html#writing">全部文章</a>
           <a href="{{ROOT}}index.html#about">关于这本笔记</a>

@@ -1934,6 +1934,7 @@
   }
 
 
+  initConsole({api,formatError});
   const desk = initDesk({api,els,state,collectPayload,savePost,formatError,insertBlock,notifyEditorChanged,
     uploadImage,target:()=>target,restore(p){
       fillForm(normalizePost({...p,slug:currentSlug(),date:els.dateInput.value,draft:true}));

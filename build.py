@@ -511,6 +511,19 @@ def markdown_to_html(content: str, root: str) -> tuple[str, str]:
         return f'{prefix}{root}{quote_path(clean)}"'
 
     body = image_pattern.sub(replace_image, body)
+    def media(match):
+        name=match.group(1)
+        src=f'{root}static/media/{name}'
+        link=f'<a href="{src}" download>{ui("下载","Download")} · {name.rsplit(".",1)[-1].upper()}</a>'
+        if name.endswith(".mp3"):
+            return f'<figure class="score"><audio controls preload="none" src="{src}"></audio>{link}</figure>'
+        if name.endswith(".pdf"):
+            return f'<figure class="score"><a href="{src}" target="_blank" rel="noopener">{ui("打开乐谱","Open score")} ↗</a>　{link}</figure>'
+        return f'<figure class="score">{link}</figure>'
+    body=re.sub(r'<p>\[work:(asset-[a-f0-9]{24}\.(?:mp3|pdf|mid|musicxml))\]</p>',media,body)
+    body=re.sub(r'<p><strong>(定理|引理|定义|推论|证明|Theorem|Lemma|Definition|Proof|Corollary)</strong>',r'<p class="math-note"><strong>\1</strong>',body)
+    body=re.sub(r'<p>\[solution\]</p>(.*?)<p>\[/solution\]</p>',
+                lambda m:f'<details class="solution"><summary>{ui("展开解答","Show solution")}</summary>{m[1]}</details>',body,flags=re.S)
     toc_match = re.search(r"<ul>.*?</ul>", renderer.toc, flags=re.DOTALL)
     toc = toc_match.group(0) if toc_match else ""
     return body, toc
@@ -748,6 +761,35 @@ def versioned_asset(path: Path) -> str:
     return f"{path.stem}.{digest}{path.suffix}"
 
 
+def metadata(route,title,description,kind):
+    base = SITE_URL + ("/en/" if en() else "/")
+    url = base + route.removesuffix("index.html" if route=="index.html" else ".html")
+    image = SITE_URL + "/static/images/journal-river.jpg"
+    graph = {"@context":"https://schema.org","@type":"BlogPosting" if kind=="article" else "WebPage",
+             "headline":title,"description":description,"url":url,"image":image,
+             "author":{"@type":"Person","name":AUTHOR}}
+    data = json.dumps(graph,ensure_ascii=False).replace("<",r"\u003c")
+    return (f'<link rel="canonical" href="{url}"><meta property="og:url" content="{url}">'
+            f'<meta property="og:image" content="{image}"><script type="application/ld+json">{data}</script>')
+
+
+def feed(posts):
+    from xml.etree import ElementTree as xml
+    from email.utils import format_datetime
+    rss = xml.Element("rss",version="2.0")
+    channel = xml.SubElement(rss,"channel")
+    base = SITE_URL + ("/en/" if en() else "/")
+    for key,value in dict(title=SITE_NAME,link=base,language=ui("zh-CN","en"),description=ui(SITE_DESCRIPTION,BIO)).items():
+        xml.SubElement(channel,key).text=value
+    for post in sorted(posts,key=lambda p:p.published,reverse=True)[:50]:
+        item=xml.SubElement(channel,"item")
+        url=base+"posts/"+quote(post.slug)
+        date=format_datetime(datetime.combine(post.published,datetime.min.time(),tzinfo=BEIJING_TIME))
+        for name,value in dict(title=post.title,link=url,guid=url,description=post.summary,pubDate=date).items():
+            xml.SubElement(item,name).text=value
+    return xml.tostring(rss,encoding="unicode",xml_declaration=True)
+
+
 def base_mapping(
     *,
     page_title: str,
@@ -766,6 +808,7 @@ def base_mapping(
     if revision and not preview:
         html_attrs += f' data-deploy="{revision}"'
     return {
+        "SEO": metadata(route,page_title,description,og_type) if not preview and body_class!="page-error" else "",
         "STYLE_FILE": "style.css" if preview else versioned_asset(STATIC_DIR / "style.css"),
         "FORMULA_SCRIPT": (f'<script defer src="{asset_root(root)}static/formula.js"></script>'
                            if 'class="formula' in content else ""),
@@ -843,7 +886,7 @@ def render_sections(posts: list[Post], key: str = "", search_file: str = "") -> 
     else:
         rows = []
         year = None
-        for post in posts:
+        for post in sorted(posts,key=lambda p:p.published,reverse=True):
             if year != post.published.year:
                 year = post.published.year
                 rows.append(f'<h3>{year}</h3>')
@@ -856,11 +899,29 @@ def render_sections(posts: list[Post], key: str = "", search_file: str = "") -> 
 <section class="year-list">
   <header class="archive-head">
     <h2>{ui("按年归档","Archive")}</h2><span aria-live="polite" data-archive-count>{len(posts)} {ui("篇","posts")}</span>
+    <select data-month hidden aria-label="{ui("按月筛选","Month")}"><option value="">{ui("全部月份","All months")}</option></select>
     <input type="search" data-archive-search hidden aria-label="{ui("搜索归档","Search archive")}" placeholder="{ui("搜索年份、标题、栏目或标签","Year, title, collection or tag")}">
   </header>
   {"".join(rows)}
   <p data-archive-empty hidden>{ui("没有匹配的文章。","No matching posts. ")}<button type="button" class="reset-filter" data-archive-reset>{ui("清除搜索","Clear search")}</button></p>
 </section>"""
+    if key in ("music","photography","math"):
+        title,desc={
+            "music":(ui("音乐作品馆","Music room"),ui("作品、乐谱与聆听笔记","Recordings, scores and listening notes")),
+            "photography":(ui("摄影画廊","Photo gallery"),ui("按相册浏览 · 点击照片放大","Browse albums · Select a photograph to enlarge")),
+            "math":(ui("数学手记","Mathematical notes"),ui("定义、证明与竞赛题解","Definitions, proofs and problems"))}[key]
+        pieces=[]
+        for post in groups[key]:
+            rendered=markdown_to_html(post.content,asset_root(root))[0]
+            link=f'<a href="../posts/{quote(post.slug)}.html">{html.escape(post.title)} ↗</a>'
+            if key=="music":
+                scores=re.findall(r'<figure class="score">.*?</figure>',rendered)
+                if scores: pieces.append(f'<article>{link}{"".join(scores)}</article>')
+            elif key=="photography":
+                urls=re.findall(r'<img [^>]*src="([^"]+)"',rendered)
+                photos="".join(f'<img loading="lazy" src="{u}" alt="{html.escape(post.title,quote=True)}">' for u in urls if u.startswith(asset_root(root)+"static/images/"))
+                if photos:pieces.append(f'<article>{link}<div class="album">{photos}</div></article>')
+        body=f'<section class="exhibit v-{key}"><header><svg viewBox="0 0 160 112" aria-hidden="true"><use href="#art-{key}"/></svg><div><h2>{title}</h2><p>{desc}</p></div></header>{"".join(pieces)}</section>'+body
     content = apply_tokens(read_template("sections.html"), {
         "NAME": html.escape(name), "EN": "FIELD NOTES" if en() else html.escape(en_title.upper()), "DESCRIPTION": description,
         "BACK": f'<a class="text-link" href="../sections.html">← {ui("全部栏目","All collections")}</a>' if key else "",
@@ -1035,8 +1096,9 @@ def build_site(include_drafts: bool = False) -> BuildResult:
             with language(english):
                 folder = temp_dir / "en" if english else temp_dir
                 edition = [localized(post) for post in posts]
+                _write(folder / "feed.xml",feed(edition))
                 # Only published text for the current edition. Load on first search.
-                index = {post.slug: strip_markdown(post.content).lower() for post in edition}
+                index = {post.slug: strip_markdown(post.content) for post in edition}
                 data = "window.journalText = JSON.parse(" + json.dumps(json.dumps(index, ensure_ascii=False), ensure_ascii=False) + ");"
                 search_file = "search." + hashlib.sha256(data.encode()).hexdigest()[:16] + ".js"
                 _write(folder / search_file, data)
@@ -1051,6 +1113,9 @@ def build_site(include_drafts: bool = False) -> BuildResult:
 
         # Do not distribute uploads belonging only to drafts.
         public_html = "\n".join(p.read_text("utf8") for p in temp_dir.rglob("*.html"))
+        for media_file in (static_target/"media").glob("*"):
+            if media_file.is_file() and 'static/media/'+media_file.name+'" download>' not in public_html:
+                media_file.unlink()
         for upload in (static_target / "images").glob("upload-*"):
             if upload.is_file() and quote_path(upload.name) not in public_html:
                 upload.unlink()
@@ -1071,8 +1136,19 @@ def build_site(include_drafts: bool = False) -> BuildResult:
 /sitemap.xml
   Cache-Control: no-cache, must-revalidate
 
+/feed.xml
+  Content-Type: application/rss+xml; charset=utf-8
+  Cache-Control: public, max-age=600
+
+/en/feed.xml
+  Content-Type: application/rss+xml; charset=utf-8
+  Cache-Control: public, max-age=600
+
 /static/*
   Cache-Control: public, max-age=3600
+
+/static/media/*
+  Content-Security-Policy: default-src 'none'; sandbox
 """,
         )
         revision = deployment_revision()

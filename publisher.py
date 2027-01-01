@@ -102,6 +102,18 @@ def files_for(post):
         if file.suffix.lower() not in {".jpg", ".jpeg", ".gif", ".png", ".webp"}:
             raise PublishError("自动发布仅支持新增的 PNG、JPEG、GIF 和 WebP 图片。")
         paths.append(name)
+    # Only include rendered attachments, never examples inside code fences.
+    rendered = body + (build.markdown_to_html(post.content_en, "../")[0] if post.content_en else "")
+    media = set(re.findall(r'<a href="\.\./static/media/(asset-[a-f0-9]{24}\.(?:mp3|pdf|mid|musicxml))" download>',rendered))
+    for filename in sorted(media):
+        path="static/media/"+filename
+        source=BASE/path
+        if not source.is_file() or source.resolve()!=source:
+            raise PublishError("作品附件缺失或路径异常")
+        if not git("ls-files","--",path):
+            paths.append(path)
+        elif git("diff","--name-only","HEAD","--",path):
+            raise PublishError("已发布附件有变化，请另存新文件")
     return paths
 
 
