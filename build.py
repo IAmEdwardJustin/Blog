@@ -19,7 +19,7 @@ import time
 from collections import Counter
 from dataclasses import dataclass, replace
 from languages import en, language, ui, template, BIO, TAGS, SUBTITLES
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote
 
@@ -46,6 +46,7 @@ SITE_TAGLINE = "ISLAND NOTES"
 SITE_DESCRIPTION = "你好，我是 Edward，现居成都，大概是个习惯把理性与浪漫摆在同一张书桌上的人。"
 AUTHOR = "Edward"
 SITE_LANGUAGE = "zh-CN"
+BEIJING_TIME = timezone(timedelta(hours=8))
 SECTIONS = {
     "math": ("数学", "Mathematics", "竞赛题、证明与解题笔记"),
     "music": ("音乐", "Music", "钢琴练习、聆听与创作"),
@@ -768,7 +769,7 @@ def base_mapping(
             f'hreflang="{ui("en", "zh-CN")}" lang="{ui("en", "zh-CN")}" '
             f'aria-label="{ui("Switch to English", "切换到中文")}">{ui("EN","中文")}</a>'
         ),
-        "YEAR": str(datetime.now().year),
+        "YEAR": str(datetime.now(BEIJING_TIME).year),
         "ROOT": root,
         "SECTION_CURRENT": ' aria-current="page"' if body_class == "page-sections" else "",
         "BODY_CLASS": body_class,

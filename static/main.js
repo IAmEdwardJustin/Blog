@@ -3,6 +3,17 @@
   "use strict";
 
   var root = document.documentElement;
+
+  // Keep cached pages current even when no build runs at New Year.
+  function updateCopyrightYear() {
+    var year = document.querySelector("[data-copyright-year]");
+    if (!year) return;
+    var current = new Date(Date.now() + 8 * 60 * 60 * 1000).getUTCFullYear();
+    if (current > Number(year.textContent)) year.textContent = String(current);
+  }
+  updateCopyrightYear();
+  window.addEventListener("pageshow", updateCopyrightYear);
+  document.addEventListener("visibilitychange", updateCopyrightYear);
   var english = root.lang === "en";
   var switcher = document.querySelector(".lang-switch");
   if (switcher) {
