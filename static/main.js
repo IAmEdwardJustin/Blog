@@ -1291,3 +1291,49 @@
     link.textContent="("+(i+1)+")";f.after(link);
   });
 })();
+
+;(()=>{
+  const scene=document.querySelector(".landscape"),heading=document.querySelector(".directory-head");
+  if(!scene&&!heading)return;
+  const root=document.documentElement,en=root.lang==="en";
+  const names=en?["Spring","Summer","Autumn","Winter"]:["春","夏","秋","冬"];
+  const paths=[
+    '<path d="M30 32Q13 14 27 12Q36 9 33 27Q46 5 51 20Q53 29 35 31Q57 36 44 46Q37 49 32 35Q28 55 17 44Q12 35 28 32Q6 31 11 21Q17 13 30 32Z"/><circle cx="31" cy="31" r="3"/>',
+    '<circle cx="32" cy="24" r="13"/><path d="M6 42Q13 37 20 42T34 42T48 42T62 42M9 51Q16 46 23 51T37 51T51 51"/>',
+    '<path d="M14 46Q6 14 51 10Q53 55 14 46ZM8 53L43 19M24 37L23 25M32 30L43 31"/>',
+    '<path d="M32 5V59M9 18L55 46M9 46L55 18M24 11L32 19L40 11M24 53L32 45L40 53M10 28L20 25L18 14M46 50L44 39L54 36M10 36L20 39L18 50M46 14L44 25L54 28"/>'
+  ];
+  const control=document.createElement("button");
+  control.type="button";control.className="season-dial";
+  const place=scene?scene.parentElement:heading;
+  place.append(control);
+  const month=new Date(Date.now()+28800000).getUTCMonth();
+  let selected=-1;
+  try{selected=Number(localStorage.getItem("edward-season")??-1);}catch{}
+  function render(){
+    const i=Number.isInteger(selected)&&selected>=0&&selected<4?selected:Math.floor(((month+10)%12)/3);
+    root.dataset.season=["spring","summer","autumn","winter"][i];
+    const auto=selected<0;
+    const label=names[i]+(auto?(en?" · Auto":" · 自动"):"");
+    control.innerHTML='<svg aria-hidden="true" viewBox="0 0 64 64">'+paths[i]+'</svg><span>'+label+'</span>';
+    control.title=en?"Switch season · after winter return to automatic":"切换四季 · 冬季之后恢复自动";
+    control.setAttribute("aria-label",label+" · "+control.title);
+    if(scene){
+      scene.querySelector(".season-print")?.remove();
+      const layer=document.createElement("div");layer.className="season-print";
+      for(let n=0;n<14;n++){
+        const motif=document.createElement("i");
+        motif.innerHTML='<svg viewBox="0 0 64 64">'+paths[i]+'</svg>';
+        motif.style.cssText="left:"+(17+n*37%81)+"%;top:"+(4+n*19%84)+"%;width:"+(8+n*11%17)+"px;transform:rotate("+(i===1?0:n*53)+"deg)";
+        layer.append(motif);
+      }
+      scene.append(layer);
+    }
+  }
+  control.onclick=()=>{
+    selected=selected>=3?-1:selected+1;
+    try{localStorage.setItem("edward-season",String(selected));}catch{}
+    render();
+  };
+  render();
+})();

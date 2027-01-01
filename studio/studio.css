@@ -2702,3 +2702,19 @@ mjx-assistive-mml {position:absolute!important;clip-path:inset(50%)!important;cl
 #site-console .stat-line{display:grid;grid-template-columns:1fr 2fr auto;gap:12px;margin:10px 0;align-items:center;font-size:14px}
 #site-console meter{width:100%;accent-color:var(--accent)}
 #site-console output{color:var(--accent)}
+
+#manuscripts{margin:auto;background:var(--surface);color:var(--ink);width:min(94vw,920px);max-height:93dvh;border:1px solid var(--line);border-radius:18px;padding:clamp(15px,3vw,34px);overflow:auto}
+#manuscripts::backdrop{background:#171e19aa;backdrop-filter:blur(6px)}
+#manuscripts fieldset{min-width:0;border:0;padding:0;margin:0}
+#manuscripts :is(header,nav,footer,.private-images){display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+#manuscripts header{justify-content:space-between}
+#manuscripts h2{font:32px var(--serif);margin:6px 0}
+#manuscripts small,#manuscripts output{color:var(--accent-deep);font:13px var(--mono)}
+#manuscripts :is(p,details){font-size:13px;line-height:1.7;margin:12px 0;color:var(--ink-soft)}
+#manuscripts :is(button,label,select){font:14px var(--sans);background:var(--surface-2);color:inherit;padding:9px 13px;border-radius:8px;border:1px solid var(--line);cursor:pointer;max-width:100%}
+#manuscripts :is(button:hover,label:hover,[aria-pressed=true],[data-private-save]){background:var(--moss);color:white}
+#manuscripts :is([data-book-title],textarea){width:100%;color:inherit;background:none;border:0;border-bottom:1px solid var(--line);font:26px/1.5 var(--serif);padding:12px 2px}
+#manuscripts textarea{font:17px/1.9 var(--serif);min-height:32vh;resize:vertical}
+#manuscripts img{height:52px;cursor:pointer}
+#manuscripts output{display:block;margin:12px 0}
+#manuscripts [data-copy-out]{margin-left:auto}

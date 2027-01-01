@@ -503,6 +503,7 @@
     runPreview();
   }
   async function importDraft(file) {
+    if(file && /\.docx$/i.test(file.name))return books.word(file).catch(e=>toast("导入失败",formatError(e),"error"));
     if (!file) return;
     if (file.size > 2*1024*1024) return toast("文件过大","请选择 2 MB 以内的文本。","error");
     try {
@@ -1934,7 +1935,8 @@
   }
 
 
-  initConsole({api,formatError});
+  const books=initBooks({api,formatError,collectPayload,loadPosts,openPost,state,toast});
+  initConsole({api,formatError,state});
   const desk = initDesk({api,els,state,collectPayload,savePost,formatError,insertBlock,notifyEditorChanged,
     uploadImage,target:()=>target,restore(p){
       fillForm(normalizePost({...p,slug:currentSlug(),date:els.dateInput.value,draft:true}));

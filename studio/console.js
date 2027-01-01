@@ -1,5 +1,5 @@
 "use strict";
-function initConsole({api,formatError}){
+function initConsole({api,formatError,state}){
   const modal=document.createElement("dialog");
   modal.id="site-console";
   modal.setAttribute("aria-label","站点管理");
@@ -113,6 +113,19 @@ function initConsole({api,formatError}){
     button(panel,"读取官网留言",()=>load());panel.append(list);
   }
   function maintenance(panel,data){
+    el("h3",panel,"本机服务");
+    const info=el("p",panel,"正在核对本机版本与官网…");
+    api("/api/instance").then(async local=>{
+      info.textContent="本机服务 "+local.version.slice(0,8)+" · 排期 "+local.scheduled+" · 待推送 "+(local.pending?"有":"无");
+      button(panel,"停止本机后台",async()=>{
+        if(state.dirty||state.saving||state.building)throw Error("请先保存修改并等待操作完成");
+        if(!confirm("请确认其他窗口也已保存。停止后可双击启动器重新启动。"))return;
+        await api("/api/manage/stop",{method:"POST",body:{identity:local.identity}});
+        status.textContent="后台已停止。重启后请刷新本页。";
+      });
+      const online=await api("/api/manage/online",{method:"POST",body:{}});
+      info.textContent+=" · 官网 "+online.revision.slice(0,8);
+    }).catch(()=>info.textContent+=" · 未核实完整状态");
     el("h3",panel,"本机备份");
     el("p",panel,"最近备份 "+(data.last||"暂无")+" · 共 "+(data.size/1048576).toFixed(1)+" MB");
     el("p",panel,data.folder);

@@ -73,10 +73,11 @@
         </button>
         <div class="library-links">
           <button type="button" data-library><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M2 8h16M7 8v9"/></svg>文章管理</button>
-          <button type="button" data-import title="导入 Markdown 或 TXT">↑ 导入文章</button>
+          <button type="button" data-import title="导入 Word、Markdown 或 TXT">↑ 导入文章</button>
         </div>
+        <button class="console-open" type="button" data-private>私稿室 · Word 导入</button>
         <button class="console-open" type="button" data-console>站点管理 · 留言与备份</button>
-        <input type="file" data-import-file accept=".md,.markdown,.txt" hidden>
+        <input type="file" data-import-file accept=".md,.markdown,.txt,.docx" hidden>
       </div>
 
       <label class="sidebar-search">
@@ -267,6 +268,7 @@
         </div>
 
         <div class="writing-tools">
+          <button type="button" data-export-book>导出 EPUB</button>
           <button type="button" data-desk>写作工具</button>
           <button type="button" data-plan>定时发布</button>
           <label class="outline-label"><span>大纲</span><select data-outline aria-label="跳转到文章标题"></select></label>
@@ -469,6 +471,24 @@
     <nav></nav><section></section><output aria-live="polite"></output>
   </dialog>
   <script src="/studio/console.js" defer></script>
+  <dialog id="manuscripts" aria-label="私稿室">
+    <fieldset>
+      <header><div><small>EDWARD’S NOTES　 /　 PRIVATE</small><h2>私稿室</h2></div>
+        <button data-private-close aria-label="关闭私稿室">关闭 ×</button></header>
+      <p>仅保存在本机用户目录，未加密。不进入 Git、网站构建或普通备份。</p>
+      <nav><select aria-label="本机私稿"></select><button data-private-new>新建</button>
+        <label>导入 Word<input type="file" data-word accept=".docx" hidden></label>
+        <button data-lang="">中文</button><button data-lang="_en">English</button></nav>
+      <input data-book-title placeholder="私稿标题" maxlength="160" aria-label="私稿标题">
+      <textarea placeholder="在这里写 Markdown。停笔 3 秒保存有标题的私稿。" aria-label="私稿正文"></textarea>
+      <div class="private-images"></div>
+      <details><summary>私稿历史 · 选取旧版另存</summary><div data-versions></div></details>
+      <output aria-live="polite"></output>
+      <footer><button data-private-save>保存私稿</button><button data-private-export>导出 EPUB</button><button data-copy-out>复制到普通草稿 →</button></footer>
+      <details><summary>查看普通草稿 · 只读</summary><p></p></details>
+    </fieldset>
+  </dialog>
+  <script src="/studio/books.js" defer></script>
   <script src="/studio/desk.js" defer></script>
   <script src="/studio/manager.js" defer></script>
   <script src="/studio/studio.js" defer></script>

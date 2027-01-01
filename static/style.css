@@ -3733,3 +3733,23 @@ img[role=button]{cursor:zoom-in}
 @media(max-width:540px){.folio{padding:20px 16px;gap:24px 14px;grid-template-columns:36% 1fr}.folio-cover span{font-size:18px}.folio-cover small{font-size:9px}.folio-info h3{font-size:23px;margin:10px 0}.folio-info p{font-size:13px;margin:6px 0}.folio-info small{font-size:10px}.folio-info a.folio-open,.folio-info [data-book-resume]{font-size:12px;padding:8px 10px}.folio-toc a{font-size:14px}}
 
 @media(max-width:540px){.folio-cover[lang="zh-CN"] span{writing-mode:vertical-rl;align-self:flex-end;letter-spacing:.12em;line-height:1.25;font-size:16px}.folio-cover[lang="zh-CN"]{padding-block:10%}.folio-cover[lang="zh-CN"] small{margin-top:9px}}
+
+[data-season=spring]{--tint:#b86e75;--tone:saturate(1.09) brightness(1.03);--petal:#ffdedc}
+[data-season=summer]{--tint:#346c62;--tone:hue-rotate(14deg) saturate(1.16);--petal:#fff9c5}
+[data-season=autumn]{--tint:#aa5224;--tone:sepia(.2) saturate(1.3);--petal:#e79e4c}
+[data-season=winter]{--tint:#4e7086;--tone:saturate(.56) brightness(1.07);--petal:#fff}
+.landscape img{filter:var(--tone,none);transition:filter .6s}
+.season-print{position:absolute;inset:0;pointer-events:none;overflow:hidden;background:linear-gradient(155deg,color-mix(in srgb,var(--tint) 15%,transparent),transparent 65%)}
+.season-print i{position:absolute;opacity:.72}
+.season-print svg{width:100%;fill:var(--petal);stroke:var(--petal);stroke-width:3}
+[data-season=summer] .season-print i{display:none}
+[data-season=summer] .season-print i:first-child{display:block;width:74px!important;left:66%!important;top:12%!important;opacity:.54}
+.season-dial{display:inline-flex;align-items:center;gap:6px;cursor:pointer;min-height:40px;padding:5px 14px 5px 8px;border-radius:40px;background:color-mix(in srgb,var(--paper-raised) 91%,transparent);border:1px solid var(--line);font:13px var(--sans);color:var(--ink);white-space:nowrap;z-index:2}
+.hero .season-dial{position:absolute;right:16px;bottom:16px}
+.season-dial svg{width:28px;fill:none;stroke:var(--tint);stroke-width:3;stroke-linecap:round}
+[data-theme=dark] .season-dial svg{stroke:var(--petal)}
+.season-dial:hover{border-color:var(--tint)}
+.directory-head{border-bottom:1px solid color-mix(in srgb,var(--tint) 42%,transparent);margin-bottom:22px;flex-wrap:wrap}
+.directory-head .season-dial{margin-left:auto}
+.exhibit header{background:linear-gradient(120deg,var(--book),color-mix(in srgb,var(--book),var(--tint) 38%))}
+@media(prefers-reduced-motion:reduce){.landscape img{transition:none}}

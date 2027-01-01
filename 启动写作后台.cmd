@@ -12,10 +12,5 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-"%PY%" -c "import urllib.request as u,sys;sys.exit(0 if b'data-import-file' in u.urlopen('http://127.0.0.1:18647/',timeout=2).read() else 1)" 2>nul
-if not errorlevel 1 (
-  start "" "http://127.0.0.1:18647/"
-  exit /b 0
-)
-"%PY%" studio.py --port 18647
+"%PY%" -B launcher.py
 if errorlevel 1 pause

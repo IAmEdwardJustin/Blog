@@ -32,6 +32,8 @@ import publisher
 import management
 import desk
 import console_tools
+import books
+import launcher
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -674,6 +676,11 @@ class StudioHandler(BaseHTTPRequestHandler):
             self._error(500, "服务器内部错误", str(exc))
 
     def _handle_api_get(self, path: str) -> None:
+        if path == "/api/instance":
+            self._json(200, dict(identity=launcher.IDENTITY,version=launcher.VERSION,
+                scheduled=sum(t["status"]=="等待发布" for t in management.read(desk.QUEUE).values()),
+                pending=management.PENDING.exists()))
+            return
         if path == "/api/publish":
             self._json(200, publisher.settings())
             return
@@ -770,7 +777,16 @@ class StudioHandler(BaseHTTPRequestHandler):
                     raise ApiError(409, "正在同步，请等待本次操作完成。")
                 try:
                     with MUTATION_LOCK:
-                        if path == "/api/manage/console":
+                        if path == "/api/manage/books":
+                            result = books.handle(data,sys.modules[__name__])
+                        elif path == "/api/manage/stop":
+                            if data.get("identity")!=launcher.IDENTITY or management.PENDING.exists() or any(
+                                    t["status"]=="等待发布" for t in management.read(desk.QUEUE).values()):
+                                raise ApiError(409,"请核对服务、排期或待推送任务。")
+                            self._json(200,{"ok":True})
+                            self.server.shutdown()
+                            return
+                        elif path == "/api/manage/console":
                             result = console_tools.handle(data)
                         elif path == "/api/manage/desk":
                             result = desk.handle(data)
