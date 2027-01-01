@@ -18,7 +18,7 @@
   var switcher = document.querySelector(".lang-switch");
   if (switcher) {
     function updateLanguageLink() {
-      switcher.hash = ["#writing", "#about", "#comments"].includes(location.hash) ? location.hash : "";
+      switcher.hash = ["#writing", "#about", "#comments", "#bookshelf"].includes(location.hash) ? location.hash : "";
     }
     window.addEventListener("hashchange", updateLanguageLink);
     updateLanguageLink();
@@ -518,6 +518,33 @@
     const cards = $all("a.post-card");
     if(cards.length) location.href=cards[Math.floor(Math.random()*cards.length)].href;
   };
+  const shelf = $("#bookshelf");
+  if (shelf) {
+    function refreshShelf(){
+      const list=$("[data-saved-list]",shelf);
+      list.replaceChildren();
+      for(const card of $all("a.post-card")){
+        if(!recall("saved:"+card.dataset.slug))continue;
+        const a=document.createElement("a");
+        a.href=card.href;
+        a.textContent=$(".card-title",card).textContent+" ↗";
+        list.append(a);
+      }
+      $(".my-shelf",shelf).hidden=!list.childElementCount;
+      for(const book of $all("[data-book]",shelf)){
+        const saved=recall(positionKey(book.dataset.book,book.dataset.lang));
+        const link=$("[data-book-resume]",book);
+        link.hidden=recall("notes-remember")===false||!(saved?.percent>0&&saved.percent<100);
+        if(!link.hidden){
+          link.href=$(".folio-open",book).href+"#resume";
+          link.textContent=(english?"Continue · ":"继续阅读 · ")+saved.percent+"%";
+        }
+      }
+    }
+    refreshShelf();
+    window.addEventListener("pageshow",refreshShelf);
+    window.addEventListener("storage",refreshShelf);
+  }
   var recent = $("[data-recent]");
   if (recent) {
     function showRecent() {
@@ -613,10 +640,46 @@
         });
       }
     }
+    const chapters=headings.filter(h=>h.tagName==="H2" && blocks.includes(h));
+    const initialChapter=chapters.find(h=>"#"+encodeURIComponent(h.id)===location.hash);
+    if(initialChapter)window.addEventListener("load",()=>{
+      if(location.hash==="#"+encodeURIComponent(initialChapter.id))
+        initialChapter.scrollIntoView({behavior:"instant"});
+    },{once:true});
+    const turn=document.createElement("div");
+    if(chapters.length>1){
+      turn.className="turn-pages";
+      for(const step of [-1,1]){
+        const b=document.createElement("button");
+        b.type="button";
+        b.textContent=step<0?(english?"← Previous":"← 上一章"):(english?"Next →":"下一章 →");
+        b.onclick=()=>{
+          const h=chapters[Number(b.dataset.chapter)];
+          if(!h)return;
+          dialog.close();
+          history.pushState(null,"","#"+encodeURIComponent(h.id));
+          goTo({index:blocks.indexOf(h)},false);
+          h.tabIndex=-1;
+          h.focus({preventScroll:true});
+        };
+        turn.append(b);
+      }
+      $("header",dialog).after(turn);
+    }
     function openMenu() {
+      let currentChapter=-1;
+      const threshold=(header?.offsetHeight||0)+Math.max(68,innerHeight*.22);
+      chapters.forEach((h,i)=>{if(h.getBoundingClientRect().top<=threshold)currentChapter=i;});
+      Array.from(turn.children).forEach((b,i)=>{
+        const n=currentChapter+(i?1:-1);
+        b.dataset.chapter=n;
+        b.disabled=!chapters[n];
+        b.title=chapters[n]?.textContent||"";
+        if(i)b.textContent=currentChapter<0?(english?"First chapter →":"第一章 →"):(english?"Next →":"下一章 →");
+      });
       dialog.showModal();
-      const current = $(".is-active",dialog);
-      if (current) current.scrollIntoView({block:"nearest",behavior:"instant"});
+
+      dialog.scrollTop=0;
     }
     dock.onclick = opener.onclick = openMenu;
     opener.textContent = toc ? labels.contents + " · Aa" : labels.menu;

@@ -808,6 +808,7 @@ def base_mapping(
     if revision and not preview:
         html_attrs += f' data-deploy="{revision}"'
     return {
+        "BOOK_LABEL": ui("书架", "Shelf"),
         "SEO": metadata(route,page_title,description,og_type) if not preview and body_class!="page-error" else "",
         "STYLE_FILE": "style.css" if preview else versioned_asset(STATIC_DIR / "style.css"),
         "FORMULA_SCRIPT": (f'<script defer src="{asset_root(root)}static/formula.js"></script>'
@@ -943,10 +944,55 @@ def home_library(posts):
     return f'{icons}<nav class="home-library" aria-label="{ui("栏目","Collections")}"><div><a href="sections.html">{ui("按栏目阅读","Collections")} →</a>{random}</div><section>{"".join(links)}</section></nav>'
 
 
+def bookshelf(posts):
+    """Keep chapter links on the original article and share its comment thread."""
+    books=[]
+    for post in sorted(posts,key=lambda p:p.published,reverse=True):
+        if post.draft or (post.reading_minutes < 15 and not {"书架","Bookshelf"}.intersection(post.tags)):
+            continue
+        body,_=markdown_to_html(post.content,asset_root(""))
+        chapters=re.findall(r'<h2\b[^>]* id="([^"]+)"[^>]*>(.*?)</h2>',body,re.S)
+        url=f"posts/{quote(post.slug)}.html"
+        links=[]
+        for i,(anchor,title) in enumerate(chapters,1):
+            title=html.escape(html.unescape(re.sub("<[^>]+>","",title)))
+            links.append(f'<a href="{url}#{anchor}"><small>{i:02}</small>{title}</a>')
+        cover=html.escape(article_cover(post,"") or asset_root("")+"static/images/journal-desk.jpg",quote=True)
+        title=html.escape(post.title)
+        books.append(f"""
+        <article class="folio" data-book="{post.slug}" data-lang="{text_language(post)}">
+          <a class="folio-cover" href="{url}" lang="{text_language(post)}">
+            <img src="{cover}" alt="" loading="lazy" decoding="async">
+            <span>{title}</span><small>{html.escape(AUTHOR)}　·　{post.published.year}</small>
+          </a>
+          <div class="folio-info">
+            <small>VOL. {len(books)+1:02}　 /　 {post.reading_label}</small>
+            <h3 lang="{text_language(post)}">{title}</h3>{fallback_label(post)}
+            <p>{html.escape(post.summary)}</p>
+            <a class="folio-open" href="{url}">{ui("开始阅读","Read")} ↗</a>
+            <a data-book-resume hidden></a>
+          </div>
+          <div class="folio-toc">{f'<strong>{ui("章节目录","Chapters")}</strong>' if links else ""}{"".join(links)}</div>
+        </article>""")
+    return f"""
+    <section id="bookshelf" class="bookroom" aria-labelledby="shelf-title">
+      <p class="eyebrow">EDWARD’S LIBRARY</p>
+      <h2 id="shelf-title">{ui("书架","Bookshelf")}</h2>
+      {"".join(books)}
+      <div class="my-shelf" hidden>
+        <h3>{ui("我的收藏","Saved here")}</h3>
+        <p>{ui("仅保存在当前浏览器","Saved in this browser only")}</p>
+        <div data-saved-list></div>
+      </div>
+      {"" if books else '<p>'+ui("暂无长篇作品。","No long reads yet.")+'</p>'}
+    </section>"""
+
+
 def render_index(posts: list[Post], search_file: str = "") -> str:
     root = ""
     content = apply_tokens(read_template("index.html"), {
         "LIBRARY": home_library(posts),
+        "BOOKSHELF": bookshelf(posts),
         "WRITING": render_writing(posts, root, ui("文章手记","Latest writing"), search_file),
         "ART": asset_root(root) + "static/images/",
         "SITE_DESCRIPTION": html.escape(ui(SITE_DESCRIPTION, BIO)), "AUTHOR": html.escape(AUTHOR),
