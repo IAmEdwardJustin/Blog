@@ -69,6 +69,29 @@
 .lib-confirm-actions{margin-top:20px;justify-content:flex-end}
 .lib-popup [data-lib-accept],.lib-popup [data-lib-accept]:hover{color:var(--surface);background:var(--ink)}
 .lib-popup [data-lib-accept].danger{color:white;background:#ab4029}
+/* Publish preview, deploy status and local publish log */
+.lib-status{flex-wrap:wrap;gap:6px}
+.lib-status [data-lib-message]{min-width:0;flex:1 1 220px}
+#library button.lib-revert{color:var(--accent-deep)}
+#library button.lib-revert:disabled{color:var(--ink-soft)}
+.pub-preview{width:min(560px,94vw)}
+.pub-preview h4{margin:18px 0 6px;font:600 13px var(--sans);color:var(--ink-soft);letter-spacing:.04em}
+.pub-status{margin:12px 0 4px;padding:10px 12px;border-radius:8px;background:var(--surface-2);color:var(--ink-soft);font-size:13px;line-height:1.7}
+.pub-status.ok{color:var(--moss);background:color-mix(in srgb,var(--moss) 12%,transparent)}
+.pub-status.bad{color:var(--accent-deep);background:var(--accent-soft)}
+.pub-files,.pub-pages{margin:0;padding:0;list-style:none;max-height:22dvh;overflow:auto}
+.pub-files li,.pub-pages li{padding:6px 2px;border-bottom:1px solid var(--line);color:var(--ink-soft);font:12px/1.6 var(--mono);overflow-wrap:anywhere}
+.pub-last{margin:16px 0 0;color:var(--ink-soft);font-size:12px;line-height:1.7;overflow-wrap:anywhere}
+.pub-log{margin-top:6px}
+.pub-log>p{margin:0}
+.pub-log-row{display:grid;grid-template-columns:132px minmax(0,1fr) 74px 92px;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line);font-size:12px}
+.pub-log-row small{color:var(--ink-soft);font:11px var(--mono)}
+.pub-log-row span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pub-log-row code{font:11px var(--mono);color:var(--ink-soft)}
+.pub-log-row em{font-style:normal;text-align:right;color:var(--ink-soft)}
+.pub-log-row[data-status=pushed] em{color:var(--moss)}
+.pub-log-row[data-status=failed] em{color:var(--accent-deep)}
+.pub-log-row[data-kind=revert] em{color:var(--accent-deep)}
 @media(max-width:760px){
  #library{width:100vw;max-height:100dvh;border:none;border-radius:0}
  .library-shell{height:100dvh}
@@ -87,4 +110,6 @@
  #library .lib-buttons button{padding:6px 8px}
  .lib-footer{padding-bottom:calc(12px + env(safe-area-inset-bottom))}
  #library [data-batch] button{font-size:12px;padding:8px}
+ .pub-log-row{grid-template-columns:minmax(0,1fr) auto;gap:2px 8px}
+ .pub-log-row small{grid-column:1/3}
 }

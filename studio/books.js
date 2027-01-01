@@ -3,7 +3,7 @@ function initBooks({api,formatError,collectPayload,loadPosts,openPost,state,toas
   const request=(op,data={})=>api("/api/manage/books",{method:"POST",body:{...data,op}});
   const box=document.querySelector("#manuscripts");
   const $=s=>box.querySelector(s);
-  const title=$("[data-book-title]"),content=$("textarea"),status=$("output"),select=$("select");
+  const title=$("[data-book-title]"),content=$("textarea"),status=$("output"),select=$("select"),nav=$("nav");
   let draft={},lang="",dirty=false,timer,busy=false,revision=0;
 
   // 加密备份与恢复：容器格式见 books.py 的 ENBX1，这里只做口令输入与结果展示。
@@ -179,6 +179,150 @@ function initBooks({api,formatError,collectPayload,loadPosts,openPost,state,toas
   cryptoBackup.onclick=openCryptoBackup;
   cryptoRestore.onclick=()=>openCryptoRestore().catch(error=>{status.textContent=formatError(error);});
   const report=e=>status.textContent=formatError(e);
+  // 私稿搜索：只用 createElement 插在列表（nav 里的 select）上方，不改 studio.html 与样式文件。
+  // 只调用只读的 search-manuscripts 与 read，不保存、不创建、不删除任何私稿。
+  const SEARCH_TEXT={
+    zh:{
+      label:"搜索本机私稿",placeholder:"搜索标题、正文或标签…（只在本机，不联网）",
+      searching:"正在本机搜索…",none:"没有匹配的私稿",
+      found:n=>"找到 "+n+" 篇私稿 · 只在本机搜索，不联网、不写日志",
+      updated:v=>"修改于 "+v,failed:m=>"搜索失败："+m,
+      dirty:"请先保存当前私稿，再打开搜索结果",untitled:"（无标题私稿）"
+    },
+    en:{
+      label:"Search private manuscripts",placeholder:"Search titles, text or tags… (local only)",
+      searching:"Searching on this machine…",none:"No matching manuscripts",
+      found:n=>n+" manuscript(s) · searched locally, nothing is sent or logged",
+      updated:v=>"Updated "+v,failed:m=>"Search failed: "+m,
+      dirty:"Save this manuscript before opening a search result",untitled:"(untitled manuscript)"
+    }
+  };
+  const searchText=()=>(document.documentElement.lang||"zh").toLowerCase().startsWith("zh")?SEARCH_TEXT.zh:SEARCH_TEXT.en;
+  const searchBox=document.createElement("div");
+  searchBox.style.cssText="margin:12px 0 0";
+  const searchInput=document.createElement("input");
+  searchInput.type="search";
+  searchInput.autocomplete="off";
+  searchInput.spellcheck=false;
+  searchInput.maxLength=200;
+  searchInput.style.cssText="width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface-2);color:inherit;font:14px var(--sans)";
+  const searchNote=document.createElement("div");
+  searchNote.setAttribute("role","status");
+  searchNote.setAttribute("aria-live","polite");
+  searchNote.style.cssText="font:12px/1.6 var(--mono);color:var(--accent-deep);margin:8px 0 0";
+  const searchList=document.createElement("div");
+  searchList.style.cssText="display:grid;gap:6px;margin:8px 0 0;max-height:38vh;overflow:auto";
+  searchBox.append(searchInput,searchNote,searchList);
+  const applySearchLabels=()=>{
+    const t=searchText();
+    searchInput.setAttribute("aria-label",t.label);
+    searchInput.placeholder=t.placeholder;
+  };
+  applySearchLabels();
+  nav.before(searchBox);
+  let searchTimer=0,searchSeq=0;
+  // 高亮一律用 textContent 构造 <mark>，绝不对后端返回的片段使用 innerHTML。
+  function searchHighlight(text,query){
+    const frag=document.createDocumentFragment();
+    const low=text.toLowerCase(),needle=query.toLowerCase();
+    let at=0,marks=0;
+    if(needle&&low.length===text.length){
+      for(;;){
+        const hit=low.indexOf(needle,at);
+        if(hit<0||marks>=40)break;
+        frag.append(document.createTextNode(text.slice(at,hit)));
+        const mark=document.createElement("mark");
+        mark.style.cssText="background:#f6e58d;color:#24301f;border-radius:3px;padding:0 1px";
+        mark.textContent=text.slice(hit,hit+needle.length);
+        frag.append(mark);
+        at=hit+needle.length;
+        marks++;
+      }
+    }
+    frag.append(document.createTextNode(text.slice(at)));
+    return frag;
+  }
+  function searchRow(item,query,t){
+    const row=document.createElement("button");
+    row.type="button";
+    row.style.cssText="display:block;width:100%;text-align:left;padding:9px 11px;border:1px solid var(--line);border-radius:8px;background:var(--surface-2);color:inherit";
+    const head=document.createElement("span");
+    head.style.cssText="display:block;font:14px/1.5 var(--sans)";
+    head.append(searchHighlight(item.title||item.title_en||t.untitled,query));
+    row.append(head);
+    if(item.title&&item.title_en&&item.title!==item.title_en){
+      const second=document.createElement("span");
+      second.style.cssText="display:block;font:13px/1.5 var(--sans);opacity:.85";
+      second.append(searchHighlight(item.title_en,query));
+      row.append(second);
+    }
+    const meta=document.createElement("span");
+    meta.style.cssText="display:block;font:11px/1.6 var(--mono);color:var(--accent-deep)";
+    const when=Date.parse(item.updated);
+    meta.textContent=t.updated(Number.isNaN(when)?String(item.updated||""):new Date(when).toLocaleString());
+    row.append(meta);
+    if(item.snippet){
+      const snippet=document.createElement("span");
+      snippet.style.cssText="display:block;font:13px/1.7 var(--sans);margin-top:3px;word-break:break-word";
+      snippet.append(searchHighlight(item.snippet,query));
+      row.append(snippet);
+    }
+    row.onclick=()=>openResult(item.key).catch(report);
+    return row;
+  }
+  async function openResult(key){
+    if(!key)return;
+    if(dirty){searchNote.textContent=searchText().dirty;return;}
+    const data=await request("read",{id:key});
+    await refresh();
+    reset(data);
+  }
+  function clearSearch(){
+    clearTimeout(searchTimer);
+    searchSeq++;
+    searchInput.value="";
+    searchNote.textContent="";
+    searchList.replaceChildren();
+  }
+  async function searchRun(){
+    const t=searchText();
+    const query=searchInput.value.trim();
+    const seq=++searchSeq;
+    if(!query){searchList.replaceChildren();searchNote.textContent="";await refresh();return;}
+    searchNote.textContent=t.searching;
+    let result;
+    try{
+      result=await request("search-manuscripts",{query,limit:20});
+    }catch(error){
+      if(seq===searchSeq){searchList.replaceChildren();searchNote.textContent=t.failed(formatError(error));}
+      return;
+    }
+    if(seq!==searchSeq)return;
+    const items=Array.isArray(result.results)?result.results:[];
+    searchList.replaceChildren();
+    for(const item of items)searchList.append(searchRow(item,query,t));
+    if(!items.length){searchNote.textContent=t.none;return;}
+    const total=Number.isFinite(result.total)?result.total:items.length;
+    searchNote.textContent=t.found(total);
+  }
+  searchInput.oninput=()=>{
+    clearTimeout(searchTimer);
+    const query=searchInput.value.trim();
+    if(!query){
+      searchSeq++;
+      searchNote.textContent="";
+      searchList.replaceChildren();
+      refresh().catch(error=>{searchNote.textContent=formatError(error);});
+      return;
+    }
+    searchTimer=setTimeout(()=>{searchRun().catch(error=>{searchNote.textContent=formatError(error);});},250);
+  };
+  searchInput.onkeydown=event=>{
+    if(event.key!=="Enter")return;
+    event.preventDefault();
+    const first=searchList.querySelector("button");
+    if(first)first.click();
+  };
   const capture=()=>{draft["title"+lang]=title.value;draft["content"+lang]=content.value;};
   function display(){
     title.value=draft["title"+lang]||"";
@@ -302,7 +446,7 @@ function initBooks({api,formatError,collectPayload,loadPosts,openPost,state,toas
     finally{this.disabled=false;}
   };
   async function open(){
-    if(!box.open){reset();box.showModal();await refresh();}
+    if(!box.open){reset();box.showModal();clearSearch();await refresh();}
   }
   document.querySelector("[data-private]").onclick=()=>open().catch(report);
   async function word(file){

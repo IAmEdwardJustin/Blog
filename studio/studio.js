@@ -901,6 +901,7 @@
     els.editor.scrollLeft = 0;
     updateLineNumbers();
     updateEditorStats();
+    resetWritingMeters();
     updateWorkspaceMeta();
     updateCoverPreview();
     if (settings.clearPreview !== false) clearPreview();
@@ -1291,6 +1292,164 @@
     syncEditorScroll();
   }
 
+  /* ---------------------------------------------------------------------
+     Writing meters · 字数、预计阅读时长、本次会话增量、今日写作量
+
+     口径与 build.py 的 count_words / estimate_reading_minutes 一致：
+     先按 strip_markdown 去掉代码、公式、链接、HTML 与 Markdown 标记，
+     再让中文按字符计、英文按词计；阅读时长 = ceil(中文 / 380 + 英文 / 220)，
+     最少 1 分钟。这里独立实现（前台脚本无法调用 Python 侧），全部本地计算，
+     不发网络请求；数字变化节流 400 毫秒，只在真正有新增时才写 localStorage。
+     --------------------------------------------------------------------- */
+
+  var dailyWordsKey = "edward-studio-daily-words-v1";
+  var CJK_PATTERN = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/g;
+  // 与 build.py:TEX_PATTERN 等价的公式匹配，用于从字数统计里剔除公式。
+  var TEX_PATTERN = /(?<!\\)(?:\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\((.+?)\\\)|(?<!\$)\$(?![\s$])((?:\\\$|[^$\n])+?)(?<![\s\\])\$(?![\d$]))/g;
+  var meters = {
+    base: { zh: 0, en: 0 },
+    last: null,
+    today: { date: "", added: 0 },
+    timer: 0,
+    row: null,
+    words: null,
+    session: null,
+    daily: null,
+  };
+  var enMissing = null;
+  var translationHint = null;
+
+  function stripMarkdown(text) {
+    var value = String(text || "");
+    value = value.replace(/```[\s\S]*?```/g, " ");
+    value = value.replace(/`([^`]+)`/g, "$1");
+    value = value.replace(/!\[[^\]]*\]\([^)]*\)/g, " ");
+    value = value.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
+    value = value.replace(TEX_PATTERN, " ");
+    value = value.replace(/<[^>]+>/g, " ");
+    value = value.replace(/^[ \t]{0,3}#{1,6}[ \t]*/gm, "");
+    value = value.replace(/^[ \t]*>[ \t]?/gm, "");
+    value = value.replace(/[*_~>#|]+/g, " ");
+    return value.replace(/\s+/g, " ").trim();
+  }
+
+  function countWords(text) {
+    var plain = stripMarkdown(text);
+    var cjk = (plain.match(CJK_PATTERN) || []).length;
+    var latin = (plain.match(/[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*/g) || []).length;
+    return cjk + latin;
+  }
+
+  function readingMinutes(words, text) {
+    var plain = stripMarkdown(text);
+    var cjk = (plain.match(CJK_PATTERN) || []).length;
+    var latin = Math.max(0, words - cjk);
+    return Math.max(1, Math.ceil(cjk / 380 + latin / 220));
+  }
+
+  function loadDailyWords(date) {
+    try {
+      var saved = JSON.parse(storageGet(dailyWordsKey, "null"));
+      if (saved && saved.date === date) {
+        return { date: date, added: Math.max(0, Number(saved.added) || 0) };
+      }
+    } catch (error) {
+      /* 记录损坏时从零开始，不打断写作。 */
+    }
+    return { date: date, added: 0 };
+  }
+
+  function recordDailyWords(delta) {
+    var today = localDateISO();
+    if (meters.today.date !== today) meters.today = loadDailyWords(today);
+    meters.today.added += delta;
+    storageSet(dailyWordsKey, JSON.stringify(meters.today));
+  }
+
+  function refreshWritingMeters() {
+    if (!meters.row || !els.editor) return;
+    var text = els.editor.value;
+    var words = countWords(text);
+    var minutes = readingMinutes(words, text);
+    var session = words - (meters.base[edition] || 0);
+    var post = state.current || null;
+    if (!meters.last || meters.last.post !== post || meters.last.lang !== edition) {
+      /* 换文章或换语言时重新起算，避免把旧稿字数算成今天新增。 */
+      meters.last = { post: post, lang: edition, words: words };
+    } else {
+      var delta = words - meters.last.words;
+      meters.last.words = words;
+      if (delta > 0) recordDailyWords(delta);
+    }
+    meters.words.textContent = formatNumber(words) + " 字 · 约 " + minutes + " 分钟";
+    meters.session.textContent = "本次 " + (session >= 0 ? "+" : "-") + formatNumber(Math.abs(session));
+    meters.daily.textContent = "今日 +" + formatNumber(meters.today.added);
+  }
+
+  function scheduleWritingMeters(immediate) {
+    window.clearTimeout(meters.timer);
+    if (immediate) {
+      refreshWritingMeters();
+      return;
+    }
+    meters.timer = window.setTimeout(refreshWritingMeters, 400);
+  }
+
+  function resetWritingMeters() {
+    meters.base = {
+      zh: countWords(editions.zh ? editions.zh.content : ""),
+      en: countWords(editions.en ? editions.en.content : ""),
+    };
+    meters.last = null;
+    var today = localDateISO();
+    if (meters.today.date !== today) meters.today = loadDailyWords(today);
+    scheduleWritingMeters(true);
+  }
+
+  /* 英文正文为空时，在 English 标签上挂「缺译」标记；切到英文标签再给一行提示。
+     标记用 textContent 写入，不注入用户内容。 */
+  function refreshTranslationState() {
+    if (!enMissing || !translationHint) return;
+    var body = edition === "en" ? els.editor.value : (editions.en && editions.en.content) || "";
+    var missing = !String(body).trim();
+    enMissing.hidden = !missing;
+    translationHint.hidden = !(missing && edition === "en");
+  }
+
+  /* 这些节点不在 HTML 里，运行时补在编辑器底部与正文上方，避免改动 studio.html。 */
+  function setupWritingMeters() {
+    var foot = els.editorStats ? els.editorStats.closest(".pane-foot") : null;
+    if (foot && !$("[data-editor-meters]")) {
+      meters.row = node("div", "editor-meters");
+      meters.row.setAttribute("data-editor-meters", "");
+      meters.words = node("span", "editor-meter", "");
+      meters.words.setAttribute("data-meter-words", "");
+      meters.words.title = "当前语言正文的字数与预计阅读时长（口径同 build.py）";
+      meters.session = node("span", "editor-meter", "");
+      meters.session.setAttribute("data-meter-session", "");
+      meters.session.title = "打开这篇文章以来，当前语言正文的净增字数";
+      meters.daily = node("span", "editor-meter", "");
+      meters.daily.setAttribute("data-meter-daily", "");
+      meters.daily.title = "今天累计新增的字数，只存在本机浏览器里，按日期滚动";
+      meters.row.append(meters.words, meters.session, meters.daily);
+      foot.parentNode.insertBefore(meters.row, foot.nextSibling);
+    }
+    var enTab = $('[data-edition="en"]');
+    if (enTab && !enTab.querySelector("[data-edition-missing]")) {
+      enMissing = node("span", "edition-missing", StudioI18n.t("editor.translation.missing", false));
+      enMissing.setAttribute("data-edition-missing", "");
+      enMissing.hidden = true;
+      enTab.append(enMissing);
+    }
+    var area = $(".editor-area");
+    if (area && !$("[data-translation-hint]")) {
+      translationHint = node("p", "translation-hint", StudioI18n.t("editor.translation.hint", false));
+      translationHint.setAttribute("data-translation-hint", "");
+      translationHint.hidden = true;
+      area.parentNode.insertBefore(translationHint, area);
+    }
+  }
+
   function updateEditorStats() {
     rebuildOutline();
     var value = els.editor.value;
@@ -1298,6 +1457,8 @@
     els.editorStats.textContent =
       formatNumber(value.length) + " 字符 · " + formatNumber(lines) + " 行";
     updateLineNumbers();
+    refreshTranslationState();
+    scheduleWritingMeters();
   }
 
   function notifyEditorChanged() {
@@ -1950,6 +2111,7 @@
     chooseMode(true); mathSource.focus();
   };
   function bindEvents() {
+    setupWritingMeters();
     $("[data-library]").onclick = function () { openManager(); };
     bindWritingTools();
     bindMedia();

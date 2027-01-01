@@ -543,6 +543,124 @@ ENCRYPTED_ACTIONS={"backup-encrypted":backup_encrypted,
                    "list-encrypted":list_encrypted}
 
 
+# ---------------------------------------------------------------------------
+# 私稿全文搜索（只读，纯本机）
+#
+# 私稿室目录结构（依据 list / versions / save 三处的读写方式）：
+#   Manuscripts/<32 位十六进制 id>.json              当前正稿，只存在于顶层
+#   Manuscripts/history/<32 位十六进制 id>/<sha256>.json   保存时留下的旧版本快照
+# 历史快照在独立子目录里，正稿一律由顶层 *.json 承载，所以这里沿用 list 的
+# 非递归 glob("*.json")：既覆盖全部正稿，也不会把历史版本当成正文搜出来。
+#
+# 索引只放在进程内内存（按 mtime+size 判断失效），绝不落盘、不写日志；
+# 搜索全程只读，不创建、不修改、不删除任何私稿文件。
+# ---------------------------------------------------------------------------
+SEARCH_DEFAULT_LIMIT = 20
+SEARCH_MAX_LIMIT = 50
+SEARCH_MAX_QUERY = 80          # 超长查询截断，避免离谱的匹配片段
+SEARCH_SNIPPET_SIDE = 40       # 片段在命中位置前后各取约 40 个字符
+SEARCH_CACHE_LIMIT = 2000      # 进程内最多缓存多少篇，防止内存无限增长
+SEARCH_MAX_FILE = 64*1024**2   # 单篇私稿超过 64 MB 时跳过，避免一次读入撑爆内存
+_SEARCH_CACHE = {}
+
+
+def _search_text(value):
+    """把私稿字段安全转成可搜索的纯文本；非字符串只做保守展开。"""
+    if isinstance(value,str):
+        return value
+    if isinstance(value,(list,tuple)):
+        return "\n".join(t for t in (_search_text(v) for v in value) if t)
+    if isinstance(value,dict):
+        return "\n".join(t for t in (_search_text(v) for v in value.values()) if t)
+    return ""
+
+
+def _search_snippet(text,query):
+    """命中位置前后约 40 字的纯文本片段：压缩空白、用 … 表示截断，不含任何标记。"""
+    flat=re.sub(r"\s+"," ",text).strip()
+    if not flat:
+        return ""
+    hay,needle=flat.lower(),query.lower()
+    if len(hay)!=len(flat):
+        # 极少数字符 lower() 会改变长度，退回原样比较，保证下标对得上。
+        hay,needle=flat,query
+    at=hay.find(needle)
+    if at<0:
+        head=flat[:SEARCH_SNIPPET_SIDE*2]
+        return head+("…" if len(head)<len(flat) else "")
+    start=max(0,at-SEARCH_SNIPPET_SIDE)
+    end=min(len(flat),at+len(needle)+SEARCH_SNIPPET_SIDE)
+    return ("…" if start else "")+flat[start:end].strip()+("…" if end<len(flat) else "")
+
+
+def _search_entry(path,info):
+    """按 mtime+size 缓存一篇私稿的搜索文本；明文只留在内存里。"""
+    key=path.stem
+    stamp=(info.st_mtime_ns,info.st_size)
+    cached=_SEARCH_CACHE.get(key)
+    if cached and cached[0]==stamp:
+        return cached[1]
+    obj=m.read(path)
+    if not isinstance(obj,dict):
+        obj={}
+    # 顺序：中文标题、英文标题、中文正文、英文正文、标签（若将来加了这个字段）
+    texts=[_search_text(obj.get(name)) for name in ("title","title_en","content","content_en","tags")]
+    entry=dict(key=key,title=texts[0].strip(),title_en=texts[1].strip(),
+               updated=datetime.fromtimestamp(info.st_mtime).isoformat(timespec="seconds"),
+               texts=texts,lowered=[t.lower() for t in texts])
+    _SEARCH_CACHE[key]=(stamp,entry)
+    if len(_SEARCH_CACHE)>SEARCH_CACHE_LIMIT:
+        for old in list(_SEARCH_CACHE)[:len(_SEARCH_CACHE)-SEARCH_CACHE_LIMIT]:
+            _SEARCH_CACHE.pop(old,None)
+    return entry
+
+
+def search_manuscripts(data):
+    """只读搜索本机私稿，返回 {ok,query,total,results}；历史版本不参与。"""
+    raw=data.get("query")
+    query=(raw.strip() if isinstance(raw,str) else "")[:SEARCH_MAX_QUERY]
+    try:
+        limit=int(data.get("limit",SEARCH_DEFAULT_LIMIT))
+    except (TypeError,ValueError):
+        limit=SEARCH_DEFAULT_LIMIT
+    limit=max(1,min(SEARCH_MAX_LIMIT,limit))
+    if not query:
+        return dict(ok=True,query="",total=0,results=[])
+    vault=_vault()
+    items=[]
+    if vault.is_dir():
+        for path in vault.glob("*.json"):
+            try:
+                # 只认顶层 32 位十六进制正稿；目录、软链接和异常路径一律跳过。
+                if (path.is_symlink() or not path.is_file() or path.resolve()!=path
+                        or not re.fullmatch("[a-f0-9]{32}",path.stem)):
+                    continue
+                items.append((path,path.stat()))
+            except OSError:
+                continue
+    items.sort(key=lambda pair:pair[1].st_mtime,reverse=True)
+    existing={path.stem for path, _ in items}
+    for stale in [k for k in _SEARCH_CACHE if k not in existing]:
+        _SEARCH_CACHE.pop(stale,None)
+    needle=query.lower()
+    matched=[]
+    for path,info in items:
+        if info.st_size>SEARCH_MAX_FILE:
+            continue
+        try:
+            entry=_search_entry(path,info)
+        except (OSError,ValueError,UnicodeError):
+            # 损坏或读不到的私稿直接跳过，不把路径或内容带进错误信息。
+            continue
+        if not any(needle in low for low in entry["lowered"]):
+            continue
+        # 正文优先：命中正文时片段更有上下文，否则退回标题或标签。
+        source=next((entry["texts"][i] for i in (2,3,0,1,4) if needle in entry["lowered"][i]),entry["texts"][0])
+        matched.append(dict(key=entry["key"],title=entry["title"],title_en=entry["title_en"],
+                            updated=entry["updated"],snippet=_search_snippet(source,query)))
+    return dict(ok=True,query=query,total=len(matched),results=matched[:limit])
+
+
 def handle(data,studio):
     op=data.get("op") or data.get("action")
     if op=="epub":
@@ -561,6 +679,8 @@ def handle(data,studio):
             raise
         except (OSError,ValueError,MemoryError,OverflowError) as exc:
             raise m.Error("加密备份操作失败，请检查备份目录权限与磁盘空间") from exc
+    if op=="search-manuscripts":
+        return search_manuscripts(data)
     if op=="list":
         entries=[]
         for file in sorted(VAULT.glob("*.json"),key=lambda f:f.stat().st_mtime,reverse=True):

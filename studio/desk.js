@@ -155,7 +155,10 @@ function initDesk({api,els,state,collectPayload,savePost,formatError,insertBlock
     compare(before,after);
     btn("应用排版",()=>{box.close();els.editor.value=after;notifyEditorChanged();});
   }
-  async function inspect(p){
+  /* 发布检查 · 服务端部分。
+     双语本地图片、文章内链接、锚点、可识别公式仍需服务端渲染后判断，
+     这里保持原有逻辑不变；出错时向上抛，由 inspect() 显式展示。 */
+  async function inspectServer(p){
     const warnings=[];
     if(!p.title&&!p.title_en)warnings.push("缺少标题");
     if(!p.cover)warnings.push("未设置自选封面");
@@ -183,9 +186,170 @@ function initDesk({api,els,state,collectPayload,savePost,formatError,insertBlock
     if(p.cover?.startsWith("images/")&&!(await fetch("/static/"+p.cover)).ok)warnings.push("缺少封面文件");
     return [...new Set(warnings)];
   }
+
+  /* 发布检查 · 前端静态规则。
+     这些判断不需要请求服务端：直接读 Markdown 原文即可，因此即使笔记
+     没保存、服务端检查失败，也能先把写作层面的问题指出来。
+     中文按字符、英文按词计数，与 build.py 的 count_words 同口径。 */
+  const LONG_PARAGRAPH=400;               // 单段超过约 400 字建议分段（标点不计，口径同下面的 countWords）
+  const CJK_RANGE="\\u3400-\\u4dbf\\u4e00-\\u9fff\\uf900-\\ufaff";
+  const HALF_PUNCT=new RegExp("(?<=["+CJK_RANGE+"])[,.;:?!]|[,.;:?!](?=["+CJK_RANGE+"])","g");
+  // 逐行扫描并标出代码围栏内的行，静态规则一律跳过代码，避免误报。
+  function scanLines(text){
+    const lines=[];let fence="";
+    String(text||"").split("\n").forEach((line,index)=>{
+      const marker=line.trimStart().match(/^(`{3,}|~{3,})/);
+      const inside=Boolean(fence);
+      if(marker){
+        if(!fence)fence=marker[1];
+        else if(marker[1][0]===fence[0]&&marker[1].length>=fence.length)fence="";
+      }
+      lines.push({line:index+1,text:line,code:inside||Boolean(marker)});
+    });
+    return lines;
+  }
+  function countWords(text){
+    const plain=String(text||"");
+    const cjk=(plain.match(/[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/g)||[]).length;
+    const latin=(plain.match(/[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*/g)||[]).length;
+    return cjk+latin;
+  }
+  // 把链接与图片的地址遮蔽为空格（长度不变，下标仍可对齐），避免把网址里的
+  // 半角和文件名当成正文标点问题。
+  function maskUrls(line){
+    return line
+      .replace(/\]\([^)]*\)/g,match=>" ".repeat(match.length))
+      .replace(/https?:\/\/[^\s)）]+/g,match=>" ".repeat(match.length));
+  }
+  // 收集 Markdown 图片引用：![替代文字](路径 "可选标题")。
+  function imageRefs(label,text){
+    const refs=[];
+    for(const item of scanLines(text)){
+      if(item.code)continue;
+      const re=/!\[([^\]]*)\]\(([^)]*)\)/g;
+      let match;
+      while((match=re.exec(item.text)))refs.push({label,line:item.line,alt:match[1].trim(),spec:match[2].trim()});
+    }
+    return refs;
+  }
+  function imagePath(spec){
+    const titled=spec.match(/^(\S+)\s+(?:"[^"]*"|'[^']*'|\([^)]*\))$/);
+    return titled?titled[1]:spec;
+  }
+  // 以空行分段，代码块与缩进代码不计入段落。
+  function paragraphsOf(text){
+    const blocks=[];let buffer=[];
+    function flush(){
+      if(!buffer.length)return;
+      blocks.push({line:buffer[0].line,text:buffer.map(item=>item.text).join("\n")});
+      buffer=[];
+    }
+    for(const item of scanLines(text)){
+      if(item.code||!item.text.trim()||/^ {4}/.test(item.text)){flush();continue;}
+      buffer.push(item);
+    }
+    flush();
+    return blocks;
+  }
+  function inspectLocal(p){
+    const issues=[];
+    const addIssue=text=>{if(text)issues.push(text);};
+    const langs=[["中文",String(p.content||"")],["英文",String(p.content_en||"")]];
+    const images=[];
+    for(const [label,text] of langs)images.push(...imageRefs(label,text));
+    // 规则 1：图片缺少替代文字（![] 方括号为空）。
+    const noAlt=images.filter(ref=>!ref.alt);
+    for(const ref of noAlt.slice(0,6))
+      addIssue(ref.label+"正文第 "+ref.line+" 行：图片缺少替代文字（![] 方括号为空）"+(ref.spec?"："+imagePath(ref.spec):""));
+    if(noAlt.length>6)addIssue("另有 "+(noAlt.length-6)+" 处图片缺少替代文字");
+    // 规则 2：中文里夹半角标点，最多列 5 处并给上下文。
+    const punctuation=[];
+    for(const [label,text] of langs){
+      if(punctuation.length>=5)break;
+      for(const item of scanLines(text)){
+        if(punctuation.length>=5)break;
+        if(item.code||!item.text.trim())continue;
+        if(/^\s*\|/.test(item.text)||item.text.includes("`")||/^ {4}/.test(item.text))continue;
+        const masked=maskUrls(item.text);
+        HALF_PUNCT.lastIndex=0;
+        let match;
+        while((match=HALF_PUNCT.exec(masked))){
+          const from=Math.max(0,match.index-20),to=Math.min(masked.length,match.index+20);
+          punctuation.push(label+"正文第 "+item.line+" 行：半角标点「"+match[0]+"」夹在中文里，建议改用全角（…"+masked.slice(from,to).trim()+"…）");
+          if(punctuation.length>=5)break;
+        }
+      }
+    }
+    punctuation.forEach(addIssue);
+    // 规则 3：网址标识与 state.posts 里的其他文章重复。
+    const slug=String(p.slug||"").trim();
+    if(slug){
+      const same=state.posts.filter(post=>post.slug===slug);
+      const duplicated=state.originalSlug===slug?same.length>1:same.length>0;
+      if(duplicated){
+        const titles=same.map(post=>post.title).filter(Boolean).map(title=>"《"+title+"》").join("、");
+        addIssue("网址标识「"+slug+"」已被其他文章占用"+(titles?"："+titles:"")+"，保存后两个页面会互相覆盖");
+      }
+    }
+    // 规则 4：草稿与发布意图冲突，以及首页卡片要素缺失。
+    if(p.draft)addIssue("当前仍是草稿，发布前需取消草稿标记（改为「纳入下次生成」）");
+    if(!p.title&&!p.title_en)addIssue("首页卡片：标题为空，列表会退化成网址标识");
+    if(!p.summary&&!p.summary_en)addIssue("首页卡片：摘要为空，列表会截取正文开头");
+    if(!p.cover)addIssue("首页卡片：未设置封面，卡片会留白");
+    // 规则 5：超长段落（中文按字符、英文按词，超过约 400 字）。
+    const longParagraphs=[];
+    for(const [label,text] of langs){
+      for(const block of paragraphsOf(text)){
+        const count=countWords(block.text);
+        if(count>LONG_PARAGRAPH)
+          longParagraphs.push({label,line:block.line,count,preview:block.text.replace(/[*_`>#~]/g,"").trim().slice(0,26)});
+      }
+    }
+    for(const item of longParagraphs.slice(0,3))
+      addIssue(item.label+"正文第 "+item.line+" 行起的一段约 "+item.count+" 字，建议拆成小段（开头："+item.preview+"…）");
+    if(longParagraphs.length>3)addIssue("另有 "+(longParagraphs.length-3)+" 个超过 400 字的段落");
+    // 规则 6：图片文件名含空格或特殊字符，容易在 URL 编码时出错。
+    const seenPaths=new Set();let pathIssues=0;
+    for(const ref of images){
+      if(pathIssues>=6)break;
+      const path=imagePath(ref.spec);
+      if(!path||seenPaths.has(ref.label+path))continue;
+      let reason="";
+      if(/\s/.test(path))reason="含空格";
+      // 中文文件名会被浏览器正确 percent-encode，属于既有用法，这里不报；
+      // 只提示空格和会打断 Markdown / URL 解析的半角符号。
+      else if(/[()<>"'`#?]/.test(path))reason="含括号引号等特殊字符";
+      if(!reason)continue;
+      seenPaths.add(ref.label+path);pathIssues++;
+      addIssue(ref.label+"正文第 "+ref.line+" 行：图片文件名"+reason+"，可能引发链接编码问题："+path.slice(0,60));
+    }
+    return issues;
+  }
+  // 合并服务端与前端结果：前者照常展示，服务端报错时也写进列表而不吞掉。
+  async function inspect(p){
+    const issues=[];
+    let serverError=null;
+    try{
+      const covered=new Set();
+      if(!p.title&&!p.title_en)covered.add("缺少标题");
+      if(!p.cover)covered.add("未设置自选封面");
+      if(!p.summary&&!p.summary_en){covered.add("中文将自动生成摘要");covered.add("英文将自动生成摘要");}
+      // 首页卡片类问题下面有更具体的提示，去掉服务端同义项，避免重复刷屏。
+      for(const warning of await inspectServer(p))if(!covered.has(warning))issues.push(warning);
+    }catch(error){serverError=error;}
+    issues.push(...inspectLocal(p));
+    const merged=[];
+    for(const issue of new Set(issues))if(issue)merged.push(issue);
+    if(serverError){
+      merged.push("既有检查未完成："+formatError(serverError));
+      merged.serverError=serverError;
+    }
+    return merged;
+  }
   async function check(p){
     try{
       const issues=await inspect(p);
+      if(issues.serverError){alert("检查未完成 "+formatError(issues.serverError));return false;}
       return !issues.length||confirm(issues.join("\n")+"\n仍要继续吗？");
     }catch(e){alert("检查未完成 "+formatError(e));return false;}
   }
@@ -223,13 +387,17 @@ function initDesk({api,els,state,collectPayload,savePost,formatError,insertBlock
     for(const t of ["定义","定理","引理","推论","证明"])btn(t,()=>insert("**"+t+"**　"));
     btn("折叠解答",()=>insert("[solution]\n\n**证明**　\n\n[/solution]"));
   }
-  const tabs=["历史版本","定时发布","图片库","智能排版","发布检查","作品"];
-  const views=[history,schedule,gallery,format,async()=>{
+  async function review(){
     const result=add("article","正在检查…");
     const warnings=await inspect(collectPayload());
-    result.textContent=warnings.join("\n")||"未发现问题";
-    add("p","核对两种语言的本地图片、文章链接、锚点及可识别的公式。外部链接请手动确认。");
-  },works];
+    const summary=warnings.length
+      ?"共 "+warnings.length+" 处需处理 · 其余检查未发现问题"
+      :"共 0 处需处理 · 全部检查通过";
+    result.textContent=[...warnings,summary].join("\n");
+    add("p","核对两种语言的本地图片、文章链接、锚点及可识别的公式；另检查图片替代文字、中英标点、网址标识、首页卡片信息、超长段落与图片文件名。外部链接请手动确认。");
+  }
+  const tabs=["历史版本","定时发布","图片库","智能排版","发布检查","作品"];
+  const views=[history,schedule,gallery,format,review,works];
   const buttons=tabs.map((t,i)=>btn(t,()=>open(i),box.querySelector("nav")));
   async function open(i){
     const id=++epoch;
@@ -241,5 +409,6 @@ function initDesk({api,els,state,collectPayload,savePost,formatError,insertBlock
   box.querySelector("header button").onclick=()=>box.close();
   document.querySelector("[data-desk]").onclick=()=>open(0);
   document.querySelector("[data-plan]").onclick=()=>open(1);
-  return {check,auto};
+  // inspect 与 inspectLocal 都是只读的，返回出来便于在 Node 里做规则回归验证。
+  return {check,auto,inspect,inspectLocal};
 }

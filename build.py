@@ -78,6 +78,9 @@ def section_name(key):
     return SECTIONS[key][int(en())] if key else ui("未分类", "Uncategorized")
 
 SITE_URL = "https://edwardjustin.com"
+DEFAULT_SHARE_IMAGE = "static/images/journal-river.jpg"
+# 社交平台只稳定渲染位图；SVG/TIFF 之类的封面统一退回默认插画。
+SHARE_IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif"}
 
 TOKEN_RE = re.compile(r"\{\{([A-Z0-9_]+)\}\}")
 FRONT_MATTER_RE = re.compile(r"\A---[ \t]*\n(.*?)\n---[ \t]*(?:\n|\Z)", re.DOTALL)
@@ -466,6 +469,61 @@ def resolve_cover(cover: str, root: str) -> str:
 
 
 # ---------------------------------------------------------------------------
+# 站点元数据：绝对地址、分享图与 hreflang 替代链接
+# ---------------------------------------------------------------------------
+
+
+def page_path(route: str) -> str:
+    """把当前语言的路由（index.html、posts/x.html）归一成不带 .html 的路径。"""
+
+    route = (route or "").strip().lstrip("/")
+    if route.endswith("index.html"):
+        return route[: -len("index.html")]
+    if route.endswith(".html"):
+        return route[: -len(".html")]
+    return route
+
+
+def page_url(route: str, english: bool) -> str:
+    """同一篇文章/页面在指定语言下的绝对地址；两种语言 slug 与栏目键一致。"""
+
+    return SITE_URL + ("/en/" if english else "/") + page_path(route)
+
+
+def original_image(cover: str) -> str:
+    """封面若指向 WebP/AVIF 变体，换回原始 JPG/PNG，社交平台抓取更稳。"""
+
+    match = re.match(r"^(?P<stem>.+)-w\d+\.(?:webp|avif)$", cover, flags=re.IGNORECASE)
+    if not match:
+        return cover
+    stem = match.group("stem")
+    relative = stem.lstrip("/")
+    if relative.startswith("static/"):
+        relative = relative[len("static/") :]
+    for suffix in (".jpg", ".jpeg", ".png"):
+        if (STATIC_DIR / f"{relative}{suffix}").is_file():
+            return f"{stem}{suffix}"
+    return cover
+
+
+def share_cover_url(post: Post | None) -> str:
+    """文章分享图的绝对地址；没有封面或封面不是位图时退回默认插画。"""
+
+    if post is None:
+        return ""
+    cover = cover_relative(post)
+    if not cover:
+        return ""
+    extension = Path(cover.split("?")[0].split("#")[0]).suffix.lower()
+    if extension and extension not in SHARE_IMAGE_SUFFIXES:
+        # SVG/TIFF 等非位图封面不会被社交平台渲染，直接用插画兜底。
+        return SITE_URL + "/" + DEFAULT_SHARE_IMAGE
+    if re.match(r"^(?:https?:)?//|^data:", cover, flags=re.IGNORECASE):
+        return cover
+    return SITE_URL + resolve_cover(original_image(cover), "/")
+
+
+# ---------------------------------------------------------------------------
 # 图片：内在尺寸、WebP 变体和响应式标记
 # ---------------------------------------------------------------------------
 
@@ -553,15 +611,18 @@ def image_dimensions(rel: str) -> tuple[int, int] | None:
     return None
 
 
-@lru_cache(maxsize=256)
-def image_variants(rel: str) -> tuple[tuple[int, str], ...]:
-    """发现 `<stem>-w<宽度>.webp` 变体，按宽度升序返回 (宽度, 相对 static/ 路径)。"""
+@lru_cache(maxsize=512)
+def image_variants(rel: str, suffix: str = ".webp") -> tuple[tuple[int, str], ...]:
+    """发现 `<stem>-w<宽度><suffix>` 变体，按宽度升序返回 (宽度, 相对 static/ 路径)。
+
+    `suffix` 用来区分 WebP 与 AVIF；默认仍为 .webp，既有调用点无需改动。
+    """
 
     path = STATIC_DIR / rel
     if path.suffix.lower() not in WEBP_SOURCE_SUFFIXES or not path.parent.is_dir():
         return ()
     found: list[tuple[int, str]] = []
-    for candidate in path.parent.glob(f"{path.stem}-w*.webp"):
+    for candidate in path.parent.glob(f"{path.stem}-w*{suffix}"):
         match = VARIANT_NAME_RE.search(candidate.stem)
         if match:
             found.append((int(match.group(1)), candidate.relative_to(STATIC_DIR).as_posix()))
@@ -579,10 +640,11 @@ def picture_markup(
     decoding: str = "async",
     priority: bool = False,
 ) -> str:
-    """生成 <picture>：有 WebP 变体时提供 srcset，否则退回单张 <img>。
+    """生成 <picture>：有 AVIF/WebP 变体时提供 srcset，否则退回单张 <img>。
 
     `rel` 是相对 static/ 的路径（如 images/journal-river.jpg），也接受已带
     static/ 前缀的写法或外链。`alt` 传入未转义文本，这里统一转义。
+    `<source>` 顺序为 AVIF → WebP → 原图兜底，浏览器取第一个能解码的格式。
     """
 
     rel = (rel or "").strip()
@@ -619,16 +681,21 @@ def picture_markup(
         attrs += ' fetchpriority="high"'
     img = f"<img{attrs}>"
 
-    variants = image_variants(clean)
-    if not variants:
+    sources: list[str] = []
+    for mime, suffix in (("image/avif", ".avif"), ("image/webp", ".webp")):
+        variants = image_variants(clean, suffix)
+        if not variants:
+            continue
+        srcset = ", ".join(
+            f"{root}static/{quote_path(name)} {width}w" for width, name in variants
+        )
+        source = f'<source type="{mime}" srcset="{srcset}"'
+        if sizes:
+            source += f' sizes="{html.escape(sizes, quote=True)}"'
+        sources.append(source + ">")
+    if not sources:
         return img
-    srcset = ", ".join(
-        f"{root}static/{quote_path(name)} {width}w" for width, name in variants
-    )
-    source = f'<source type="image/webp" srcset="{srcset}"'
-    if sizes:
-        source += f' sizes="{html.escape(sizes, quote=True)}"'
-    return f"<picture>{source}>{img}</picture>"
+    return f"<picture>{''.join(sources)}{img}</picture>"
 
 
 def responsiveize_body_images(body: str, root: str) -> str:
@@ -953,16 +1020,57 @@ def versioned_asset(path: Path) -> str:
     return f"{path.stem}.{digest}{path.suffix}"
 
 
-def metadata(route,title,description,kind):
-    base = SITE_URL + ("/en/" if en() else "/")
-    url = base + route.removesuffix("index.html" if route=="index.html" else ".html")
-    image = SITE_URL + "/static/images/journal-river.jpg"
-    graph = {"@context":"https://schema.org","@type":"BlogPosting" if kind=="article" else "WebPage",
-             "headline":title,"description":description,"url":url,"image":image,
-             "author":{"@type":"Person","name":AUTHOR}}
-    data = json.dumps(graph,ensure_ascii=False).replace("<",r"\u003c")
-    return (f'<link rel="canonical" href="{url}"><meta property="og:url" content="{url}">'
-            f'<meta property="og:image" content="{image}"><script type="application/ld+json">{data}</script>')
+def metadata(route, title, description, kind, *, post=None, image=""):
+    """生成 canonical、分享卡片、hreflang 与 JSON-LD；`route` 是当前语言的路由。
+
+    `post` 用于文章页：分享图取该文封面，结构化数据补日期、字数与所属页面。
+    其余调用点（首页、栏目、404）不传也能正常工作。
+    """
+
+    zh_url, en_url = page_url(route, False), page_url(route, True)
+    english_page = bool(en())
+    url = en_url if english_page else zh_url
+    share_image = ((image or "").strip() or share_cover_url(post)
+                   or SITE_URL + "/" + DEFAULT_SHARE_IMAGE)
+    escaped_image = html.escape(share_image, quote=True)
+    locale, alternate_locale = ("en_US", "zh_CN") if english_page else ("zh_CN", "en_US")
+    language_tag = "en" if english_page else "zh-CN"
+    graph = {
+        "@context": "https://schema.org",
+        "@type": "BlogPosting" if kind == "article" else "WebPage",
+        "headline": title,
+        "description": description,
+        "url": url,
+        "image": share_image,
+        "inLanguage": language_tag,
+    }
+    if kind == "article":
+        graph["mainEntityOfPage"] = {"@type": "WebPage", "@id": url}
+        graph["author"] = {"@type": "Person", "name": AUTHOR, "url": SITE_URL + "/"}
+        if post is not None:
+            # 英文版暂无译文时正文回退成中文，inLanguage 要跟实际正文一致。
+            graph["inLanguage"] = text_language(post)
+            graph["datePublished"] = post.date_iso
+            graph["dateModified"] = post.date_iso
+            graph["wordCount"] = post.word_count
+    else:
+        graph["author"] = {"@type": "Person", "name": AUTHOR}
+    data = json.dumps(graph, ensure_ascii=False).replace("<", r"\u003c")
+    alternates = (
+        f'<link rel="alternate" hreflang="zh-CN" href="{zh_url}">'
+        f'<link rel="alternate" hreflang="en" href="{en_url}">'
+        f'<link rel="alternate" hreflang="x-default" href="{zh_url}">'
+    )
+    return (
+        f'<link rel="canonical" href="{url}">'
+        f'<meta property="og:url" content="{url}">'
+        f'{alternates}'
+        f'<meta property="og:locale" content="{locale}">'
+        f'<meta property="og:locale:alternate" content="{alternate_locale}">'
+        f'<meta property="og:image" content="{escaped_image}">'
+        f'<meta name="twitter:image" content="{escaped_image}">'
+        f'<script type="application/ld+json">{data}</script>'
+    )
 
 
 def feed(posts):
@@ -982,6 +1090,57 @@ def feed(posts):
     return xml.tostring(rss,encoding="unicode",xml_declaration=True)
 
 
+def absolutize_static_urls(markup: str) -> str:
+    """把正文里的 /static/... 换成绝对地址，全文 RSS 的图片才能在阅读器里加载。"""
+
+    base = SITE_URL.rstrip("/")
+
+    def attribute(match: re.Match[str]) -> str:
+        name, value = match.group(1), match.group(2)
+        if value.startswith("/static/"):
+            value = base + value
+        return f'{name}="{value}"'
+
+    def srcset(match: re.Match[str]) -> str:
+        candidates: list[str] = []
+        for candidate in match.group(1).split(","):
+            candidate = candidate.strip()
+            if not candidate:
+                continue
+            url, _, descriptor = candidate.partition(" ")
+            if url.startswith("/static/"):
+                url = base + url
+            candidates.append(f"{url} {descriptor}".strip())
+        return 'srcset="' + ", ".join(candidates) + '"'
+
+    markup = re.sub(r'\b(src|href)="([^"]*)"', attribute, markup)
+    return re.sub(r'\bsrcset="([^"]*)"', srcset, markup)
+
+
+def feed_full(posts):
+    """全文 RSS：description 里放渲染后的正文，条目数与已发布文章一致。"""
+
+    from xml.etree import ElementTree as xml
+    from email.utils import format_datetime
+    rss = xml.Element("rss", version="2.0")
+    channel = xml.SubElement(rss, "channel")
+    base = SITE_URL + ("/en/" if en() else "/")
+    for key, value in dict(title=SITE_NAME, link=base, language=ui("zh-CN", "en"),
+                           description=ui(SITE_DESCRIPTION, BIO)).items():
+        xml.SubElement(channel, key).text = value
+    for post in sorted(posts, key=lambda item: item.published, reverse=True):
+        if post.draft:
+            continue
+        item = xml.SubElement(channel, "item")
+        url = base + "posts/" + quote(post.slug)
+        date = format_datetime(datetime.combine(post.published, datetime.min.time(), tzinfo=BEIJING_TIME))
+        body = absolutize_static_urls(markdown_to_html(post.content, "/")[0])
+        for name, value in dict(title=post.title, link=url, guid=url,
+                                description=body, pubDate=date).items():
+            xml.SubElement(item, name).text = value
+    return xml.tostring(rss, encoding="unicode", xml_declaration=True)
+
+
 def base_mapping(
     *,
     page_title: str,
@@ -994,6 +1153,7 @@ def base_mapping(
     html_attrs: str = "",
     og_type: str = "website",
     route: str = "index.html",
+    post: Post | None = None,
 ) -> dict[str, str]:
     preview = 'data-preview="true"' in html_attrs
     revision = deployment_revision()
@@ -1001,7 +1161,7 @@ def base_mapping(
         html_attrs += f' data-deploy="{revision}"'
     return {
         "BOOK_LABEL": ui("书架", "Shelf"),
-        "SEO": metadata(route,page_title,description,og_type) if not preview and body_class!="page-error" else "",
+        "SEO": metadata(route,page_title,description,og_type,post=post) if not preview and body_class!="page-error" else "",
         "STYLE_FILE": "style.css" if preview else versioned_asset(STATIC_DIR / "style.css"),
         "I18N_FILE": "i18n.js" if preview else versioned_asset(STATIC_DIR / "i18n.js"),
         "FORMULA_SCRIPT": (f'<script defer src="{asset_root(root)}static/formula.js"></script>'
@@ -1293,6 +1453,7 @@ def render_post_page(
         html_attrs=' data-preview="true"' if preview else "",
         og_type="article",
         route=f"posts/{quote(post.slug)}.html",
+        post=post,
     )
     return apply_tokens(read_template("base.html"), mapping, "base.html")
 
@@ -1303,21 +1464,50 @@ def render_preview(payload: dict[str, object], theme: str = "light") -> str:
         return render_post_page(localized(post), preview=True, root="/", theme=theme)
 
 
-def render_404() -> str:
-    content = """
+def render_404(posts: list[Post] | None = None, root: str = "") -> str:
+    """404 页：最近文章与栏目都按 `root` 前缀生成，英文版在 /en/404.html。"""
+
+    published = sorted(
+        (post for post in (posts or []) if not post.draft),
+        key=lambda item: (item.published, item.title),
+        reverse=True,
+    )
+    recent = "".join(
+        f'<li><a href="{root}posts/{quote(post.slug)}.html">{html.escape(post.title)}</a></li>'
+        for post in published[:3]
+    )
+    sections = "".join(
+        f'<a href="{root}sections/{key}.html">{html.escape(section_name(key))}</a>'
+        for key in SECTIONS if any(post.section == key for post in published)
+    )
+    content = f"""
 <section class="error-page">
   <p class="eyebrow"><span></span> LOST AT SEA</p>
   <div class="error-code" aria-hidden="true">404</div>
-  <h1>这一页，漂去了别的海域。</h1>
-  <p>你访问的地址不存在，或者这篇文章已经被重新安放。</p>
-  <a class="button button--ink" href="index.html">回到首页 <span aria-hidden="true">→</span></a>
+  <h1>{ui("这一页，漂去了别的海域。","This page has drifted away.")}</h1>
+  <p>{ui("你访问的地址不存在，或者这篇文章已经被重新安放。","This page may have moved or no longer exists.")}</p>
+  <form class="error-search" action="{root}index.html" method="get" role="search">
+    <input type="search" name="q" placeholder="{ui("搜索文章、标签或栏目","Search posts, tags or collections")}" aria-label="{ui("搜索文章","Search posts")}">
+    <button type="submit">{ui("搜索","Search")}</button>
+  </form>
+  <div class="error-links">
+    <p class="error-label">{ui("最近文章","Recent posts")}</p>
+    <ul>
+      {recent}
+    </ul>
+    <p class="error-label">{ui("栏目","Collections")}</p>
+    <nav class="error-sections">
+      {sections}
+    </nav>
+  </div>
+  <a class="button button--ink" href="{root}index.html">{ui("回到首页","Back home")} <span aria-hidden="true">→</span></a>
 </section>"""
     mapping = base_mapping(
         page_title=ui("未找到页面","Page not found") + " · " + SITE_NAME,
         description=ui("你访问的页面不存在。","Page not found."),
         body_class="page-error",
-        root="",
-        content=template(content),
+        root=root,
+        content=content,
     )
     return apply_tokens(read_template("base.html"), mapping, "base.html")
 
@@ -1356,6 +1546,7 @@ def build_site(include_drafts: bool = False) -> BuildResult:
                 folder = temp_dir / "en" if english else temp_dir
                 edition = [localized(post) for post in posts]
                 _write(folder / "feed.xml",feed(edition))
+                _write(folder / "feed-full.xml", feed_full(edition))
                 # Only published text for the current edition. Load on first search.
                 index = {post.slug: strip_markdown(post.content) for post in edition}
                 data = "window.journalText = JSON.parse(" + json.dumps(json.dumps(index, ensure_ascii=False), ensure_ascii=False) + ");"
@@ -1369,7 +1560,9 @@ def build_site(include_drafts: bool = False) -> BuildResult:
                 for post in edition:
                     page = render_post_page(post, posts=edition, root="../")
                     _write(folder / "posts" / f"{post.slug}.html", page)
-                _write(folder / "404.html", render_404())
+                # 404 与同语言的 index.html/sections.html 同目录，root 前缀为空；
+                # 静态资源前缀由 asset_root() 自动补 ../。
+                _write(folder / "404.html", render_404(edition, ""))
 
         # Do not distribute uploads belonging only to drafts.
         public_html = "\n".join(p.read_text("utf8") for p in temp_dir.rglob("*.html"))
@@ -1405,6 +1598,14 @@ def build_site(include_drafts: bool = False) -> BuildResult:
   Cache-Control: public, max-age=600
 
 /en/feed.xml
+  Content-Type: application/rss+xml; charset=utf-8
+  Cache-Control: public, max-age=600
+
+/feed-full.xml
+  Content-Type: application/rss+xml; charset=utf-8
+  Cache-Control: public, max-age=600
+
+/en/feed-full.xml
   Content-Type: application/rss+xml; charset=utf-8
   Cache-Control: public, max-age=600
 

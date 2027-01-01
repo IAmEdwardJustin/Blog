@@ -1,9 +1,12 @@
 """Publish one saved article from the existing Git worktree, without a force push."""
+import json
 import os
+from datetime import datetime
 from pathlib import Path
 import re
 import subprocess
 import threading
+import time
 import urllib.request
 from html.parser import HTMLParser
 from urllib.parse import quote, unquote, urlsplit
@@ -14,6 +17,9 @@ BASE = Path(__file__).resolve().parent
 REPO = "IAmEdwardJustin/Blog"
 ORIGIN = "https://github.com/" + REPO
 LOCK = threading.Lock()
+STATE = BASE / ".studio-state"
+PUBLISH_LOG = STATE / "publish-log.json"
+LOG_LIMIT = 50
 
 
 class PublishError(Exception):
@@ -22,6 +28,64 @@ class PublishError(Exception):
 
 def settings():
     return {"repo": REPO, "branch": "main", "site": build.SITE_URL}
+
+
+def read_log():
+    """读取本地发布日志；文件缺失或损坏时返回空列表，不抛错。"""
+    try:
+        rows = json.loads(PUBLISH_LOG.read_text("utf8"))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(rows, list):
+        return []
+    return [row for row in rows if isinstance(row, dict)][-LOG_LIMIT:]
+
+
+def last_publish():
+    """最近一次生成过提交的发布记录（含撤销）；暂无记录时返回 None。"""
+    for row in reversed(read_log()):
+        revision = str(row.get("revision") or "")
+        if re.fullmatch("[a-f0-9]{7,40}", revision) and row.get("status") in {"pushed", "committed"}:
+            return row
+    return None
+
+
+def log_publish(slug, title, revision, status, files, seconds, kind="publish", note=""):
+    """追加一条发布记录，保留最近 LOG_LIMIT 条。磁盘不可写时静默失败。"""
+    try:
+        count = max(0, int(files or 0))
+        spent = round(max(0.0, float(seconds or 0.0)), 1)
+    except (TypeError, ValueError):
+        count, spent = 0, 0.0
+    row = {
+        "time": datetime.now(build.BEIJING_TIME).isoformat(timespec="seconds"),
+        "kind": kind,
+        "slug": str(slug or "")[:160],
+        "title": str(title or "")[:160],
+        "revision": str(revision or ""),
+        "status": status if status in {"pushed", "committed", "failed"} else "failed",
+        "files": count,
+        "seconds": spent,
+        "note": str(note or "")[:160],
+    }
+    tmp = None
+    try:
+        rows = read_log()
+        rows.append(row)
+        data = json.dumps(rows[-LOG_LIMIT:], ensure_ascii=False, indent=2).encode("utf8") + b"\n"
+        STATE.mkdir(parents=True, exist_ok=True)
+        tmp = PUBLISH_LOG.with_name("." + PUBLISH_LOG.name + ".tmp")
+        tmp.write_bytes(data)
+        os.replace(tmp, PUBLISH_LOG)
+        return True
+    except (OSError, ValueError):
+        return False
+    finally:
+        if tmp is not None:
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
 
 
 def git(*args):
@@ -117,13 +181,78 @@ def files_for(post):
     return paths
 
 
+def _page_rows(post):
+    """按现有 URL 规则推导会受影响的页面，不联网。"""
+    site = build.SITE_URL.rstrip("/")
+    rows = [
+        {"label": "中文文章页", "path": "/posts/" + quote(post.slug, safe="")},
+        {"label": "中文首页", "path": "/"},
+    ]
+    if post.content_en:
+        rows.append({"label": "英文文章页", "path": "/en/posts/" + quote(post.slug, safe="")})
+    rows.append({"label": "英文首页", "path": "/en/"})
+    if post.section in build.SECTIONS:
+        section_zh, section_en, _ = build.SECTIONS[post.section]
+        rows.append({"label": "中文栏目 · " + section_zh, "path": "/sections/" + post.section})
+        rows.append({"label": "英文栏目 · " + section_en, "path": "/en/sections/" + post.section})
+    return [{"url": site + row["path"], **row} for row in rows]
+
+
+def impact(slug):
+    """只读预览：将提交的文件、受影响的页面、上次发布与前置条件。"""
+    slug = str(slug or "")
+    result = {"slug": slug, "title": "", "ok": False, "reason": "", "files": [],
+              "pages": [], "last": None, "head": "", "target": settings()}
+    if not slug or build.sanitize_slug(slug) != slug:
+        result["reason"] = "文章网址标识无效。"
+        return result
+    try:
+        posts, _ = build.load_posts()
+    except build.BuildError as exc:
+        result["reason"] = str(exc)
+        return result
+    post = next((item for item in posts if item.slug == slug), None)
+    if post is None:
+        result["reason"] = "找不到这篇文章，请刷新文章列表后重试。"
+        return result
+    result["title"] = post.title or post.title_en or slug
+    result["pages"] = _page_rows(post)
+    result["last"] = last_publish()
+    try:
+        paths = files_for(post)
+        changed = set(git("diff", "--name-only", "HEAD", "--", *paths).splitlines()) if paths else set()
+        rows = [{"path": path, "new": not git("ls-files", "--", path), "changed": path in changed}
+                for path in paths]
+    except (PublishError, build.BuildError) as exc:
+        result["reason"] = str(exc)
+        return result
+    result["files"] = rows
+    if not any(row["new"] or row["changed"] for row in rows):
+        result["reason"] = "这篇文章与当前 main 一致，没有需要发布的改动。"
+        return result
+    try:
+        result["head"] = check_main()
+    except PublishError as exc:
+        result["reason"] = str(exc)
+        return result
+    result["ok"] = True
+    return result
+
+
 def push(post, on_commit=None):
     head = check_main()
     paths = files_for(post)
+    started = time.monotonic()
     revision = commit_paths(head, paths, "Publish " + post.slug)
     if on_commit:
         on_commit(head, revision)
-    send_revision(revision)
+    title = post.title or post.title_en
+    try:
+        send_revision(revision)
+    except PublishError:
+        log_publish(post.slug, title, revision, "committed", len(paths), time.monotonic() - started)
+        raise
+    log_publish(post.slug, title, revision, "pushed", len(paths), time.monotonic() - started)
     return revision
 
 
@@ -203,3 +332,28 @@ def live(revision, slug):
             return response.status == 200 and response.read(128) == revision.encode("ascii")
     except OSError:
         return False
+
+
+def deploy_status(revision=""):
+    """只读：读取官网版本文件与首页 data-deploy，供发布后自动确认。"""
+    revision = str(revision or "")
+    known = revision if re.fullmatch("[a-f0-9]{40}", revision) else ""
+    opener = site_opener()
+    version = deploy = ""
+    try:
+        with opener.open(build.SITE_URL + "/studio-version.txt", timeout=5) as response:
+            version = response.read(128).decode("ascii", "replace").strip()
+    except (OSError, UnicodeError):
+        version = ""
+    try:
+        with opener.open(build.SITE_URL + "/", timeout=5) as response:
+            head = response.read(1024)
+    except OSError:
+        head = b""
+    version = version if re.fullmatch("[a-f0-9]{40}", version) else ""
+    match = re.search(rb'data-deploy="([a-f0-9]{40})"', head)
+    deploy = match.group(1).decode("ascii") if match else ""
+    return {"revision": known, "version": version, "deploy": deploy,
+            "reachable": bool(version or deploy),
+            "live": bool(known and version == known and deploy == known),
+            "time": datetime.now(build.BEIJING_TIME).isoformat(timespec="seconds")}

@@ -63,7 +63,8 @@ STRINGS = {
     "重置筛选": "Reset filters", "栏目总览": "All collections",
     "这一页，漂去了别的海域。": "This page has drifted away.",
     "你访问的地址不存在，或者这篇文章已经被重新安放。": "This page may have moved or no longer exists.",
-    "回到首页": "Back home",
+    "回到首页": "Back home", "最近文章": "Recent posts", "搜索": "Search",
+    "搜索文章、标签或栏目": "Search posts, tags or collections",
 }
 PATTERN = re.compile("|".join(map(re.escape, sorted(STRINGS, key=len, reverse=True))))
 

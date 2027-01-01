@@ -142,6 +142,26 @@ function initConsole({api,formatError,state}){
       const r=await request("audit");
       status.textContent=r.pages+" 页 · "+r.errors.length+" 处路径异常\n"+r.errors.join("\n");
     });
+    el("h3",panel,"最近发布");
+    const logBox=el("div",panel);
+    logBox.className="pub-log";
+    el("p",logBox,"正在读取本地发布日志…");
+    api("/api/manage/publish-log",{method:"POST",body:{}}).then(result=>{
+      const rows=(result&&result.entries)||[];
+      logBox.replaceChildren();
+      if(!rows.length){el("p",logBox,"暂无发布记录");return;}
+      const labels={pushed:"成功",committed:"仅提交未推送",failed:"失败"};
+      for(const row of rows.slice().reverse()){
+        const line=el("p",logBox);
+        line.className="pub-log-row";
+        if(row.status)line.dataset.status=row.status;
+        if(row.kind==="revert")line.dataset.kind="revert";
+        el("small",line,String(row.time||"").replace("T"," ").slice(0,19));
+        el("span",line,row.title||row.slug||"未命名");
+        el("code",line,String(row.revision||"").slice(0,7)||"—");
+        el("em",line,labels[row.status]||row.status||"未知");
+      }
+    }).catch(()=>{logBox.replaceChildren();el("p",logBox,"暂时无法读取发布日志");});
   }
   const actions=[stats,comments,maintenance];
   let sequence=0;

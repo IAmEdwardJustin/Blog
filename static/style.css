@@ -3753,3 +3753,242 @@ img[role=button]{cursor:zoom-in}
 .directory-head .season-dial{margin-left:auto}
 .exhibit header{background:linear-gradient(120deg,var(--book),color-mix(in srgb,var(--book),var(--tint) 38%))}
 @media(prefers-reduced-motion:reduce){.landscape img{transition:none}}
+
+/* --------------------------------------------------------------------------
+   标题锚点：点击复制后的短暂反馈
+   -------------------------------------------------------------------------- */
+
+.heading-anchor.is-copied {
+  opacity: 1;
+  color: var(--accent-deep);
+}
+
+/* --------------------------------------------------------------------------
+   404 页：站内搜索、最近文章与栏目链接
+   结构由 build.py 的 render_404() 输出，这里只负责样式。
+   -------------------------------------------------------------------------- */
+
+.error-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  justify-content: center;
+  gap: 0.55rem;
+  width: min(100%, 27rem);
+  margin: clamp(1.2rem, 3vw, 1.8rem) auto 0;
+}
+
+.error-search input {
+  flex: 1 1 11rem;
+  min-width: 0;
+  min-height: 46px;
+  padding: 0.7rem 1.05rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--paper-raised);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 0.82rem;
+  text-align: left;
+  appearance: none;
+  -webkit-appearance: none;
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.error-search input::placeholder {
+  color: var(--ink-faint);
+}
+
+.error-search input:focus-visible {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink) 8%, transparent);
+  outline: none;
+}
+
+.error-search button {
+  flex: 0 0 auto;
+  min-height: 46px;
+  padding: 0.7rem 1.5rem;
+  border: 1px solid var(--ink);
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--paper);
+  font-family: var(--sans);
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition:
+    background-color 0.25s ease,
+    border-color 0.25s ease,
+    color 0.25s ease;
+}
+
+.error-search button:hover {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff8ed;
+}
+
+.error-search button:focus-visible {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff8ed;
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.error-links {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  column-gap: clamp(1.4rem, 5vw, 3.4rem);
+  row-gap: 0.85rem;
+  width: min(100%, 42rem);
+  margin: clamp(2.2rem, 5vw, 3.2rem) auto 0;
+  padding-top: clamp(1.4rem, 3vw, 2rem);
+  border-top: 1px solid var(--line);
+  text-align: left;
+}
+
+/* 固定的扁平结构：标签、列表、标签、栏目。两栏各自成列。 */
+.error-links > .error-label:first-of-type {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.error-links > ul {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.error-links > .error-label:last-of-type {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.error-links > .error-sections {
+  grid-column: 2;
+  grid-row: 2;
+}
+
+.error-label {
+  margin: 0;
+  color: var(--accent);
+  font-family: var(--mono);
+  font-size: 0.66rem;
+  letter-spacing: 0.12em;
+}
+
+.error-links > ul {
+  display: grid;
+  gap: 0.45rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.error-links > ul a {
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: 0.98rem;
+  line-height: 1.5;
+  text-decoration: none;
+  border-bottom: 1px solid transparent;
+  overflow-wrap: anywhere;
+  transition:
+    color 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.error-links > ul a:hover,
+.error-links > ul a:focus-visible {
+  color: var(--accent-deep);
+  border-bottom-color: var(--line-strong);
+}
+
+.error-sections {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.error-sections a {
+  max-width: 100%;
+  padding: 0.34rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--ink-soft);
+  font-family: var(--sans);
+  font-size: 0.72rem;
+  line-height: 1.4;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  transition:
+    border-color 0.2s ease,
+    color 0.2s ease;
+}
+
+.error-sections a:hover,
+.error-sections a:focus-visible {
+  border-color: var(--accent);
+  color: var(--accent-deep);
+}
+
+.error-page > .button {
+  margin-top: clamp(2.2rem, 4vw, 3rem);
+}
+
+/* 手机宽度：两栏收成一栏，搜索框与按钮各占一行，不产生横向溢出。 */
+@media (max-width: 640px) {
+  .error-links {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 0.5rem;
+  }
+
+  .error-links > .error-label:first-of-type,
+  .error-links > ul,
+  .error-links > .error-label:last-of-type,
+  .error-links > .error-sections {
+    grid-column: 1;
+    grid-row: auto;
+  }
+
+  .error-links > .error-label:last-of-type {
+    margin-top: 1.1rem;
+  }
+}
+
+@media (max-width: 420px) {
+  .error-search {
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+  }
+
+  /* 纵向 flex 里 flex-basis 作用在高度上，这里改回按内容高度排布。 */
+  .error-search input {
+    flex: 0 1 auto;
+  }
+
+  .error-search button {
+    flex: 0 0 auto;
+    width: 100%;
+  }
+}
+
+.error-page h1 {
+  overflow-wrap: break-word;
+  text-wrap: balance;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .error-search input,
+  .error-search button,
+  .error-links > ul a,
+  .error-sections a {
+    transition: none;
+  }
+}

@@ -247,7 +247,38 @@ var i18n = window.JournalI18n || { dict: {}, t: function (key) { return key; }, 
     var storedList = history.state?.listing || {};
     var activeTag = filterButtons.some(function (b) { return b.dataset.filter === storedList.tag; })
       ? storedList.tag : "all";
-    var activeQuery = storedList.query || "";
+    // 搜索关键词同时写进 ?q=：刷新页面、把链接发给别人，都能还原同一批筛选结果。
+    function readQueryFromUrl() {
+      try {
+        var raw = new URLSearchParams(location.search).get("q");
+        return raw === null ? null : raw.trim();
+      } catch (_) {
+        return null;
+      }
+    }
+    function writeQueryToUrl(value) {
+      if (!window.history || !history.replaceState) return;
+      var query = String(value || "").trim();
+      var raw = null;
+      try { raw = new URLSearchParams(location.search).get("q"); } catch (_) { return; }
+      if (raw === query || (raw === null && !query)) return;
+      try {
+        var url = new URL(location.href);
+        if (query) url.searchParams.set("q", query);
+        else url.searchParams.delete("q");
+        // replaceState 不产生历史记录，浏览器返回行为保持不变。
+        history.replaceState(history.state, "", url.pathname + url.search + url.hash);
+      } catch (_) {}
+    }
+    // 输入停下约 250ms 再写地址栏，避免每个按键都替换一次 URL。
+    var urlWriteTimer;
+    function syncQueryToUrl(value, immediate) {
+      window.clearTimeout(urlWriteTimer);
+      if (immediate) { writeQueryToUrl(value); return; }
+      urlWriteTimer = window.setTimeout(function () { writeQueryToUrl(value); }, 250);
+    }
+    var urlQuery = readQueryFromUrl();
+    var activeQuery = urlQuery !== null ? urlQuery : (storedList.query || "");
     var indexState = "idle";
     function loadSearchText() {
       if (indexState !== "idle" || !postGrid.dataset.indexSrc) return;
@@ -387,10 +418,12 @@ var i18n = window.JournalI18n || { dict: {}, t: function (key) { return key; }, 
       searchInput.addEventListener("input", function () {
         window.clearTimeout(searchTimer);
         activeQuery = searchInput.value;
+        syncQueryToUrl(activeQuery);
         searchTimer = window.setTimeout(syncFilters, 90);
       });
       searchInput.addEventListener("search", function () {
         activeQuery = searchInput.value;
+        syncQueryToUrl(activeQuery, true);
         syncFilters();
       });
     }
@@ -401,6 +434,7 @@ var i18n = window.JournalI18n || { dict: {}, t: function (key) { return key; }, 
         activeQuery = "";
         onlySaved=false;
         if (searchInput) searchInput.value = "";
+        syncQueryToUrl("", true);
         syncFilters();
       });
     });
@@ -502,6 +536,25 @@ var i18n = window.JournalI18n || { dict: {}, t: function (key) { return key; }, 
     anchor.setAttribute("aria-label", i18n.t("heading.link"));
     anchor.textContent = "#";
     heading.appendChild(anchor);
+    // 点击锚点时顺手把这一节的完整地址复制下来；剪贴板不可用就只做默认的锚点跳转。
+    var anchorTimer;
+    anchor.addEventListener("click", function () {
+      if (!navigator.clipboard || !navigator.clipboard.writeText) return;
+      navigator.clipboard.writeText(anchor.href).then(
+        function () {
+          anchor.classList.add("is-copied");
+          anchor.setAttribute("aria-label", i18n.t("heading.copied"));
+          anchor.textContent = "✓";
+          window.clearTimeout(anchorTimer);
+          anchorTimer = window.setTimeout(function () {
+            anchor.classList.remove("is-copied");
+            anchor.setAttribute("aria-label", i18n.t("heading.link"));
+            anchor.textContent = "#";
+          }, 1600);
+        },
+        function () { /* 复制失败时静默保留跳转 */ }
+      );
+    });
   });
 
   // Positions and display preferences stay in this browser.

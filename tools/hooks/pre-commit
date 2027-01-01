@@ -1,0 +1,173 @@
+#!/usr/bin/env bash
+# Edward's Notes —— 提交前快速检查（Git Bash / macOS / Linux 通用）
+#
+# 目标：几秒内挡住最常见的坏提交，与 CI 的前三步保持一致：
+#   1) Python 语法编译
+#   2) 所有 .js 的 `node --check`
+#   3) `node tools/check_i18n.js` 双语文案完整性
+#
+# 刻意不跑：
+#   * `python build.py` —— 会重写仓库里的 dist/，不该在提交钩子里做；
+#   * 全量单元测试      —— 太慢，留给 CI（本地想加严见文件末尾说明）。
+#
+# 检查范围是「已跟踪 + 未忽略的未跟踪」文件里的 *.py / *.js，比 CI 的固定名单
+# 更宽，新增文件也会被覆盖到。
+
+set -u
+
+ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || {
+    printf 'pre-commit: 不在 Git 仓库里，已阻止提交\n' >&2
+    exit 1
+}
+cd "$ROOT" || exit 1
+
+FAILED=0
+note() { printf 'pre-commit: %s\n' "$*"; }
+bail() { printf 'pre-commit: %s\n' "$*" >&2; FAILED=1; }
+
+# ---------------------------------------------------------------------------
+# 找解释器：可用 PYTHON=... / NODE=... 覆盖
+# ---------------------------------------------------------------------------
+find_python() {
+    if [ -n "${PYTHON:-}" ] && command -v "$PYTHON" >/dev/null 2>&1; then
+        command -v "$PYTHON"
+        return 0
+    fi
+    for candidate in python3 python py; do
+        if command -v "$candidate" >/dev/null 2>&1; then
+            command -v "$candidate"
+            return 0
+        fi
+    done
+    return 1
+}
+
+find_node() {
+    if [ -n "${NODE:-}" ]; then
+        if [ -f "$NODE" ] && [ -x "$NODE" ]; then
+            printf '%s' "$NODE"
+            return 0
+        fi
+        if command -v "$NODE" >/dev/null 2>&1; then
+            command -v "$NODE"
+            return 0
+        fi
+        return 1
+    fi
+    for candidate in node nodejs; do
+        if command -v "$candidate" >/dev/null 2>&1; then
+            command -v "$candidate"
+            return 0
+        fi
+    done
+    return 1
+}
+
+PY=$(find_python) || {
+    printf 'pre-commit: 找不到 python，无法做语法检查（可用 PYTHON=/path/to/python 指定）\n' >&2
+    exit 1
+}
+
+# 语法检查不往仓库里写 __pycache__：把字节码缓存改到临时目录，退出时删除。
+PYCACHE="${TMPDIR:-/tmp}/edward-notes-hook-pyc-$$"
+mkdir -p "$PYCACHE" || PYCACHE=""
+if [ -n "$PYCACHE" ]; then
+    export PYTHONPYCACHEPREFIX="$PYCACHE"
+    trap 'rm -rf "$PYCACHE"' EXIT INT TERM
+fi
+LIST="${PYCACHE:-${TMPDIR:-/tmp}}/edward-notes-hook-files.txt"
+
+collect() {
+    # 收集匹配 $1 的文件（已跟踪 + 未忽略的未跟踪），一行一个。
+    git -c core.quotePath=false ls-files -co --exclude-standard -- "$1" > "$LIST" 2>/dev/null || return 1
+    return 0
+}
+
+# ---------------------------------------------------------------------------
+# 1) Python 语法编译
+# ---------------------------------------------------------------------------
+if collect '*.py'; then
+    py_count=0
+    py_args=()
+    while IFS= read -r file; do
+        [ -n "$file" ] || continue
+        [ -f "$file" ] || continue
+        py_args+=("$file")
+        py_count=$((py_count + 1))
+    done < "$LIST"
+    if [ "$py_count" -eq 0 ]; then
+        note "没有待提交的 Python 文件，跳过语法编译"
+    elif "$PY" -m py_compile "${py_args[@]}"; then
+        note "Python 语法通过（${py_count} 个文件）"
+    else
+        bail "Python 语法编译失败，已阻止提交"
+    fi
+else
+    bail "git ls-files 执行失败，无法收集 Python 文件"
+fi
+
+# ---------------------------------------------------------------------------
+# 2) 所有 JS 的 node --check；3) 双语文案完整性
+# ---------------------------------------------------------------------------
+NODE_BIN=$(find_node) || NODE_BIN=""
+
+if [ -z "$NODE_BIN" ]; then
+    if [ "${EDWARD_HOOKS_STRICT:-0}" = "1" ]; then
+        bail "找不到 node，无法做 JS 语法检查（EDWARD_HOOKS_STRICT=1 视为失败）"
+    else
+        note "找不到 node，跳过 JS 语法检查与 check_i18n（设置 NODE=/path/to/node 或 EDWARD_HOOKS_STRICT=1 可改为失败）"
+    fi
+else
+    if collect '*.js'; then
+        js_count=0
+        js_failed=0
+        while IFS= read -r file; do
+            [ -n "$file" ] || continue
+            [ -f "$file" ] || continue
+            case "$file" in
+                *node_modules/*) continue ;;
+            esac
+            js_count=$((js_count + 1))
+            if ! "$NODE_BIN" --check "$file"; then
+                bail "JS 语法错误：$file"
+                js_failed=$((js_failed + 1))
+            fi
+        done < "$LIST"
+        if [ "$js_count" -eq 0 ]; then
+            note "没有待提交的 JavaScript 文件，跳过 node --check"
+        elif [ "$js_failed" -eq 0 ]; then
+            note "JavaScript 语法通过（${js_count} 个文件）"
+        fi
+    else
+        bail "git ls-files 执行失败，无法收集 JavaScript 文件"
+    fi
+
+    if [ -f tools/check_i18n.js ]; then
+        if "$NODE_BIN" tools/check_i18n.js; then
+            note "双语文案完整性通过"
+        else
+            bail "双语文案检查未通过，已阻止提交"
+        fi
+    else
+        bail "缺少 tools/check_i18n.js，无法检查双语文案"
+    fi
+fi
+
+# ---------------------------------------------------------------------------
+# 可选加严：本地也想跑全量单元测试时，用 STRICT_TESTS=1 触发；
+# 或者直接把下面这段取消注释。注意这里不会调用 build.py。
+# ---------------------------------------------------------------------------
+if [ "${STRICT_TESTS:-0}" = "1" ]; then
+    if "$PY" -m unittest discover -s tests -t . ; then
+        note "单元测试通过"
+    else
+        bail "单元测试失败，已阻止提交"
+    fi
+fi
+
+if [ "$FAILED" -ne 0 ]; then
+    printf '\npre-commit: 检查未通过，已阻止本次提交（急用时可用 git commit --no-verify 跳过）\n' >&2
+    exit 1
+fi
+note "全部快速检查通过"
+exit 0

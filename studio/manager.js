@@ -11,6 +11,7 @@ function createArticleManager({api,formatError,onEdit,onChange,columns,target}) 
   const message = $("[data-lib-message]"), refresh = $("[data-lib-refresh]");
   const selected = new Set();
   let data, published, tab="posts", view=[], busy=false, sequence=0, timer;
+  let deployTimer, previewBox, revertBtn;
   const labels = {live:"已上线",local:"仅本地",changed:"待更新",off:"已下架",unknown:"待核对",deploying:"部署中"};
   const verbs = {edit:"编辑文章",copy:"复制为新草稿",pin:"置顶",unpin:"取消置顶",draft:"转为本地草稿",
     publish:"发布到网站",withdraw:"从网站下架",delete:"移入回收站",restore:"恢复为草稿",retry:"重试推送"};
@@ -134,6 +135,7 @@ function createArticleManager({api,formatError,onEdit,onChange,columns,target}) 
       rows.append(row);
     }
     updateBar();
+    updateRevert();
   }
   function edit(slug) {
     if(busy) return;
@@ -164,6 +166,10 @@ function createArticleManager({api,formatError,onEdit,onChange,columns,target}) 
   }
   function ask(action,list) {
     if(busy||(!list.length&&action!=="retry")) return;
+    if(action==="publish"&&list.length===1){preview(list[0]);return;}
+    confirmAction(action,list);
+  }
+  function confirmAction(action,list) {
     const tracked=list.filter(p=>data.files[p.slug]?.tracked).length;
     const sync=["publish","withdraw","retry"].includes(action)||(action==="delete"&&tracked>0);
     const hints={
@@ -191,6 +197,192 @@ function createArticleManager({api,formatError,onEdit,onChange,columns,target}) 
     accept.onclick=()=>{confirmBox.close();apply(payload);};
     confirmBox.showModal();
     $("[data-lib-cancel]").focus();
+  }
+  async function pagesConfirmed(id,result,task) {
+    for(let i=0;i<task.slugs.length;i+=4) {
+      if(id!==sequence||!panel.open) return false;
+      const part=task.slugs.slice(i,i+4);
+      if(!part.every(s=>result.slugs.includes(s)!==task.removed)) return false;
+      if(!(await request("verify",{revision:task.revision,slugs:part,removed:task.removed})).verified) return false;
+    }
+    return true;
+  }
+  async function confirmLive(id,task,elapsed) {
+    const revision=task?.revision;
+    let ok=false;
+    try {
+      const result=await request("online");
+      if(id!==sequence||!panel.open) return;
+      published=result;render();
+      ok=result.revision===revision&&(!task.slugs.length||await pagesConfirmed(id,result,task));
+    } catch(_) {}
+    if(id!==sequence||!panel.open) return;
+    notice("已上线 · "+(revision||"").slice(0,8)+" · 用时 "+elapsed+" 秒"+(ok?" · 页面已核对":" · 页面待核对"));
+  }
+  function watchDeploy(id,task) {
+    const revision=task?.revision;
+    if(!revision||id!==sequence||!panel.open) return;
+    const started=Date.now();
+    let paused=false;
+    const resume=()=>{
+      paused=false;
+      if(id===sequence&&panel.open) tick();
+    };
+    const tick=async()=>{
+      if(id!==sequence||!panel.open) return;
+      if(document.hidden) {
+        if(!paused){paused=true;document.addEventListener("visibilitychange",resume,{once:true});}
+        return;
+      }
+      let status=null;
+      try {status=await request("deploy",{revision});} catch(_) {}
+      if(id!==sequence||!panel.open) return;
+      const elapsed=Math.round((Date.now()-started)/1000);
+      if(status&&status.live) {
+        notice("已上线 · "+revision.slice(0,8)+" · 用时 "+elapsed+" 秒");
+        confirmLive(id,task,elapsed);
+        return;
+      }
+      if(elapsed>=120) {
+        notice("超时未确认 · "+revision.slice(0,8)+" · 已等待 "+elapsed+" 秒，请稍后点「核对官网」");
+        return;
+      }
+      notice("仍在部署 · "+revision.slice(0,8)+" · 已等待 "+elapsed+" 秒");
+      deployTimer=setTimeout(tick,8000);
+    };
+    tick();
+  }
+  function previewDialog() {
+    if(previewBox) return previewBox;
+    previewBox=document.createElement("dialog");
+    previewBox.className="lib-popup pub-preview";
+    previewBox.setAttribute("aria-label","发布前预览");
+    const close=elem("button","lib-x","×");
+    close.type="button";
+    close.onclick=()=>previewBox.close();
+    previewBox.append(close,elem("small","","PUBLISH PREVIEW　/　MAIN"));
+    const title=elem("h3","");
+    title.dataset.pubTitle="";
+    previewBox.append(title);
+    const state=elem("div","pub-status","");
+    state.dataset.pubStatus="";
+    previewBox.append(state);
+    previewBox.append(elem("h4","","将提交的文件"));
+    const files=elem("ul","pub-files");
+    files.dataset.pubFiles="";
+    previewBox.append(files);
+    previewBox.append(elem("h4","","会影响的页面"));
+    const pages=elem("ul","pub-pages");
+    pages.dataset.pubPages="";
+    previewBox.append(pages);
+    const last=elem("p","pub-last","");
+    last.dataset.pubLast="";
+    previewBox.append(last);
+    const actions=elem("div","lib-confirm-actions");
+    const cancel=elem("button","","取消");
+    cancel.type="button";
+    cancel.onclick=()=>previewBox.close();
+    const go=elem("button","","继续发布");
+    go.type="button";
+    go.dataset.pubGo="";
+    go.disabled=true;
+    actions.append(cancel,go);
+    previewBox.append(actions);
+    document.body.append(previewBox);
+    return previewBox;
+  }
+  async function preview(p) {
+    if(busy) return;
+    const box=previewDialog();
+    const title=box.querySelector("[data-pub-title]");
+    const state=box.querySelector("[data-pub-status]");
+    const files=box.querySelector("[data-pub-files]");
+    const pages=box.querySelector("[data-pub-pages]");
+    const last=box.querySelector("[data-pub-last]");
+    const go=box.querySelector("[data-pub-go]");
+    title.textContent=p.title;
+    state.textContent="正在读取发布条件…";
+    state.className="pub-status";
+    files.replaceChildren();
+    pages.replaceChildren();
+    last.textContent="";
+    go.disabled=true;
+    go.onclick=()=>{box.close();confirmAction("publish",[p]);};
+    if(!box.open) box.showModal();
+    try {
+      const impact=await request("impact",{slug:p.slug});
+      if(!box.open) return;
+      title.textContent=impact.title||p.title;
+      const changing=impact.files.filter(f=>f.new||f.changed).length;
+      state.textContent=impact.ok
+        ?("前置条件已满足：将提交 "+changing+" 个文件并推送到 main。")
+        :("暂不能发布："+impact.reason);
+      state.className="pub-status "+(impact.ok?"ok":"bad");
+      for(const file of impact.files) files.append(elem("li","",file.path+(file.new?"  ·  新增":"  ·  修改")));
+      if(!impact.files.length) files.append(elem("li","","没有需要提交的文件"));
+      for(const page of impact.pages) pages.append(elem("li","",page.label+"　"+page.path));
+      if(!impact.pages.length) pages.append(elem("li","","未推导到受影响页面"));
+      last.textContent=impact.last
+        ?"上次发布："+String(impact.last.time||"").replace("T"," ").slice(0,19)+" · "+
+          (impact.last.title||impact.last.slug||"")+" · "+String(impact.last.revision||"").slice(0,7)
+        :"上次发布：暂无记录";
+      go.disabled=!impact.ok;
+    } catch(error) {
+      if(!box.open) return;
+      state.textContent="读取发布预览失败："+formatError(error)+"　·　可直接继续发布，服务端会再次校验。";
+      state.className="pub-status bad";
+      go.disabled=false;
+    }
+  }
+  function revertReady() {
+    return Boolean(!busy&&data&&!data.pending&&data.last&&data.head&&
+      data.last.revision===data.head&&data.last.kind!=="revert");
+  }
+  function updateRevert() {
+    if(!revertBtn||!data) return;
+    revertBtn.hidden=!data.last;
+    revertBtn.disabled=!revertReady();
+    revertBtn.title=revertReady()
+      ?"为提交 "+String(data.last.revision||"").slice(0,8)+" 生成撤销提交（仅本机，不会自动上线）"
+      :(data.pending?"请先处理待推送提交":"没有可撤销的发布");
+  }
+  function revert() {
+    if(busy||!revertReady()) return;
+    const last=data.last;
+    message.textContent="";
+    $("[data-impact]").textContent="MAIN　·　仅在本机生成撤销提交";
+    $("#action-heading").textContent="撤销上次发布";
+    $("[data-lib-summary]").textContent="将为提交 "+String(last.revision||"").slice(0,8)+
+      "（"+(last.title||last.slug||"上次发布")+"）生成一个反向提交。只在本机提交，不会自动推送；"+
+      "生成后可用「重试推送」自行决定是否上线。";
+    const titles=$("[data-lib-titles]");
+    titles.replaceChildren(
+      elem("li","","上次发布："+String(last.time||"").replace("T"," ").slice(0,19)),
+      elem("li","","提交："+(last.revision||"")),
+      elem("li","","标题："+(last.title||last.slug||"")));
+    const accept=$("[data-lib-accept]");
+    accept.textContent="确认生成撤销提交";
+    accept.className="danger";
+    accept.onclick=()=>{confirmBox.close();applyRevert();};
+    confirmBox.showModal();
+    $("[data-lib-cancel]").focus();
+  }
+  async function applyRevert() {
+    if(busy) return;
+    setBusy(true);
+    clearTimeout(timer);
+    clearTimeout(deployTimer);
+    notice("正在生成撤销提交，请勿关闭窗口…");
+    try {
+      const result=await request("revert",{confirm:true,head:data.head,target:target()});
+      published=null;
+      await onChange(result.slugs||[],false);
+      await load();
+      notice("已生成撤销提交 "+result.short+"，请确认无误后用「重试推送」上线。");
+    } catch(error) {
+      try {await load();} catch(_) {}
+      notice(formatError(error),"error");
+    } finally {setBusy(false);}
   }
   async function verify(id,task,attempt=0) {
     const revision=task?.revision;
@@ -241,7 +433,7 @@ function createArticleManager({api,formatError,onEdit,onChange,columns,target}) 
       if(result.revision) published=null;
       await load();
       notice(verbs[payload.action]+"完成 · "+result.count+" 篇"+(result.revision?" · 等待官网更新":" · 仅本地"));
-      if(result.revision) verify(id,result);
+      if(result.revision) watchDeploy(id,result);
     } catch(error) {
       selected.clear();
       try {
@@ -288,6 +480,10 @@ function createArticleManager({api,formatError,onEdit,onChange,columns,target}) 
     render();
   };
   retry.onclick=()=>ask("retry",[]);
+  revertBtn=button("撤销上次发布",revert,"lib-revert");
+  revertBtn.hidden=true;
+  revertBtn.disabled=true;
+  retry.after(revertBtn);
   refresh.onclick=async()=>{
     const id=++sequence;
     setBusy(true);
@@ -297,7 +493,7 @@ function createArticleManager({api,formatError,onEdit,onChange,columns,target}) 
     finally{setBusy(false);}
   };
   panel.oncancel=e=>{if (busy) e.preventDefault();};
-  panel.onclose=()=>{++sequence;clearTimeout(timer);};
+  panel.onclose=()=>{++sequence;clearTimeout(timer);clearTimeout(deployTimer);};
   $("[data-lib-close]").onclick=()=>panel.close();
 
   $("[data-options-close]").onclick=()=>menu.close();

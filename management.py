@@ -9,6 +9,7 @@ import json
 import os
 import re
 import secrets
+import time
 import urllib.request
 import urllib.error
 
@@ -45,6 +46,15 @@ def store(path, value):
 
 def read(path):
     return json.loads(path.read_text("utf8")) if path.exists() else {}
+
+
+def publish_log(limit=50):
+    """读取最近发布记录（最新在后），供面板展示与撤销判断。"""
+    try:
+        size = max(1, min(int(limit), publisher.LOG_LIMIT))
+    except (TypeError, ValueError):
+        size = publisher.LOG_LIMIT
+    return publisher.read_log()[-size:]
 
 
 def edit_metadata(raw, **fields):
@@ -159,6 +169,7 @@ def snapshot(posts):
     return {
         "head": head,
         "pending": pending.get("revision", ""),
+        "last": publisher.last_publish(),
         "trash": recycle_entries(),
         "files": {p.slug: {
             "version": digest(p.source),
@@ -198,6 +209,7 @@ def retry(payload):
     rev = pending.get("revision")
     if not rev or payload.get("revision") != rev or payload.get("target") != publisher.settings():
         raise Error("没有匹配的待推送任务。")
+    started = time.monotonic()
     head = publisher.check_main(allow_parent=pending["parent"])
     if head != rev or publisher.git("rev-parse", "HEAD^") != pending["parent"]:
         raise Error("本地提交已变化，请手动核对。")
@@ -206,8 +218,132 @@ def retry(payload):
         for slug in pending["slugs"]:
             mark_published(slug)
     PENDING.unlink(missing_ok=True)
+    slugs = pending["slugs"] if isinstance(pending.get("slugs"), list) else []
+    publisher.log_publish(",".join(str(s) for s in slugs[:3]), pending.get("title") or rev,
+                          rev, "pushed", int(pending.get("files") or 0),
+                          time.monotonic() - started, kind=pending.get("kind") or "publish",
+                          note="重试推送")
     return {"ok": True, "revision": rev, "count": len(pending["slugs"]),
             "slugs": pending["slugs"], "removed": pending["removed"]}
+
+
+REVERT_SUBJECT = re.compile(r"^(?:Publish |Studio (?:publish|withdraw|delete):)")
+PUBLISH_PREFIXES = ("posts/", "static/images/", "static/media/")
+
+
+def _restore_after_revert(head):
+    """撤销失败时回到撤销前的索引与工作树，不改写历史。"""
+    try:
+        marker = BASE / publisher.git("rev-parse", "--git-path", "REVERT_HEAD")
+        if marker.exists():
+            publisher.git("revert", "--abort")
+    except Error:
+        pass
+    try:
+        if publisher.git("rev-parse", "HEAD") == head:
+            publisher.git("restore", "--staged", "--", ".")
+            publisher.git("restore", "--worktree", "--", "posts", "static")
+    except Error:
+        pass
+    try:
+        build.build_site()
+    except Exception:  # 预览重建失败不影响还原结果
+        pass
+
+
+def revert_last(payload):
+    """为最近一次发布生成撤销提交：只在本机提交，绝不推送。"""
+    validate_paths()
+    if not isinstance(payload, dict) or payload.get("confirm") is not True:
+        raise Error("撤销上次发布需要再次确认。")
+    if read(PENDING):
+        raise Error("上次提交尚未推送成功，请先用「重试推送」处理后再撤销。")
+    if payload.get("target") is not None and payload.get("target") != publisher.settings():
+        raise Error("发布目标已变化，请刷新后再撤销。")
+    head = publisher.check_main()
+    if payload.get("head") and str(payload.get("head")) != head:
+        raise Error("本地提交已变化，请刷新后再撤销。")
+    if publisher.git("status", "--porcelain"):
+        raise Error("工作树有未提交的改动，撤销已取消，未改动任何文件。")
+    rows = publish_log()
+    last = rows[-1] if rows else None
+    if last:
+        if str(last.get("revision") or "") != head:
+            raise Error("最近一次发布记录与当前提交不一致，撤销已取消。")
+        if str(last.get("kind") or "") == "revert":
+            raise Error("最近一次操作已经是撤销，不能连续撤销。")
+        if str(last.get("status") or "") not in {"pushed", "committed"}:
+            raise Error("最近一次发布没有对应的本地提交，撤销已取消。")
+    subject = publisher.git("log", "-1", "--format=%s", head)
+    if not last and not REVERT_SUBJECT.match(subject):
+        raise Error("暂无发布日志，且当前提交不是发布提交，撤销已取消。")
+    changed = [name for name in
+               publisher.git("diff", "--no-renames", "--name-only", head + "^", head).splitlines() if name]
+    if not changed:
+        raise Error("最近一次发布提交没有文件变更，撤销已取消。")
+    if any(not name.startswith(PUBLISH_PREFIXES) for name in changed):
+        raise Error("最近提交涉及文章与静态资源以外的文件，撤销已取消。")
+    expected = set(changed)
+    started = time.monotonic()
+    try:
+        publisher.git("revert", "--no-commit", head)
+    except Error as exc:
+        _restore_after_revert(head)
+        raise Error("撤销产生冲突，已中止并恢复到撤销前的状态。") from exc
+    staged = {name for name in
+              publisher.git("diff", "--cached", "--no-renames", "--name-only").splitlines() if name}
+    if staged != expected:
+        _restore_after_revert(head)
+        raise Error("撤销涉及的文件与发布提交不一致，已中止并恢复原状。")
+    try:
+        build.build_site()
+    except Exception as exc:
+        _restore_after_revert(head)
+        raise Error("撤销后构建立站预览失败，已中止并恢复原状。") from exc
+    try:
+        publisher.git("commit", "-m", "Revert publish " + head[:8])
+    except Error as exc:
+        _restore_after_revert(head)
+        raise Error("生成撤销提交失败，已中止并恢复原状。") from exc
+    revision = publisher.git("rev-parse", "HEAD")
+    reverted = {name for name in
+                publisher.git("diff", "--no-renames", "--name-only", head, revision).splitlines() if name}
+    if publisher.git("rev-parse", "HEAD^") != head or reverted != expected:
+        raise Error("撤销提交范围异常，未推送，请手动核对 Git 记录。")
+    slugs, removed = [], True
+    for name in sorted(expected):
+        if not name.startswith("posts/"):
+            continue
+        path = BASE / name
+        if path.is_file():
+            try:
+                post = build.read_post(path)
+            except build.BuildError:
+                continue
+            slugs.append(post.slug)
+            if not post.draft:
+                removed = False
+            continue
+        # 撤销「新增文章」会删除文件，改从被撤销的提交里取网址标识。
+        try:
+            meta, _ = build.parse_front_matter(publisher.git("show", head + ":" + name).replace("\r\n", "\n"))
+            slug = build.sanitize_slug(str(meta.get("slug") or ""))
+        except (Error, build.BuildError):
+            slug = ""
+        if slug:
+            slugs.append(slug)
+    if not slugs and last:
+        slugs = [str(last.get("slug") or "")] if last.get("slug") else []
+        removed = True
+    label = "撤销 " + ((str(last.get("title") or "") if last else "") or subject or head[:8])
+    store(PENDING, {"revision": revision, "parent": head, "slugs": slugs,
+                    "removed": removed, "title": label, "files": len(expected),
+                    "kind": "revert"})
+    publisher.log_publish(",".join(slugs[:3]), label, revision, "committed", len(expected),
+                          time.monotonic() - started, kind="revert", note="撤销 " + head[:8])
+    return {"ok": True, "revision": revision, "reverted": head, "short": revision[:7],
+            "slugs": slugs, "files": sorted(expected), "removed": removed,
+            "message": "已生成撤销提交 " + revision[:7] + "，请确认无误后用重试推送上线。"}
 
 
 def operate(payload):
@@ -313,6 +449,11 @@ def operate(payload):
         plan(REMOVED, json.dumps(removed, ensure_ascii=False).encode())
     applied = []
     revision = ""
+    files_count = 0
+    started = time.monotonic()
+    first = posts.get(next(iter(selected))) if selected else None
+    label = (results[0] if len(results) == 1 else f"{results[0]} 等 {len(results)} 篇") if results else ""
+    title = (first.title or first.title_en) if first else ""
     try:
         for path, data in after.items():
             if (path.read_bytes() if path.exists() else None) != before[path]:
@@ -332,12 +473,25 @@ def operate(payload):
                                     for f in publisher.files_for(build.read_post(posts[slug].source))))
             else:
                 commit_files = remove_paths
+            files_count = len(commit_files)
             revision = publisher.commit_paths(head, commit_files, f"Studio {action}: {len(selected)} post(s)",
                                               deleting=action != "publish")
-            store(PENDING, {"revision":revision,"parent":head,"slugs":results,"removed":action!="publish"})
-            publisher.send_revision(revision)
+            store(PENDING, {"revision":revision,"parent":head,"slugs":results,"removed":action!="publish",
+                            "title":title,"files":files_count})
+            try:
+                publisher.send_revision(revision)
+            except Error:
+                publisher.log_publish(label, title, revision, "committed", files_count,
+                                      time.monotonic() - started)
+                raise
+            publisher.log_publish(label, title, revision, "pushed", files_count,
+                                  time.monotonic() - started)
             PENDING.unlink(missing_ok=True)
-    except Exception:
+    except Exception as exc:
+        if sync and not revision:
+            # 记录失败原因，方便面板回溯；日志写入失败不影响原流程。
+            publisher.log_publish(label, title, "", "failed", files_count,
+                                  time.monotonic() - started, note=str(exc))
         # Never undo a created commit or discard files edited outside this transaction.
         if not revision and (not sync or publisher.git("rev-parse", "HEAD") == head):
             for path in reversed(applied):

@@ -773,6 +773,16 @@ class StudioHandler(BaseHTTPRequestHandler):
                 if path == "/api/manage/verify":
                     self._json(200, {"verified": management.verify_pages(data)})
                     return
+                # 以下三个接口只读：不写文件、不提交、不推送，因此不占用发布锁。
+                if path == "/api/manage/impact":
+                    self._json(200, publisher.impact(str(data.get("slug") or "")))
+                    return
+                if path == "/api/manage/deploy":
+                    self._json(200, publisher.deploy_status(str(data.get("revision") or "")))
+                    return
+                if path == "/api/manage/publish-log":
+                    self._json(200, {"entries": management.publish_log()})
+                    return
                 if not publisher.LOCK.acquire(False):
                     raise ApiError(409, "正在同步，请等待本次操作完成。")
                 try:
@@ -796,6 +806,8 @@ class StudioHandler(BaseHTTPRequestHandler):
                             result["posts"] = [post_to_dict(post) for post in posts]
                         elif path == "/api/manage/apply":
                             result = management.operate(data)
+                        elif path == "/api/manage/revert":
+                            result = management.revert_last(data)
                         else:
                             raise ApiError(404, "管理接口不存在")
                 finally:
@@ -842,8 +854,9 @@ class StudioHandler(BaseHTTPRequestHandler):
                             raise ApiError(409, "请在文章管理中先处理待推送任务。")
                         management.validate_paths()
                         def remember(head, rev):
-                            management.store(management.PENDING, dict(parent=head, revision=rev,
-                                                                     slugs=[slug], removed=False))
+                            management.store(management.PENDING, dict(
+                                parent=head, revision=rev, slugs=[slug], removed=False,
+                                title=found[1].title or found[1].title_en, files=0))
                         revision = publisher.push(found[1], on_commit=remember)
                         management.PENDING.unlink(missing_ok=True)
                         management.mark_published(slug)

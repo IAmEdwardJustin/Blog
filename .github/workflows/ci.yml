@@ -57,6 +57,11 @@ jobs:
       - name: 双语文案完整性
         run: node tools/check_i18n.js
 
+      # 单元测试只用标准库 unittest，不读 dist/、不联网、不写仓库：
+      # 放在构建之前，逻辑回归能先失败，也避免用坏产物再跑一遍产物检查。
+      - name: 单元测试
+        run: python -m unittest discover -s tests -t . -v
+
       - name: 构建站点
         run: python build.py
 

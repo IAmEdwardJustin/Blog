@@ -34,6 +34,7 @@ window.JournalI18n = (function () {
 
     /* 标题锚点 */
     "heading.link": { zh: "链接到这一节", en: "Link to this section" },
+    "heading.copied": { zh: "已复制这一节的链接", en: "Section link copied" },
 
     /* 阅读面板 */
     "reader.start": { zh: "开始阅读", en: "Start reading" },

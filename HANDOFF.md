@@ -1,5 +1,47 @@
 # HANDOFF — Edward's Notes
 
+## V3.0 · 分享卡片、双语 SEO、全文 RSS、搜索深链、写作计量、发布体验与自动化测试
+
+> 状态：**本轮已获作者批准推送上线**。基线为 `71268a0`（V2.9）。`static/images/*-w*.avif` 与 `tests/`、`tools/hooks/` 必须随源码提交。
+
+### 阅读与分享
+- **每篇文章独立的分享图**：`og:image` / `twitter:image` / JSON-LD `image` 现在取该文封面（变体文件名会换回原始位图），无封面用默认插画。**SVG 封面（`cover-*.svg`）会回退到 `journal-river.jpg`**，因为社交平台不渲染 SVG。改分享图逻辑见 `build.py` 的 `share_cover_url()`。
+- **双语 SEO**：文章页与列表页都有 3 条 `<link rel="alternate" hreflang">`（`zh-CN` / `en` / `x-default→中文`）与 `og:locale` / `og:locale:alternate`。
+- **结构化数据**：`BlogPosting` 补齐 `datePublished`、`dateModified`、`wordCount`、`mainEntityOfPage`、`author.url`、每篇 `image`。`inLanguage` 跟随**实际正文语言**（英文页缺译回退中文时输出 `zh-CN`），不是页面语言。
+- **全文 RSS**：新增 `/feed-full.xml` 与 `/en/feed-full.xml`，条目 `description` 是完整正文 HTML 且图片已绝对化；摘要 feed 保持不变，两者都在 `<head>` 有 link。`_headers` 已给新 feed 配 Content-Type 与 10 分钟缓存。
+- **404 页升级**：搜索表单（原生 GET 到 `index.html?q=`）+ 最近 3 篇 + 有文章的栏目入口，中英两版都在，相对链接按所在目录正确解析。
+- **搜索可分享**：首页/栏目页的关键词会同步到 `?q=`（`replaceState`，不堆历史），打开带 `?q=` 的链接会自动回填并筛选，清空即移除参数。
+- **标题锚点可复制**：悬停标题旁的 `#` 点击复制该节绝对链接（`navigator.clipboard` 失败时静默退回跳转）。
+- **AVIF**：`picture` 现在按 `avif → webp → 原图` 三级降级；13 个 AVIF 变体已生成，同尺寸比 WebP 小约 35%。
+
+### 写作台
+- **发布检查扩充**（`studio/desk.js`）：除原有服务端检查（本地图/链接/锚点/公式）外，新增 6 类前端规则——图片缺替代文字、中文里夹半角标点、重复 slug、草稿与发布意图冲突（含卡片要素缺失）、超长段落（>400 字）、图片文件名含空格或特殊字符。结果合并去重，末尾固定给「共 N 处需处理」汇总。
+- **缺译提示前置**：英文正文为空时，`English` 标签显示「缺译」标记，切到英文标签有提示条。**注意：现有 7 篇文章全部没有英文稿**，所以该标记当前对每篇都会显示，属正确行为。
+- **写作计量**：编辑器底部显示当前语言字数与预计阅读时长（口径与 `build.py` 的 `count_words` / `estimate_reading_minutes` 一致）、本次会话增量、今日累计（`localStorage`，按日滚动）。全部本地计算。
+- **私稿室全文搜索**：新动作 `search-manuscripts`，按标题与正文子串匹配（大小写不敏感），返回纯文本片段，前端用 `textContent` + `<mark>` 安全高亮。只搜正稿、不搜 `history/` 快照；进程内按 mtime+size 缓存，**索引不落盘**。
+
+### 发布体验
+- **发布前影响预览**：单篇发布会先弹预览，列出将提交的文件、会影响的页面 URL、上次发布信息与前置条件，可取消。对应只读接口 `POST /api/manage/impact`。
+- **部署状态自动反馈**：推送后前端每 8 秒轮询（上限 120 秒、页面隐藏时暂停），显示「已上线 / 仍在部署 / 超时未确认」与耗时。轮询走本机只读代理 `POST /api/manage/deploy`（浏览器跨域读不到官网，由本机代取版本文件与首页 `data-deploy`）。
+- **本地发布日志**：`.studio-state/publish-log.json` 保留最近 50 条（时间、slug、标题、提交号、结果、文件数、耗时），在「站点管理 → 备份与检查 → 最近发布」展示。日志写失败**不会**影响发布。
+- **安全撤销**：`POST /api/manage/revert` 只针对「最近一次发布」且要求工作树完全干净、本地与远端同步，执行 `git revert --no-commit` → 重建本地预览 → 生成本地撤销提交，**绝不自动 push**，之后由「重试推送」决定是否上线。冲突或校验失败会中止并恢复原状（不 reset、不改写历史）。
+
+### 工程
+- **单元测试**：`tests/` 共 86 个用例（标准库 `unittest`，无新依赖），覆盖 front matter、`versioned_asset` 的 CRLF/LF 同指纹回归、图片尺寸与响应式标记、封面解析、字数与阅读时长、`publisher.check_main`（临时仓库 + 本地裸远端）、加密备份往返（Windows 限定）、`check_site` 正反例、`languages.ui`。运行：`python -m unittest discover -s tests -t .`（约 20–30 秒）。
+- **提交前钩子**：`tools/hooks/pre-commit` 跑 Python 编译、全部 JS `node --check`、文案字典校验。安装方式见 `tools/hooks/README.md`；本机 `node` 不在 PATH 时默认只警告并跳过 JS，可用 `EDWARD_HOOKS_STRICT=1` 强制。
+- **CI**：新增单元测试步骤（放在构建之前，逻辑回归先失败可省一次构建），现为 10 步。
+- **MathJax**：评估过精简构建 `tex-svg.js`，它缺 `boldsymbol / cancel / color / mhchem / mathtools` 五个包（配错时只会静默进入 `.formula-error`，无控制台报错），只省 7.3% 体积，且当前**没有任何页面用公式**。**决定维持 `tex-svg-full.js`**，理由与证据记录在主交接文档里。
+
+### 新增接口一览（均为 `/api/manage/*`，要求同源 Origin）
+`books: search-manuscripts`、`impact`、`deploy`、`publish-log`、`revert`。
+
+### 本轮必须知道的坑
+1. **改了 Python 必须重启 Studio**，否则后台仍跑旧代码（本轮已重启，`/api/instance` 的 version 应变为新值）。
+2. 新增或替换原图后要重跑 `python tools/make_image_variants.py` 生成 WebP 与 AVIF 并一起提交；否则页面自动退回 JPG。
+3. AVIF 需要本机 Pillow 具备 AVIF 支持（`features.check("avif")`），不支持时脚本只跳过 AVIF、不影响 WebP。
+4. 撤销功能只在「本地与远端同步且工作树干净」时可用；有未跟踪文件也会被拒绝。
+5. `?q=` 目前覆盖文章列表搜索，`sections.html` 的归档/月份筛选仍只存 `history.state`。
+
 ## V2.9 · CI、长缓存、图片流水线、双语文案字典与私稿室加密备份
 
 > 状态：**本轮已获作者批准推送上线**。基线为 `fcf28c8`（V2.8），本次提交包含下述全部改动。`static/images/*-w*.webp` 与新目录 `.github/`、`tools/` 必须随源码一起提交，缺少变体时页面会自动退回 JPG。
