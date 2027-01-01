@@ -946,7 +946,10 @@ def deployment_revision() -> str:
 
 
 def versioned_asset(path: Path) -> str:
-    digest = hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+    # Windows 检出是 CRLF、Pages 构建是 LF，按原始字节取哈希会让本地与线上
+    # 生成不同的指纹文件名。先归一化换行再取哈希，两边就必须一致。
+    data = path.read_bytes().replace(b"\r\n", b"\n")
+    digest = hashlib.sha256(data).hexdigest()[:16]
     return f"{path.stem}.{digest}{path.suffix}"
 
 
