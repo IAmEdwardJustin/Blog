@@ -7,6 +7,7 @@
   <title>Writing Room · Edward's Notes</title>
   <link rel="icon" href="/static/images/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/studio/studio.css">
+  <link rel="stylesheet" href="/studio/manager.css">
   <script>
     (function () {
       try {
@@ -70,7 +71,10 @@
           <span>写一篇新文章</span>
           <kbd>N</kbd>
         </button>
-        <button class="import-btn" type="button" data-import>↑　导入 Markdown 或 TXT</button>
+        <div class="library-links">
+          <button type="button" data-library><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M2 8h16M7 8v9"/></svg>文章管理</button>
+          <button type="button" data-import title="导入 Markdown 或 TXT">↑ 导入文章</button>
+        </div>
         <input type="file" data-import-file accept=".md,.markdown,.txt" hidden>
       </div>
 
@@ -190,7 +194,7 @@
           </div>
           <div class="document-eyebrow">
             <select class="draft-choice" data-draft-input aria-label="文章发布状态">
-              <option value="draft">草稿 · 仅自己可见</option>
+              <option value="draft">草稿 · 本地不生成</option>
               <option value="publish">纳入下次生成</option>
             </select>
             <button type="button" class="pin-choice" data-pin aria-pressed="false" title="保存并发布后在首页和所属栏目置顶">
@@ -250,7 +254,7 @@
                 <span>危险操作</span>
                 <button class="delete-btn" type="button" data-delete-post>
                   <svg class="icon"><use href="#i-trash"/></svg>
-                  删除这篇文章
+                  移入回收站
                 </button>
               </div>
             </div>
@@ -413,6 +417,43 @@
     </form>
   </dialog>
   <script src="/static/formula.js" defer></script>
+  <dialog id="library" aria-labelledby="library-title">
+    <div class="library-shell">
+      <header class="library-head">
+        <div><small>EDWARD’S NOTES　 /　 LIBRARY</small><h2 id="library-title">文章管理</h2></div>
+        <div class="library-head-actions"><button data-lib-refresh type="button">↻ 核对官网</button><button data-lib-close type="button" aria-label="关闭文章管理">×</button></div>
+      </header>
+      <div class="library-tabs" role="group" aria-label="管理范围">
+        <button type="button" data-tab="posts" aria-pressed="true">全部文章 <span></span></button>
+        <button type="button" data-tab="bin" aria-pressed="false">回收站 <span></span></button>
+      </div>
+      <div class="lib-find">
+        <input type="search" data-lib-query placeholder="搜索标题、标签或网址标识…" aria-label="搜索文章">
+        <select data-lib-section aria-label="筛选栏目"><option value="">全部栏目</option></select>
+        <select data-lib-state aria-label="筛选状态">
+          <option value="">全部状态</option><option value="live">已上线</option><option value="local">仅本地</option>
+          <option value="changed">待更新</option><option value="off">已下架</option>
+          <option value="draft">本地草稿</option><option value="pinned">已置顶</option><option value="unknown">待核对</option>
+        </select>
+        <select data-lib-order aria-label="排序"><option value="new">最新日期</option><option value="old">最早日期</option><option value="name">按标题</option></select>
+      </div>
+      <div class="lib-status"><span role="status" data-lib-message></span><button type="button" data-lib-retry hidden>重试推送</button></div>
+      <div class="lib-cols"><label><input type="checkbox" data-lib-all> <span data-lib-count>全选</span></label><span>栏目</span><span>状态</span><span>操作</span></div>
+      <div data-lib-rows class="lib-rows"></div>
+      <footer class="lib-footer"><span data-lib-selected></span><div data-batch></div></footer>
+    </div>
+  </dialog>
+  <dialog id="post-actions" class="lib-popup" aria-labelledby="post-action-title">
+    <button type="button" class="lib-x" aria-label="关闭" data-options-close>×</button>
+    <small>ARTICLE　 /　 操作</small><h3 id="post-action-title"></h3>
+    <div data-post-options></div>
+  </dialog>
+  <dialog id="lib-confirm" class="lib-popup" aria-labelledby="action-heading">
+    <small data-impact></small><h3 id="action-heading"></h3>
+    <div data-lib-summary></div><ul data-lib-titles></ul>
+    <div class="lib-confirm-actions"><button type="button" data-lib-cancel>取消</button><button type="button" data-lib-accept>确认</button></div>
+  </dialog>
+  <script src="/studio/manager.js" defer></script>
   <script src="/studio/studio.js" defer></script>
 </body>
 </html>

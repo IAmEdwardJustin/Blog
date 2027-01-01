@@ -40,7 +40,7 @@ def git(*args):
     return result.stdout.decode("utf8").strip()
 
 
-def check_main():
+def check_main(allow_parent=None):
     if Path(git("rev-parse", "--show-toplevel")).resolve() != BASE or git("branch", "--show-current") != "main":
         raise PublishError("请在博客仓库的 main 分支操作。")
     for flags in ((), ("--push",)):
@@ -56,7 +56,8 @@ def check_main():
     if git("ls-files", "--deleted", "--", "posts"):
         raise PublishError("检测到文章改名或删除，请先在 Git 中确认变更。")
     head = git("rev-parse", "HEAD")
-    if git("ls-remote", "--heads", "origin", "refs/heads/main") != head + "\trefs/heads/main":
+    remote = git("ls-remote", "--heads", "origin", "refs/heads/main")
+    if remote not in {h + "\trefs/heads/main" for h in (head,allow_parent) if h}:
         raise PublishError("本地与远端 main 不同步，请先核对提交并同步。")
     return head
 
@@ -104,26 +105,62 @@ def files_for(post):
     return paths
 
 
-def push(post):
+def push(post, on_commit=None):
     head = check_main()
     paths = files_for(post)
-    if not git("status", "--porcelain", "--", *paths):
-        raise PublishError("当前文章没有可发布的新改动。")
-    # Explicit paths keep unrelated edits and the rest of the index out of the commit.
-    git("add", "--intent-to-add", "--", *paths)
-    if git("rev-parse", "HEAD") != head:
-        raise PublishError("分支已更新，请检查本地状态。")
-    git("commit", "--only", "-m", "Publish " + post.slug, "--", *paths)
+    revision = commit_paths(head, paths, "Publish " + post.slug)
+    if on_commit:
+        on_commit(head, revision)
+    send_revision(revision)
+    return revision
+
+
+def commit_paths(head, paths, message, deleting=False):
+    if not paths or (not deleting and not git("status", "--porcelain", "--", *paths)):
+        raise PublishError("所选文章没有可提交的改动。")
+    if git("rev-parse", "HEAD") != head or git("branch", "--show-current") != "main" or git("diff","--cached","--name-only"):
+        raise PublishError("分支或暂存区已更新，请重新检查。")
+    # Limit every operation to the paths selected by the server.
+    new = []
+    if not deleting:
+        new = git("ls-files","--others","--exclude-standard","-z","--",*paths).strip("\0").split("\0")
+        new = [name for name in new if name]
+        if new:
+            git("add", "--intent-to-add", "--", *new)
+    try:
+        if deleting:
+            # Leave withdrawn drafts on disk throughout the transaction.
+            git("rm", "--cached", "--", *paths)
+            staged = git("diff", "--cached", "--no-renames", "--name-only", "-z")
+            if (set(staged.rstrip("\0").split("\0")) != set(paths)
+                    or git("diff", "--cached", "--no-renames", "--diff-filter=d", "--name-only")):
+                raise PublishError("暂存区发生变化，取消移除。")
+            git("commit", "-m", message)
+        else:
+            git("commit", "--only", "-m", message, "--", *paths)
+    except PublishError:
+        if deleting and git("rev-parse", "HEAD") == head:
+            deleted = git("diff", "--cached", "--no-renames", "--diff-filter=D", "--name-only", "-z", "--", *paths)
+            if deleted:
+                git("restore", "--staged", "--", *deleted.rstrip("\0").split("\0"))
+        if new and git("rev-parse", "HEAD") == head:
+            git("restore", "--staged", "--", *new)
+        raise
     revision = git("rev-parse", "HEAD")
     changed = set(git("diff", "--no-renames", "--name-only", "-z", head, revision).rstrip("\0").split("\0"))
     if (git("rev-parse", "HEAD^") != head or not changed.issubset(paths)
             or git("branch", "--show-current") != "main"):
         raise PublishError("本地提交范围或分支异常，未推送，请检查 Git 记录。")
+    if deleting and (changed != set(paths) or git("diff","--diff-filter=d","--name-only",head,revision)):
+        raise PublishError("移除范围异常，未推送，请检查 Git 记录。")
+    return revision
+
+
+def send_revision(revision):
     try:
         git("push", "origin", revision + ":refs/heads/main")
     except PublishError as exc:
-        raise PublishError(f"本地已提交 {revision[:8]}，未确认远端更新。请核对 GitHub 后手动同步。") from exc
-    return revision
+        raise PublishError(f"本地已提交 {revision[:8]}，尚未确认推送成功。请检查网络与远端。") from exc
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -131,10 +168,17 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def site_opener():
+    opener = urllib.request.build_opener(NoRedirect)
+    opener.addheaders = [("User-Agent", f"EdwardNotesStudio/1.0 (+{build.SITE_URL})"),
+                         ("Accept", "text/html,text/plain")]
+    return opener
+
+
 def live(revision, slug):
     if not re.fullmatch("[a-f0-9]{40}", revision) or not slug or build.sanitize_slug(slug) != slug:
         return False
-    opener = urllib.request.build_opener(NoRedirect)
+    opener = site_opener()
     marker = f'data-deploy="{revision}"'.encode("ascii")
     try:
         # Use the same public URLs as readers. A cache-busted status file
@@ -147,4 +191,3 @@ def live(revision, slug):
             return response.status == 200 and response.read(128) == revision.encode("ascii")
     except OSError:
         return False
-

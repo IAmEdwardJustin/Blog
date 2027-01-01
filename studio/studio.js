@@ -415,10 +415,12 @@
   }
 
   function updateSaveControls() {
+    $("[data-library]").disabled = state.saving || publishing || state.building;
     publishButton.disabled = !state.current || !target || state.saving || publishing || state.building;
     publishButton.textContent = publishing ? "发布中…" : "发布到网站 ↑";
     $("[data-open-publish]").disabled = publishing;
     els.deletePostButton.disabled = publishing || state.saving;
+    els.deletePostButton.textContent = state.isNew ? "丢弃未保存的新稿" : "移入回收站";
     els.buildButtons.forEach(function (b) { b.disabled = publishing || state.building; });
     if (!els.saveButton) return;
     els.saveButton.disabled = !state.current || state.saving || publishing;
@@ -725,7 +727,14 @@
       button.addEventListener("click", function () {
         openPost(post.slug);
       });
-      fragment.appendChild(button);
+      const row = node("div","sidebar-item");
+      const more = node("button","item-more","···");
+      more.type = "button";
+      more.title = "管理这篇文章";
+      more.setAttribute("aria-label","管理 " + button.title);
+      more.onclick = function () { openManager(post.slug); };
+      row.append(button, more);
+      fragment.appendChild(row);
     });
     els.postList.appendChild(fragment);
   }
@@ -1141,39 +1150,44 @@
       return;
     }
 
-    var title = els.titleInput.value.trim() || "未命名文章";
-    var confirmed = await askConfirm({
-      title: "永久删除这篇文章？",
-      message: "《" + title + "》对应的 Markdown 文件将从 posts/ 中删除，已部署的旧页面会在下次构建后消失。",
-      confirmText: "永久删除",
-      danger: true,
-      mark: "×",
-    });
-    if (!confirmed) return;
-
-    var deletedSlug = state.originalSlug;
-    try {
-      await api("/api/posts/" + encodeURIComponent(deletedSlug), { method: "DELETE" });
-      clearBackup();
-      state.posts = state.posts.filter(function (post) {
-        return post.slug !== deletedSlug;
-      });
-      state.stats.total = state.posts.length;
-      state.stats.drafts = state.posts.filter(function (post) { return post.draft; }).length;
-      state.current = null;
-      state.originalSlug = null;
-      state.dirty = false;
-      toast("文章已删除", "posts/ 中对应的 Markdown 文件已移除。", "success");
-      renderPostList();
-      if (state.posts.length) {
-        await openPost(state.posts[0].slug, { skipConfirm: true, force: true });
-      } else {
-        showWelcome();
-      }
-    } catch (error) {
-      toast("删除失败", formatError(error), "error");
-    }
+    await openManager(state.originalSlug, true);
   }
+
+  async function openManager(slug, removing) {
+    if (state.saving || publishing || state.building || !els.confirmModal.hidden) return;
+    if (state.dirty) {
+      const save = await askConfirm({
+        title:"先保存当前编辑？",message:"管理操作使用磁盘上的文章。保存只写入本机，不会推送。",
+        confirmText:"保存后继续",cancelText:"继续编辑"
+      });
+      if (!save) return;
+      const previous = state.originalSlug;
+      if (!await savePost() || state.dirty) return;
+      if (slug && previous === slug) slug = state.originalSlug;
+    }
+    closeSidebar();
+    await manager.open(slug, removing);
+  }
+
+  const manager = createArticleManager({
+    api, formatError, toast,
+    columns: () => columns, target: () => target,
+    onEdit: async function (slug) {
+      if (els.body.classList.contains("focus-writing")) toggleFocus();
+      await openPost(slug, {force:true});
+    },
+    onChange: async function (changed, removed) {
+      checkId++;
+      await loadPosts({silent:true});
+      if (!state.originalSlug || !changed.includes(state.originalSlug)) return;
+      if (removed || !state.posts.some(p => p.slug === state.originalSlug)) {
+        if (state.posts.length) await openPost(state.posts[0].slug, {force:true,skipConfirm:true});
+        else showWelcome();
+      } else {
+        await openPost(state.originalSlug, {force:true,skipConfirm:true});
+      }
+    }
+  });
 
   /* ---------------------------------------------------------------------
      Live preview
@@ -1901,6 +1915,7 @@
 
 
   function bindEvents() {
+    $("[data-library]").onclick = function () { openManager(); };
     bindWritingTools();
     bindMedia();
     $$("[data-edition]").forEach(function (button) {
@@ -2085,7 +2100,7 @@
       if (event.target === els.confirmModal) closeConfirm(false);
     });
 
-    document.addEventListener("keydown", function (event) { if (panel.open || mathPanel.open || snippetPanel.open) return;
+    document.addEventListener("keydown", function (event) { if ($("dialog[open]")) return;
       if (event.altKey && event.code === "Equal" && state.current) { event.preventDefault(); openMath(); return; }
       if (!els.confirmModal.hidden) {
         if (event.key === "Escape") {

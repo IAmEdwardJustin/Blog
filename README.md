@@ -1,5 +1,22 @@
 # Edward's Notes
 
+## 文章管理与回收站
+
+在本机 Studio 侧栏打开「文章管理」，或用文章旁的「···」处理单篇。可按栏目、状态和关键词筛选，再勾选文章批量操作，每次最多 100 篇。确认前请核对标题、网址标识及是否影响官网。
+
+| 操作 | 本机 | 官网 |
+| --- | --- | --- |
+| 复制为新草稿 | 复制双语内容和图片引用，生成独立标识，取消置顶 | 不变 |
+| 置顶或取消置顶 | 更新本机稿件 | 发布后生效 |
+| 转为本地草稿 | 保留原稿 | 旧版本仍可访问 |
+| 从网站下架 | 保留为草稿 | 从 main 移除，部署后双语页面下架 |
+| 移入回收站 | 保留原始 Markdown | 已纳入 main 的文章同步移除，纯本地稿不推送 |
+| 回收站 → 恢复 | 按原标识恢复为草稿，重名时停止 | 需另行发布 |
+
+下架和删除保留 Git 历史、图片和评论。原标识重新上线时仍会关联原评论。回收站位于 .studio-state/trash，仅在本地保存，不自动清空，请独立备份。下架后的草稿可能是未跟踪文件，手动提交前请核对范围，避免整目录加入 Git。
+
+「核对官网」读取首页与版本文件。管理面板推送后还会检查对应中英文文章页，移除时要求两处均返回 404。版本不同或联网失败时请稍后刷新。若本地已提交但推送未确认，在「文章管理」选择「重试推送」，仅发送原提交。远端有新提交或暂存区有修改时先核对 Git 状态。
+
 ## 当前生产环境与发布流程
 
 - 正式站点为 https://edwardjustin.com ，Cloudflare Pages 项目名为 `blog`，默认域名为 `blog-1dq.pages.dev`。
@@ -8,7 +25,7 @@
 - 生产 D1 为 `edward-notes-comments`，已执行 `schema.sql` 并绑定为 `DB`。在 Pages 的 Production 环境核对 `COMMENTS_IP_SALT` 和 `COMMENTS_ADMIN_TOKEN` 的密钥状态，不在源码或文档中记录实际值。
 - 日常写作在本机 Studio 进行，普通保存和本地构建不会推送。生产发布以 GitHub 的 main 分支为准。旧的 edward-pages 分支与 exit 0 设置不用于本站。
 
-- 「发布到网站」将当前文章转成非草稿，只提交该 Markdown 和正文、封面引用的新增 PNG、JPEG、GIF、WebP 图片。图片应放在 static/images 下。其他文章、源码、旧图修改和 dist 不会随这次操作提交。发布前检查 main、origin、暂存区与远端版本。改名、删除或冲突需要手动处理。若提交成功而推送未确认，请先查看 Git 状态和 GitHub 历史。
+- 「发布到网站」将当前文章转成非草稿，只提交该 Markdown 和正文、封面引用的新增 PNG、JPEG、GIF、WebP 图片。图片应放在 static/images 下。其他文章、源码、旧图修改和 dist 不会随这次操作提交。发布前检查 main、origin、暂存区与远端版本。在管理面板外改名、删除或遇到冲突时需要手动处理。若提交成功而推送未确认，请先查看 Git 状态和 GitHub 历史。
 - Studio 对照正式域名首页、当前文章和 studio-version.txt，三者均匹配 Pages 注入的 CF_PAGES_COMMIT_SHA 才显示已上线。静态页面引用按文件内容生成的 CSS 和 JS 文件名。本地构建不写此文件。超时只表示尚未核实，不能据此判断部署失败。
 - 评论 POST 和普通 DELETE 要求 Origin 与请求地址同源。作者删除凭证放在 JSON 或 X-Delete-Token 请求头，管理员可用无 Origin 的 Authorization Bearer 请求。线上只读检查可用 /api/comments?slug=hello-world，写入测试使用隔离数据库。
 
@@ -217,7 +234,8 @@ curl -X DELETE https://你的域名/api/comments \
 | `GET` | `/api/posts/<slug>` | 单篇文章与正文 |
 | `POST` | `/api/posts` | 新建文章 |
 | `PUT` | `/api/posts/<slug>` | 更新文章，可同时改 slug / 文件名 |
-| `DELETE` | `/api/posts/<slug>` | 删除文章 |
+| `POST` | `/api/manage/list`、`/api/manage/online`、`/api/manage/verify` | 管理列表、官网版本与双语页面核对 |
+| `POST` | `/api/manage/apply` | 按文件版本执行已确认的管理操作，旧 DELETE 接口已停用 |
 | `POST` | `/api/preview` | 使用构建器渲染实时预览 |
 | `POST` | `/api/build` | 重新构建 `dist/` |
 | `POST` | `/api/upload` | 上传 PNG / JPEG / GIF / WebP |

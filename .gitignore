@@ -11,3 +11,4 @@ Thumbs.db
 
 .studio-publish.json
 .studio-publish.tmp
+.studio-state/

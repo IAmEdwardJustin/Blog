@@ -29,6 +29,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 import build as site_builder
 import publisher
+import management
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -191,7 +192,7 @@ def post_to_dict(post: site_builder.Post, include_content: bool = False) -> dict
     if include_content:
         payload["content"] = post.content
         payload["content_en"] = post.content_en
-        payload["version"] = hashlib.sha256(post.source.read_bytes()).hexdigest()
+    payload["version"] = management.digest(post.source)
     return payload
 
 
@@ -310,16 +311,6 @@ def update_post(original_slug: str, payload: dict[str, object]) -> dict[str, obj
 
     post = site_builder.read_post(new_path)
     return post_to_dict(post, include_content=True)
-
-
-def delete_post(slug: str) -> dict[str, object]:
-    found = find_post(slug)
-    if not found:
-        raise ApiError(404, "找不到这篇文章")
-    path, post = found
-    with MUTATION_LOCK:
-        path.unlink()
-    return {"ok": True, "deleted": post.slug}
 
 
 def save_upload(payload: dict[str, object]) -> dict[str, str]:
@@ -758,6 +749,32 @@ class StudioHandler(BaseHTTPRequestHandler):
             return
         path = unquote(urlsplit(self.path).path)
         try:
+            if path.startswith("/api/manage/"):
+                if self.headers.get("Origin") != "http://" + self.headers.get("Host", ""):
+                    raise ApiError(403, "只能从本机 Studio 操作。")
+                data = self._read_json()
+                if path == "/api/manage/online":
+                    self._json(200, management.online())
+                    return
+                if path == "/api/manage/verify":
+                    self._json(200, {"verified": management.verify_pages(data)})
+                    return
+                if not publisher.LOCK.acquire(False):
+                    raise ApiError(409, "正在同步，请等待本次操作完成。")
+                try:
+                    with MUTATION_LOCK:
+                        if path == "/api/manage/list":
+                            posts, _ = collect_posts()
+                            result = management.snapshot(posts)
+                            result["posts"] = [post_to_dict(post) for post in posts]
+                        elif path == "/api/manage/apply":
+                            result = management.operate(data)
+                        else:
+                            raise ApiError(404, "管理接口不存在")
+                finally:
+                    publisher.LOCK.release()
+                self._json(200, result)
+                return
             if path == "/api/comments":
                 payload = self._read_json()
                 if payload.get("website"):
@@ -794,7 +811,15 @@ class StudioHandler(BaseHTTPRequestHandler):
                         if payload.get("version") != hashlib.sha256(found[0].read_bytes()).hexdigest():
                             raise ApiError(409, "文章已被修改，请刷新后确认最新内容。")
                         result = site_builder.build_site(include_drafts=False)
-                        revision = publisher.push(found[1])
+                        if management.read(management.PENDING):
+                            raise ApiError(409, "请在文章管理中先处理待推送任务。")
+                        management.validate_paths()
+                        def remember(head, rev):
+                            management.store(management.PENDING, dict(parent=head, revision=rev,
+                                                                     slugs=[slug], removed=False))
+                        revision = publisher.push(found[1], on_commit=remember)
+                        management.PENDING.unlink(missing_ok=True)
+                        management.mark_published(slug)
                     self._json(200, {"posts": result.posts, "revision": revision})
                 finally:
                     publisher.LOCK.release()
@@ -926,7 +951,7 @@ class StudioHandler(BaseHTTPRequestHandler):
             match = re.fullmatch(r"/api/posts/([^/]+)", path)
             if not match:
                 raise ApiError(404, "接口不存在")
-            self._json(200, delete_post(match.group(1)))
+            raise ApiError(409, "直接删除已停用，请刷新 Studio 后使用文章管理和回收站。")
         except ApiError as exc:
             self._error(exc.status, exc.message, exc.detail)
         except Exception as exc:  # pragma: no cover - defensive local server
