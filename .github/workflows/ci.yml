@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v4
+
+      - name: 准备 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 安装构建依赖
+        run: python -m pip install --upgrade pip && python -m pip install -r requirements.txt
+
+      - name: Python 语法检查
+        run: |
+          python -m py_compile \
+            build.py studio.py publisher.py languages.py management.py \
+            desk.py console_tools.py books.py launcher.py \
+            tools/check_site.py tools/make_image_variants.py
+
+      - name: 准备 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: JavaScript 语法检查
+        run: |
+          set -e
+          for file in \
+            static/main.js \
+            static/i18n.js \
+            static/formula.js \
+            studio/studio.js \
+            studio/i18n.js \
+            studio/manager.js \
+            studio/desk.js \
+            studio/console.js \
+            studio/books.js \
+            functions/api/comments.js; do
+            node --check "$file"
+            echo "ok $file"
+          done
+
+      - name: 双语文案完整性
+        run: node tools/check_i18n.js
+
+      - name: 构建站点
+        run: python build.py
+
+      - name: 校验构建产物
+        run: python tools/check_site.py dist

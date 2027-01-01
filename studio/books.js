@@ -5,6 +5,179 @@ function initBooks({api,formatError,collectPayload,loadPosts,openPost,state,toas
   const $=s=>box.querySelector(s);
   const title=$("[data-book-title]"),content=$("textarea"),status=$("output"),select=$("select");
   let draft={},lang="",dirty=false,timer,busy=false,revision=0;
+
+  // 加密备份与恢复：容器格式见 books.py 的 ENBX1，这里只做口令输入与结果展示。
+  const CRYPTO_TEXT={
+    zh:{
+      backup:"加密备份",restore:"恢复加密备份",
+      note:"加密备份不进入 Git、网站构建或普通备份；口令丢失后无法找回。",
+      backupTitle:"加密备份私稿室",restoreTitle:"恢复加密备份",
+      backupHint:"把整个私稿室目录打包成一个 .enbx 加密文件，默认保存在本机 EdwardNotes\\Backups。只包含已经保存到本机的私稿；口令不会出现在日志、网址或错误信息里，也无法找回。",
+      restoreHint:"从 .enbx 解密并解压到新的 Manuscripts-restored-<时间戳> 目录；原有私稿室不会被改动或覆盖。",
+      pass:"口令（至少 12 个字符）",again:"再次输入口令",pick:"选择备份",
+      submitBackup:"开始加密备份",submitRestore:"解密并恢复",cancel:"关闭",
+      encrypting:"正在本机加密…",loading:"正在读取备份列表…",restoring:"正在解密并校验…",
+      short:"口令至少需要 12 个字符",mismatch:"两次输入的口令不一致",needPass:"请先输入口令",
+      noBackup:"备份目录里还没有 .enbx 文件",
+      backupDone:r=>"已加密备份 "+r.files+" 个文件（"+r.bytes+" 字节）到 "+r.path,
+      restoreDone:r=>"已恢复到 "+r.target+" · "+r.files+" 个文件 · 原有私稿室未被改动"
+    },
+    en:{
+      backup:"Encrypted backup",restore:"Restore encrypted backup",
+      note:"Encrypted backups stay out of Git, site builds and ordinary backups. A lost passphrase cannot be recovered.",
+      backupTitle:"Encrypt a vault backup",restoreTitle:"Restore encrypted backup",
+      backupHint:"Pack the whole private vault into one .enbx file encrypted with your passphrase and saved under EdwardNotes\\Backups on this machine. Only drafts already saved locally are included; the passphrase never appears in logs, URLs or error messages, and cannot be recovered.",
+      restoreHint:"Decrypt and unpack into a new Manuscripts-restored-<timestamp> folder. Your existing private vault is never modified or overwritten.",
+      pass:"Passphrase (12 characters minimum)",again:"Repeat the passphrase",pick:"Choose a backup",
+      submitBackup:"Create encrypted backup",submitRestore:"Decrypt and restore",cancel:"Close",
+      encrypting:"Encrypting locally…",loading:"Reading the backup list…",restoring:"Decrypting and verifying…",
+      short:"The passphrase needs at least 12 characters",mismatch:"The two passphrases do not match",needPass:"Enter the passphrase first",
+      noBackup:"No .enbx backup in the Backups folder yet",
+      backupDone:r=>"Encrypted "+r.files+" files ("+r.bytes+" bytes) into "+r.path,
+      restoreDone:r=>"Restored "+r.files+" files to "+r.target+" · the existing private vault was not modified"
+    }
+  };
+  const cryptoText=()=>(document.documentElement.lang||"zh").toLowerCase().startsWith("zh")?CRYPTO_TEXT.zh:CRYPTO_TEXT.en;
+  const cryptoSize=n=>n>=1048576?(n/1048576).toFixed(1)+" MB":n>=1024?Math.round(n/1024)+" KB":n+" B";
+  // 入口行：插在私稿历史与状态行之间，复用私稿室面板已有按钮样式。
+  const cryptoRow=document.createElement("div");
+  cryptoRow.style.cssText="display:flex;flex-wrap:wrap;gap:8px;margin:12px 0";
+  const cryptoBackup=document.createElement("button");
+  cryptoBackup.type="button";cryptoBackup.dataset.vaultBackup="";
+  const cryptoRestore=document.createElement("button");
+  cryptoRestore.type="button";cryptoRestore.dataset.vaultRestore="";
+  cryptoRow.append(cryptoBackup,cryptoRestore);
+  const cryptoNote=document.createElement("small");
+  cryptoNote.style.cssText="display:block;font-size:12px;line-height:1.6;margin:-4px 0 12px";
+  const applyCryptoLabels=()=>{
+    const t=cryptoText();
+    cryptoBackup.textContent=t.backup;
+    cryptoRestore.textContent=t.restore;
+    cryptoNote.textContent=t.note;
+  };
+  applyCryptoLabels();
+  status.before(cryptoRow,cryptoNote);
+  // 口令弹层：复用私稿室里已有的按钮/输入样式，用原生 dialog 叠在私稿室之上。
+  const cryptoLayer=document.createElement("dialog");
+  cryptoLayer.setAttribute("aria-label","加密备份");
+  cryptoLayer.style.cssText="margin:auto;width:min(92vw,560px);max-height:88dvh;overflow:auto;border:1px solid var(--line);border-radius:16px;padding:22px;background:var(--surface);color:var(--ink);font-family:var(--sans);font-size:14px;line-height:1.7";
+  const cryptoHeading=document.createElement("h2");
+  cryptoHeading.style.cssText="font-family:var(--serif);font-size:24px;margin:0 0 10px";
+  const cryptoHint=document.createElement("p");
+  cryptoHint.style.cssText="margin:0 0 14px;font-size:13px;line-height:1.7;color:var(--ink-soft)";
+  const cryptoFields=document.createElement("div");
+  cryptoFields.style.cssText="display:grid;gap:10px";
+  const cryptoResult=document.createElement("output");
+  cryptoResult.style.cssText="display:block;margin:14px 0 0;font:13px var(--mono);color:var(--accent-deep);white-space:pre-wrap;word-break:break-all";
+  const cryptoButtons=document.createElement("div");
+  cryptoButtons.style.cssText="display:flex;flex-wrap:wrap;gap:8px;margin-top:16px";
+  const cryptoSubmit=document.createElement("button");
+  cryptoSubmit.type="button";cryptoSubmit.dataset.vaultSubmit="";
+  const cryptoClose=document.createElement("button");
+  cryptoClose.type="button";cryptoClose.dataset.vaultClose="";
+  cryptoButtons.append(cryptoSubmit,cryptoClose);
+  cryptoLayer.append(cryptoHeading,cryptoHint,cryptoFields,cryptoResult,cryptoButtons);
+  cryptoClose.onclick=()=>cryptoLayer.close();
+  cryptoLayer.addEventListener("cancel",event=>{if(busy)event.preventDefault();});
+  cryptoLayer.addEventListener("keydown",event=>{
+    if(event.key==="Enter"&&event.target&&event.target.tagName==="INPUT"){
+      event.preventDefault();cryptoSubmit.click();
+    }
+  });
+  box.addEventListener("close",()=>{if(cryptoLayer.open)cryptoLayer.close();});
+  function cryptoField(caption,control){
+    const label=document.createElement("label");
+    label.style.cssText="display:grid;gap:6px;font-size:13px";
+    const text=document.createElement("span");
+    text.textContent=caption;
+    label.append(text,control);
+    cryptoFields.append(label);
+    return control;
+  }
+  function cryptoControl(tag,style,props){
+    const node=document.createElement(tag);
+    node.style.cssText=style;
+    for(const key of Object.keys(props||{}))node[key]=props[key];
+    return node;
+  }
+  const cryptoInputStyle="width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface-2);color:inherit;font:14px var(--sans)";
+  function cryptoShow(){
+    if(!cryptoLayer.isConnected)box.append(cryptoLayer);
+    if(!cryptoLayer.open)cryptoLayer.showModal();
+    const first=cryptoFields.querySelector("input");
+    if(first)first.focus();
+  }
+  async function cryptoRun(message,work){
+    if(busy)return;
+    busy=true;
+    cryptoSubmit.disabled=cryptoClose.disabled=true;
+    cryptoResult.textContent=message;
+    try{await work();}
+    catch(error){cryptoResult.textContent=formatError(error);}
+    finally{busy=false;cryptoSubmit.disabled=cryptoClose.disabled=false;}
+  }
+  function openCryptoBackup(){
+    if(busy)return;
+    const t=cryptoText();
+    cryptoHeading.textContent=t.backupTitle;
+    cryptoHint.textContent=t.backupHint;
+    cryptoResult.textContent="";
+    cryptoFields.replaceChildren();
+    cryptoSubmit.textContent=t.submitBackup;
+    cryptoClose.textContent=t.cancel;
+    cryptoSubmit.disabled=cryptoClose.disabled=false;
+    const pass=cryptoField(t.pass,cryptoControl("input",cryptoInputStyle,{type:"password",autocomplete:"new-password",maxLength:1024}));
+    const again=cryptoField(t.again,cryptoControl("input",cryptoInputStyle,{type:"password",autocomplete:"new-password",maxLength:1024}));
+    cryptoSubmit.onclick=()=>cryptoRun(t.encrypting,async()=>{
+      if(!pass.value)throw Error(t.needPass);
+      if(pass.value.length<12)throw Error(t.short);
+      if(pass.value!==again.value)throw Error(t.mismatch);
+      if(dirty)await save();
+      const result=await request("backup-encrypted",{passphrase:pass.value});
+      pass.value="";again.value="";
+      cryptoResult.textContent=t.backupDone(result);
+      status.textContent=t.backupDone(result);
+    });
+    cryptoShow();
+  }
+  async function openCryptoRestore(){
+    if(busy)return;
+    const t=cryptoText();
+    cryptoHeading.textContent=t.restoreTitle;
+    cryptoHint.textContent=t.restoreHint;
+    cryptoResult.textContent="";
+    cryptoFields.replaceChildren();
+    cryptoSubmit.textContent=t.submitRestore;
+    cryptoClose.textContent=t.cancel;
+    cryptoSubmit.disabled=cryptoClose.disabled=false;
+    const pick=cryptoField(t.pick,cryptoControl("select",cryptoInputStyle));
+    const pass=cryptoField(t.pass,cryptoControl("input",cryptoInputStyle,{type:"password",autocomplete:"new-password",maxLength:1024}));
+    cryptoSubmit.onclick=()=>cryptoRun(t.restoring,async()=>{
+      if(!pass.value)throw Error(t.needPass);
+      const result=await request("restore-encrypted",{passphrase:pass.value,path:pick.value});
+      pass.value="";
+      cryptoResult.textContent=t.restoreDone(result);
+      status.textContent=t.restoreDone(result);
+    });
+    cryptoShow();
+    cryptoResult.textContent=t.loading;
+    try{
+      const result=await request("list-encrypted");
+      if(!result.backups.length){
+        cryptoResult.textContent=t.noBackup;
+        cryptoSubmit.disabled=true;
+        return;
+      }
+      for(const item of result.backups){
+        pick.add(new Option(item.name+" · "+cryptoSize(item.size)+" · "+item.modified,item.path));
+      }
+      cryptoResult.textContent="";
+    }catch(error){
+      cryptoResult.textContent=formatError(error);
+    }
+  }
+  cryptoBackup.onclick=openCryptoBackup;
+  cryptoRestore.onclick=()=>openCryptoRestore().catch(error=>{status.textContent=formatError(error);});
   const report=e=>status.textContent=formatError(e);
   const capture=()=>{draft["title"+lang]=title.value;draft["content"+lang]=content.value;};
   function display(){
@@ -28,6 +201,7 @@ function initBooks({api,formatError,collectPayload,loadPosts,openPost,state,toas
     status.textContent=data.id?"已读取本机私稿":"仅保存在本机 · 不进入网站仓库";
   }
   async function refresh(){
+    applyCryptoLabels();
     const result=await request("list");
     select.replaceChildren(new Option("＋ 新建私稿",""));
     for(const item of result.items)select.add(new Option(item.title||"English · "+item.id.slice(0,6),item.id));

@@ -1,0 +1,130 @@
+/* 双语文案字典。新增文案时两个语言必须同时补齐。 */
+window.JournalI18n = (function () {
+  "use strict";
+
+  var DICT = {
+    /* 主题切换 */
+    "theme.switchToLight": { zh: "切换到浅色主题", en: "Switch to light mode" },
+    "theme.switchToDark": { zh: "切换到深色主题", en: "Switch to dark mode" },
+    "theme.light": { zh: "浅色主题", en: "Light theme" },
+    "theme.dark": { zh: "深色主题", en: "Dark theme" },
+
+    /* 导航 */
+    "menu.open": { zh: "打开导航", en: "Open menu" },
+    "menu.close": { zh: "关闭导航", en: "Close menu" },
+
+    /* 归档与列表 */
+    "archive.countOne": { zh: " 篇", en: " post" },
+    "archive.countMany": { zh: " 篇", en: " posts" },
+    "listing.favSaved": { zh: "收藏 ", en: "Saved " },
+    "search.countOne": { zh: " 篇文章", en: " post" },
+    "search.countMany": { zh: " 篇文章", en: " posts" },
+    "search.searching": { zh: "正在搜索…", en: "Searching…" },
+    "search.fullTextUnavailable": { zh: " · 全文索引未加载", en: " · Full text unavailable" },
+
+    /* 书架与最近阅读 */
+    "shelf.continue": { zh: "继续阅读 · ", en: "Continue · " },
+    "recent.continue": { zh: "继续阅读", en: "Continue" },
+
+    /* 代码块复制 */
+    "code.copy": { zh: "复制", en: "Copy" },
+    "code.copyLabel": { zh: "复制代码", en: "Copy code" },
+    "code.copied": { zh: "已复制", en: "Copied" },
+    "code.copyFailed": { zh: "复制失败", en: "Copy failed" },
+
+    /* 标题锚点 */
+    "heading.link": { zh: "链接到这一节", en: "Link to this section" },
+
+    /* 阅读面板 */
+    "reader.start": { zh: "开始阅读", en: "Start reading" },
+    "reader.resume": { zh: "继续阅读", en: "Continue" },
+    "reader.menu": { zh: "阅读设置", en: "Reading options" },
+    "reader.contents": { zh: "目录", en: "Contents" },
+    "reader.size": { zh: "正文字号", en: "Text size" },
+    "reader.face": { zh: "字体", en: "Typeface" },
+    "reader.serif": { zh: "宋体", en: "Serif" },
+    "reader.sans": { zh: "黑体", en: "Sans" },
+    "reader.close": { zh: "关闭", en: "Close" },
+    "reader.clear": { zh: "清除进度", en: "Clear position" },
+    "reader.settings": { zh: "阅读", en: "Display" },
+    "reader.smaller": { zh: "减小字号", en: "Smaller" },
+    "reader.larger": { zh: "增大字号", en: "Larger" },
+    "reader.normal": { zh: "恢复默认", en: "Reset" },
+    "reader.bookmark": { zh: "进度仅保存在本机", en: "Saved on this device" },
+    "reader.stop": { zh: "关闭记录", en: "Stop saving" },
+    "reader.enable": { zh: "记住进度", en: "Save progress" },
+    "reader.saved": { zh: "★ 已收藏", en: "★ Saved" },
+    "reader.save": { zh: "☆ 收藏", en: "☆ Save" },
+    "reader.saveHint": { zh: "仅保存在当前浏览器", en: "Stored in this browser" },
+    "reader.chapterFirst": { zh: "第一章 →", en: "First chapter →" },
+    "reader.chapterPrevious": { zh: "← 上一章", en: "← Previous" },
+    "reader.chapterNext": { zh: "下一章 →", en: "Next →" },
+    "reader.spacing": { zh: "行距", en: "Spacing" },
+    "reader.width": { zh: "版心", en: "Width" },
+    "reader.page": { zh: "纸色", en: "Page" },
+    "reader.focus": { zh: "沉浸", en: "Focus" },
+    "reader.widthSlim": { zh: "窄", en: "Slim" },
+    "reader.widthBook": { zh: "标准", en: "Book" },
+    "reader.widthWide": { zh: "宽", en: "Wide" },
+    "reader.paperIvory": { zh: "米白", en: "Ivory" },
+    "reader.paperWhite": { zh: "雪白", en: "White" },
+    "reader.paperSage": { zh: "青绿", en: "Sage" },
+    "reader.paperDark": { zh: "夜间", en: "Dark" },
+    "reader.focusOff": { zh: "关", en: "Off" },
+    "reader.focusOn": { zh: "开", en: "On" },
+
+    /* 留言 */
+    "comments.loading": { zh: "正在翻找留言…", en: "Loading comments…" },
+    "comments.anonymous": { zh: "匿名读者", en: "Anonymous" },
+    "comments.pinned": { zh: "置顶 · ", en: "Pinned · " },
+    "comments.reply": { zh: "Edward 回复 · ", en: "Edward replied · " },
+    "comments.delete": { zh: "删除这条留言", en: "Delete comment" },
+    "comments.deleteConfirm": { zh: "确定删除这条留言吗？删除后无法恢复。", en: "Delete this comment permanently?" },
+    "comments.deleting": { zh: "正在删除…", en: "Deleting…" },
+    "comments.deleted": { zh: "留言已删除。", en: "Comment deleted." },
+    "comments.deleteFailed": { zh: "删除失败，请稍后再试。", en: "Unable to delete this comment. Try again later." },
+    "comments.empty": { zh: "还没有留言。你可以成为第一个在这里留下回声的人。", en: "No comments yet. Be the first to write one." },
+    "comments.loadFailed": { zh: "留言暂时没有加载出来。请确认站点已部署 Cloudflare Pages，并已绑定 D1。", en: "Comments could not be loaded." },
+    "comments.unavailable": { zh: "留言暂时没有加载出来。请通过 Cloudflare Pages 或 Local Studio 访问这个页面。", en: "Comments are unavailable. Try again later." },
+    "comments.dbMissing": { zh: "评论数据库还没有连接。请在 Cloudflare Pages 中绑定 D1，并执行 schema.sql。", en: "The comments database is not connected." },
+    "comments.retry": { zh: "重试", en: "Try again" },
+    "comments.missingSlug": { zh: "这篇文章缺少 slug，暂时无法加载留言。", en: "This post is missing its identifier." },
+    "comments.localPreview": { zh: "本地模拟模式 · 留言只保存在这台电脑上。", en: "Local preview · Comments stay on this computer." },
+    "comments.storedInD1": { zh: "评论保存在 Cloudflare D1 数据库。", en: "Comments are stored in Cloudflare D1." },
+    "comments.httpError": { zh: "请求失败（HTTP ", en: "Request failed (HTTP " },
+    "comments.httpErrorEnd": { zh: "）", en: ")" },
+    "comments.formEmpty": { zh: "名字和留言内容都不能为空。", en: "Enter both a name and a comment." },
+    "comments.received": { zh: "留言已收到。", en: "Comment received." },
+    "comments.posting": { zh: "正在发表…", en: "Posting…" },
+    "comments.posted": { zh: "留言已发表，谢谢你的回声。", en: "Thanks for your comment." },
+    "comments.postFailed": { zh: "发表失败，请稍后再试。", en: "Unable to post. Please try again." },
+    "comments.rateLimited": { zh: "留言太频繁了，请稍后再试。", en: "Please wait a minute before posting again." },
+
+    /* 图片灯箱 */
+    "lightbox.label": { zh: "照片浏览", en: "Photographs" },
+    "lightbox.close": { zh: "关闭 ×", en: "Close ×" },
+    "lightbox.zoom": { zh: "放大 ", en: "Zoom " },
+
+    /* 四季切换 */
+    "season.spring": { zh: "春", en: "Spring" },
+    "season.summer": { zh: "夏", en: "Summer" },
+    "season.autumn": { zh: "秋", en: "Autumn" },
+    "season.winter": { zh: "冬", en: "Winter" },
+    "season.auto": { zh: " · 自动", en: " · Auto" },
+    "season.title": { zh: "切换四季 · 冬季之后恢复自动", en: "Switch season · after winter return to automatic" }
+  };
+
+  /* 语言取自 <html lang>，与页面渲染语言保持一致。 */
+  function lang() {
+    var value = (document.documentElement.getAttribute("lang") || "").toLowerCase();
+    return value.indexOf("en") === 0 ? "en" : "zh";
+  }
+
+  function t(key) {
+    var entry = DICT[key];
+    if (!entry) return key;
+    return entry[lang()];
+  }
+
+  return { dict: DICT, t: t, lang: lang };
+})();

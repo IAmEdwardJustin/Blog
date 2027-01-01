@@ -1,5 +1,16 @@
 # HANDOFF — Edward's Notes
 
+## V2.9 · CI、长缓存、图片流水线、双语文案字典与私稿室加密备份
+
+> 状态：**本轮已获作者批准推送上线**。基线为 `fcf28c8`（V2.8），本次提交包含下述全部改动。`static/images/*-w*.webp` 与新目录 `.github/`、`tools/` 必须随源码一起提交，缺少变体时页面会自动退回 JPG。
+
+- **CI**：`.github/workflows/ci.yml`。依次执行 Python 编译、11 个 JS 的 `node --check`、`node tools/check_i18n.js`、`python build.py`、`python tools/check_site.py dist`。目的是让语法或构建错误在进入 main 之前失败，而不是等 Pages 构建失败。**推送后才生效。**
+- **长缓存**：`build.py` 按实际指纹文件名动态生成 `_headers`。`style / main / i18n / search` 的指纹文件为一年 `immutable`；`/static/images/*` 一天；`/static/vendor/*` 30 天；`/static/*` 仍一小时。Cloudflare 是后续规则覆盖前者，新增规则时不要把 `/static/*` 放到具体规则后面。`dist/static/` 里仍保留未指纹的 `style.css`、`main.js`、`i18n.js` 供 Studio 预览与旧引用使用。
+- **图片流水线**：`tools/make_image_variants.py` 是**本机开发工具**，用 Pillow 生成 `<stem>-w480/960/1440.webp`，**不参与构建**，因此 `requirements.txt` 仍只有 markdown，Pages 不需要 Pillow。`build.py` 只用标准库解析图片头取宽高、发现同名变体，输出 `<picture><source type="image/webp" srcset=...><img src=原图 width height>`。已覆盖首页 hero、关于区静物、卡片封面、文章封面、正文图片与摄影相册。新增或替换原图后重跑该脚本并提交新变体；没有变体的图片会自动退回单张 `<img>`。`static/style.css` 的首字下沉规则已补 `:has(> picture)`。
+- **双语文案字典**：`static/i18n.js`（90 条，`window.JournalI18n`）与 `studio/i18n.js`（3 条，`window.StudioI18n`）。前台按 `<html lang>` 选语言，后台由调用方显式传 `isEnglish`。`static/main.js` 的 67 处中英三元已全部改写为 `i18n.t("ns.key")`，文案逐字未变（多重集合校验）。**Studio 的 manager/console/desk 目前是中文单语**，没有英文文案可抽，不要误以为漏做。新增文案时两个语言必须同时补齐，`node tools/check_i18n.js` 会拦住只有一种语言的键和不存在的键。
+- **私稿室加密备份**：私稿室面板内新增「加密备份 / 恢复加密备份」。`.enbx` 容器 = `ENBX1` + 版本 + 算法 + iterations + salt + iv + AES-256-CBC 密文 + HMAC-SHA256 标签；KDF 为 PBKDF2-HMAC-SHA256 20 万次派生 64 字节，认证方式为 encrypt-then-MAC 且先验标签再解密。AES 走 Windows CNG（`bcrypt.dll`），**不用 DPAPI**，所以凭口令可跨机恢复。备份写入 `%LOCALAPPDATA%\EdwardNotes\Backups`；恢复只解压到同级的 `Manuscripts-restored-<时间戳>`，**绝不覆盖现有私稿室**，也不会自动并入私稿列表，需要手动移动。口令至少 12 字符且不可找回，忘记即永久无法恢复。仅 Windows 可用；非 Windows 会给出中文错误。
+- **本轮已知边界**：CI 未在 GitHub 上实际运行过；`_headers` 未在 Cloudflare 上验证；加密恢复只做过同机不同目录的往返，未做真实跨机；私稿室当前为空，全部测试用临时目录；灯箱与四季控件只用选择器分析确认 `<picture>` 内的 `img` 仍可命中，未做实体交互回归。
+
 ## V2.8 · 私稿室、电子书、启动器与四季
 
 - 「私稿室」是独立、本机明文的双语编辑区，目录为 Windows 用户的 %LOCALAPPDATA%\EdwardNotes\Manuscripts。它不进入网站 Git、构建、普通 ZIP 备份、排期或公开列表。请自行安全备份该目录。带标题的私稿停笔约 3 秒自动保存，Ctrl+S 手动保存。历史版本可另存，包含图片的历史会占用额外磁盘空间。
@@ -75,7 +86,7 @@
 5. 首页按 / 搜索，可组合正文关键词并按标签筛选，按发布时间或字数排序。卡片和列表偏好保存在当前浏览器。
 
 
-最后更新：2026-12-31（Asia/Shanghai）
+最后更新：2027-01-01（Asia/Shanghai）
 
 ## 原交接记录（以下为首次上线前的历史状态，当前配置以文首为准）
 

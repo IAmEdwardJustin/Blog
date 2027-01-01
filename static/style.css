@@ -3585,7 +3585,7 @@ mjx-assistive-mml {position:absolute!important;clip-path:inset(50%)!important;cl
 .prose {font-size:calc(clamp(17px,1.38vw,19px) + var(--reader-step,0px));line-height:1.95;line-break:strict}
 .prose.read-sans {font-family:var(--sans)}
 .prose > p:first-of-type:has(> em:only-child)::first-letter,
-.prose > p:first-of-type:has(> img)::first-letter {float:none;font:inherit;margin:0;color:inherit}
+.prose > p:first-of-type:has(> img)::first-letter,.prose > p:first-of-type:has(> picture)::first-letter {float:none;font:inherit;margin:0;color:inherit}
 .prose > p:first-of-type:has(> em:only-child) {font-size:.9em;color:var(--ink-soft)}
 .prose img {display:block;border-radius:9px;margin-bottom:1.5em}
 .prose h2:first-of-type {margin-top:1.4em}

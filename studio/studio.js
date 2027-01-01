@@ -842,9 +842,9 @@
     els.titleInput.value = draft.title;
     els.summaryInput.value = draft.summary;
     els.editor.value = draft.content;
-    els.titleInput.placeholder = english ? "English title" : "给这篇文章一个标题";
-    els.summaryInput.placeholder = english ? "Optional English summary" : "一两句话，说明这篇文章在讲什么。";
-    els.editor.placeholder = english ? "Write here or import an English draft. Leave blank to show the Chinese original." : "从这里开始写，留空时会展示英文原文。";
+    els.titleInput.placeholder = StudioI18n.t("editor.title.placeholder", english);
+    els.summaryInput.placeholder = StudioI18n.t("editor.summary.placeholder", english);
+    els.editor.placeholder = StudioI18n.t("editor.content.placeholder", english);
     els.editor.lang = english ? "en" : "zh-CN";
     $("[data-import-en]").hidden = !english;
     $$("[data-edition]").forEach(function (b) {

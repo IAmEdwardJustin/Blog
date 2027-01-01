@@ -1,12 +1,14 @@
 """Offline interchange and opt-in private manuscripts. No public build dependency."""
 import base64
 import hashlib
+import hmac
 import html
 import io
 import json
 import os
 import re
 import secrets
+import shutil
 import uuid
 import zipfile
 from datetime import datetime, timezone
@@ -23,6 +25,16 @@ VAULT = Path(os.environ.get("LOCALAPPDATA", Path.home()/".local/share"))/"Edward
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
 LIMIT = 8*1024*1024
+
+# 加密备份容器 ENBX1 的参数。格式一旦发布就不要改，只用版本号区分。
+BACKUP_MAGIC = b"ENBX1"
+BACKUP_VERSION = 1
+BACKUP_ALGORITHM = 1          # 1 = PBKDF2-HMAC-SHA256 + AES-256-CBC + HMAC-SHA256
+BACKUP_ITERATIONS = 200_000   # PBKDF2 迭代次数
+BACKUP_MIN_PASSPHRASE = 12    # 口令最少字符数
+BACKUP_SUFFIX = ".enbx"
+BACKUP_MAX_BYTES = 512*1024**2  # 私稿室与解压结果的体积上限，避免内存被吃光
+RESTORE_PREFIX = "Manuscripts-restored-"
 
 
 def image_type(raw):
@@ -247,8 +259,292 @@ def epub(data):
     return dict(data=base64.b64encode(buf.getvalue()).decode(),missing=book.missing)
 
 
+# ---------------------------------------------------------------------------
+# 加密备份与恢复（Windows CNG + 标准库；明文 ZIP 只在内存里存在）
+#
+# 容器 ENBX1 字节布局（多字节整数均为大端）：
+#   magic      5 字节   b"ENBX1"
+#   版本       1 字节   BACKUP_VERSION
+#   算法       1 字节   BACKUP_ALGORITHM
+#   迭代次数   4 字节   PBKDF2 次数
+#   盐         16 字节  os.urandom
+#   IV         16 字节  os.urandom
+#   密文       16 字节对齐的 AES-256-CBC/PKCS#7 数据（内容是内存 ZIP）
+#   HMAC       32 字节  HMAC-SHA256(mac_key, 前 43 字节 + 密文)
+# 前 43 字节（magic 到 IV）作为附加认证数据，encrypt-then-MAC。
+# ---------------------------------------------------------------------------
+_CNG = None
+
+
+def _vault():
+    """私稿室目录，顺手做一次符号链接与仓库内路径校验。"""
+    if VAULT.resolve()!=VAULT or VAULT.is_relative_to(ROOT):
+        raise m.Error("私稿目录异常")
+    return VAULT
+
+
+def _passphrase(data):
+    """取出并检查口令。任何错误信息都不得包含口令本身。"""
+    value=data.get("passphrase")
+    if not isinstance(value,str) or not value:
+        raise m.Error("请先填写备份口令")
+    if not value.strip():
+        raise m.Error("口令不能只有空白字符")
+    if len(value)<BACKUP_MIN_PASSPHRASE:
+        raise m.Error(f"口令至少需要 {BACKUP_MIN_PASSPHRASE} 个字符")
+    if len(value)>1024:
+        raise m.Error("口令过长，请控制在 1024 个字符以内")
+    return value
+
+
+def _cng():
+    """按需加载 bcrypt.dll。非 Windows 或加载失败时给中文错误，不抛栈。"""
+    global _CNG
+    if _CNG is not None:
+        return _CNG
+    if os.name!="nt":
+        raise m.Error("加密备份仅支持 Windows：当前系统没有 CNG（bcrypt.dll）")
+    try:
+        import ctypes
+        from ctypes import wintypes
+        dll=ctypes.WinDLL("bcrypt.dll")
+
+        def proto(name,args):
+            fn=getattr(dll,name)
+            fn.argtypes,fn.restype=args,ctypes.c_long
+            return fn
+
+        class Cng:
+            pass
+
+        cng=Cng()
+        cng.ctypes,cng.wintypes,cng.dll=ctypes,wintypes,dll
+        ptr=ctypes.POINTER(ctypes.c_void_p)
+        cng.open=proto("BCryptOpenAlgorithmProvider",[ptr,ctypes.c_wchar_p,ctypes.c_wchar_p,wintypes.ULONG])
+        cng.set=proto("BCryptSetProperty",[ctypes.c_void_p,ctypes.c_wchar_p,ctypes.c_char_p,wintypes.ULONG,wintypes.ULONG])
+        cng.key=proto("BCryptGenerateSymmetricKey",[ctypes.c_void_p,ptr,ctypes.c_void_p,wintypes.ULONG,ctypes.c_char_p,wintypes.ULONG,wintypes.ULONG])
+        crypt=[ctypes.c_void_p,ctypes.c_char_p,wintypes.ULONG,ctypes.c_void_p,ctypes.c_void_p,wintypes.ULONG,ctypes.c_void_p,wintypes.ULONG,ctypes.POINTER(wintypes.ULONG),wintypes.ULONG]
+        cng.encrypt=proto("BCryptEncrypt",crypt)
+        cng.decrypt=proto("BCryptDecrypt",crypt)
+        cng.free=proto("BCryptDestroyKey",[ctypes.c_void_p])
+        cng.close=proto("BCryptCloseAlgorithmProvider",[ctypes.c_void_p,wintypes.ULONG])
+    except (AttributeError,ImportError,OSError,ValueError) as exc:
+        raise m.Error("无法加载 Windows CNG（bcrypt.dll），暂时不能加密备份") from exc
+    _CNG=cng
+    return cng
+
+
+def _aes_cbc(key,iv,data,encrypt):
+    """AES-256-CBC + PKCS#7。句柄一律在 finally 里关闭。"""
+    cng=_cng()
+    ctypes,wintypes=cng.ctypes,cng.wintypes
+    if len(key) not in (16,24,32) or len(iv)!=16 or (not encrypt and (not data or len(data)%16)):
+        raise m.Error("加密参数异常，已停止")
+    state=ctypes.c_void_p()
+    secret=ctypes.c_void_p()
+    if cng.open(ctypes.byref(state),"AES",None,0):
+        raise m.Error("无法初始化 Windows 加密算法")
+    try:
+        mode="ChainingModeCBC".encode("utf-16-le")+b"\0\0"
+        if cng.set(state,"ChainingMode",mode,len(mode),0):
+            raise m.Error("无法启用 AES-CBC 模式")
+        if cng.key(state,ctypes.byref(secret),None,0,key,len(key),0):
+            raise m.Error("无法创建加密密钥")
+        try:
+            if cng.set(secret,"IV",iv,16,0):
+                raise m.Error("无法设置加密向量")
+            out=ctypes.create_string_buffer(len(data)+16)
+            used=wintypes.ULONG()
+            call=cng.encrypt if encrypt else cng.decrypt
+            if call(secret,data,len(data),None,None,0,out,len(out),ctypes.byref(used),1):
+                raise m.Error("无法完成加密，请重试" if encrypt else "备份口令错误或备份文件已损坏")
+            return out.raw[:used.value]
+        finally:
+            cng.free(secret)
+    finally:
+        cng.close(state,0)
+
+
+def _derive(passphrase,salt,iterations):
+    material=hashlib.pbkdf2_hmac("sha256",passphrase.encode("utf-8"),salt,iterations,64)
+    return material[:32],material[32:]
+
+
+def backup_encrypted(data):
+    """把整个私稿室打包成内存 ZIP，加密后写到 Backups。明文 ZIP 不落盘。"""
+    passphrase=_passphrase(data)
+    _cng()
+    vault=_vault()
+    folder=vault.parent/"Backups"
+    if not vault.is_dir():
+        raise m.Error("本机私稿目录不存在，没有可备份的内容")
+    entries=[]
+    total=0
+    for path in sorted(vault.rglob("*")):
+        if path.is_symlink() or not path.is_file() or path.resolve()!=path:
+            continue
+        rel=path.relative_to(vault)
+        if rel.is_absolute() or any(part in ("","..") for part in rel.parts):
+            raise m.Error("私稿目录内存在异常路径，已停止备份")
+        raw=path.read_bytes()
+        total+=len(raw)
+        if total>BACKUP_MAX_BYTES:
+            raise m.Error("私稿总量超过 512 MB，请先清理大图再加密备份")
+        entries.append((rel.as_posix(),raw))
+    if not entries:
+        raise m.Error("私稿目录为空，没有可备份的内容")
+    plain=io.BytesIO()
+    with zipfile.ZipFile(plain,"w",zipfile.ZIP_DEFLATED) as archive:
+        for name,raw in entries:
+            archive.writestr(name,raw)
+    salt,iv=os.urandom(16),os.urandom(16)
+    enc_key,mac_key=_derive(passphrase,salt,BACKUP_ITERATIONS)
+    cipher=_aes_cbc(enc_key,iv,plain.getvalue(),True)
+    header=BACKUP_MAGIC+bytes([BACKUP_VERSION,BACKUP_ALGORITHM])+BACKUP_ITERATIONS.to_bytes(4,"big")+salt
+    tag=hmac.new(mac_key,header+iv+cipher,hashlib.sha256).digest()
+    blob=header+iv+cipher+tag
+    stamp=datetime.now().strftime("%Y%m%d-%H%M%S")
+    target=folder/("EdwardNotes-vault-"+stamp+BACKUP_SUFFIX)
+    number=2
+    while target.exists():
+        target=folder/("EdwardNotes-vault-"+stamp+"-"+str(number)+BACKUP_SUFFIX)
+        number+=1
+    m.write(target,blob)
+    return dict(ok=True,path=str(target),files=len(entries),bytes=len(blob))
+
+
+def list_encrypted(data=None):
+    """列出 Backups 目录里可恢复的 .enbx，新的在前。"""
+    folder=_vault().parent/"Backups"
+    items=[]
+    if folder.is_dir():
+        found=[p for p in folder.glob("*"+BACKUP_SUFFIX)
+               if p.is_file() and not p.is_symlink() and p.resolve()==p
+               and re.fullmatch(r"EdwardNotes-vault-[\w.-]+\.enbx",p.name)]
+        for path in sorted(found,key=lambda p:p.stat().st_mtime,reverse=True):
+            info=path.stat()
+            items.append(dict(path=str(path),name=path.name,size=info.st_size,
+                              modified=datetime.fromtimestamp(info.st_mtime).isoformat(timespec="seconds")))
+    return dict(ok=True,backups=items)
+
+
+def _restore_target(vault):
+    """恢复目标只能是由私稿室目录派生的 Manuscripts-restored-<时间戳>。"""
+    folder=vault.parent
+    folder.mkdir(parents=True,exist_ok=True)
+    if folder.is_symlink() or folder.resolve()!=folder:
+        raise m.Error("私稿目录异常，已停止恢复")
+    stamp=datetime.now().strftime("%Y%m%d-%H%M%S")
+    target=folder/(RESTORE_PREFIX+stamp)
+    number=2
+    while target.exists() or target.is_symlink():
+        target=folder/(RESTORE_PREFIX+stamp+"-"+str(number))
+        number+=1
+    if target==vault or target.name==vault.name or target.parent!=folder or target.resolve()!=target:
+        raise m.Error("恢复目标目录异常，已停止恢复")
+    return target
+
+
+def restore_encrypted(data):
+    """解密所选备份，解压到新的 Manuscripts-restored-* 目录，绝不覆盖现有私稿室。"""
+    passphrase=_passphrase(data)
+    _cng()
+    vault=_vault()
+    folder=vault.parent/"Backups"
+    source=data.get("path")
+    if source:
+        if not isinstance(source,str) or not source.strip():
+            raise m.Error("备份路径无效")
+        try:
+            candidate=Path(source)
+        except (OSError,ValueError) as exc:
+            raise m.Error("备份路径无效") from exc
+        path=candidate if candidate.is_absolute() else folder/candidate
+    elif folder.is_dir():
+        found=[p for p in folder.glob("*"+BACKUP_SUFFIX) if p.is_file() and not p.is_symlink()]
+        if not found:
+            raise m.Error("备份目录里还没有 .enbx 文件")
+        path=max(found,key=lambda p:p.stat().st_mtime)
+    else:
+        raise m.Error("找不到可恢复的加密备份（.enbx）")
+    path=path.resolve()
+    if path.suffix.lower()!=BACKUP_SUFFIX or not path.is_file():
+        raise m.Error("找不到可恢复的加密备份（.enbx）")
+    head=len(BACKUP_MAGIC)+1+1+4+16
+    if not head+16+16+32<=path.stat().st_size<=2*BACKUP_MAX_BYTES+4096:
+        raise m.Error("备份文件不完整或体积异常，无法恢复")
+    blob=path.read_bytes()
+    if blob[:len(BACKUP_MAGIC)]!=BACKUP_MAGIC:
+        raise m.Error("这不是 Edward's Notes 的加密备份文件")
+    version=blob[len(BACKUP_MAGIC)]
+    algorithm=blob[len(BACKUP_MAGIC)+1]
+    if version!=BACKUP_VERSION or algorithm!=BACKUP_ALGORITHM:
+        raise m.Error("该备份的版本或算法不受支持")
+    iterations=int.from_bytes(blob[len(BACKUP_MAGIC)+2:len(BACKUP_MAGIC)+6],"big")
+    if not 10_000<=iterations<=2_000_000:
+        raise m.Error("备份文件的密钥参数异常，可能已损坏")
+    salt=blob[len(BACKUP_MAGIC)+6:head]
+    iv=blob[head:head+16]
+    cipher=blob[head+16:-32]
+    tag=blob[-32:]
+    if not cipher or len(cipher)%16:
+        raise m.Error("备份文件已损坏（密文长度异常）")
+    enc_key,mac_key=_derive(passphrase,salt,iterations)
+    if not hmac.compare_digest(hmac.new(mac_key,blob[:head+16]+cipher,hashlib.sha256).digest(),tag):
+        raise m.Error("备份口令错误或备份文件已损坏")
+    plain=_aes_cbc(enc_key,iv,cipher,False)
+    try:
+        archive=zipfile.ZipFile(io.BytesIO(plain))
+    except zipfile.BadZipFile as exc:
+        raise m.Error("备份内容已损坏，无法解压") from exc
+    with archive:
+        members=archive.infolist()
+        if not members or len(members)>20000:
+            raise m.Error("备份内容条目异常，已停止恢复")
+        plans=[]
+        seen=set()
+        total=0
+        for info in members:
+            name=info.filename
+            parts=PurePosixPath(name).parts
+            if (not name or "\\" in name or name.startswith("/") or re.match(r"[A-Za-z]:",name)
+                    or "" in parts or ".." in parts or info.flag_bits&1):
+                raise m.Error("备份内容包含不安全路径，已停止恢复")
+            if info.is_dir():
+                continue
+            if name.casefold() in seen:
+                raise m.Error("备份内容存在重复条目，已停止恢复")
+            seen.add(name.casefold())
+            total+=info.file_size
+            if total>BACKUP_MAX_BYTES:
+                raise m.Error("备份解压后超过 512 MB，已停止恢复")
+            plans.append((name,info))
+        if not plans:
+            raise m.Error("备份里没有可恢复的文件")
+        target=_restore_target(vault)
+        root=target.resolve()
+        written=0
+        try:
+            target.mkdir(parents=True,exist_ok=False)
+            for name,info in plans:
+                dest=target/name
+                if dest.is_symlink() or not dest.resolve().is_relative_to(root):
+                    raise m.Error("备份内容包含不安全路径，已停止恢复")
+                m.write(dest,archive.read(info))
+                written+=1
+        except BaseException:
+            shutil.rmtree(target,ignore_errors=True)
+            raise
+    return dict(ok=True,target=str(target),files=written)
+
+
+ENCRYPTED_ACTIONS={"backup-encrypted":backup_encrypted,
+                   "restore-encrypted":restore_encrypted,
+                   "list-encrypted":list_encrypted}
+
+
 def handle(data,studio):
-    op=data.get("op")
+    op=data.get("op") or data.get("action")
     if op=="epub":
         return epub(data)
     if op=="docx":
@@ -258,6 +554,13 @@ def handle(data,studio):
             raise m.Error("无法解析 DOCX，请使用未加密的标准 Word 文档")
     if VAULT.resolve()!=VAULT or VAULT.is_relative_to(ROOT):
         raise m.Error("私稿目录异常")
+    if op in ENCRYPTED_ACTIONS:
+        try:
+            return ENCRYPTED_ACTIONS[op](data)
+        except m.Error:
+            raise
+        except (OSError,ValueError,MemoryError,OverflowError) as exc:
+            raise m.Error("加密备份操作失败，请检查备份目录权限与磁盘空间") from exc
     if op=="list":
         entries=[]
         for file in sorted(VAULT.glob("*.json"),key=lambda f:f.stat().st_mtime,reverse=True):

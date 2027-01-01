@@ -1,4 +1,7 @@
 /* Edward's Notes — native interactions. No dependencies. */
+/* 双语文案统一放在 static/i18n.js（window.JournalI18n），须在本文件之前加载。 */
+/* 万一字典缺失，退化为直接返回键名，避免整站脚本在这里中断。 */
+var i18n = window.JournalI18n || { dict: {}, t: function (key) { return key; }, lang: function () { return "zh"; } };
 (function () {
   "use strict";
 
@@ -14,7 +17,7 @@
   updateCopyrightYear();
   window.addEventListener("pageshow", updateCopyrightYear);
   document.addEventListener("visibilitychange", updateCopyrightYear);
-  var english = root.lang === "en";
+  var english = i18n.lang() === "en";
   var switcher = document.querySelector(".lang-switch");
   if (switcher) {
     function updateLanguageLink() {
@@ -58,9 +61,9 @@
     themeButtons.forEach(function (button) {
       button.setAttribute(
         "aria-label",
-        theme === "dark" ? (english ? "Switch to light mode" : "切换到浅色主题") : (english ? "Switch to dark mode" : "切换到深色主题")
+        theme === "dark" ? i18n.t("theme.switchToLight") : i18n.t("theme.switchToDark")
       );
-      button.setAttribute("title", theme === "dark" ? (english ? "Light theme" : "浅色主题") : (english ? "Dark theme" : "深色主题"));
+      button.setAttribute("title", theme === "dark" ? i18n.t("theme.light") : i18n.t("theme.dark"));
     });
   }
 
@@ -114,7 +117,7 @@
     body.classList.remove("nav-open");
     if (navToggle) {
       navToggle.setAttribute("aria-expanded", "false");
-      navToggle.setAttribute("aria-label", (english ? "Open menu" : "打开导航"));
+      navToggle.setAttribute("aria-label", i18n.t("menu.open"));
     }
   }
 
@@ -124,7 +127,7 @@
       header.classList.toggle("nav-open", open);
       body.classList.toggle("nav-open", open);
       navToggle.setAttribute("aria-expanded", String(open));
-      navToggle.setAttribute("aria-label", open ? (english ? "Close menu" : "关闭导航") : (english ? "Open menu" : "打开导航"));
+      navToggle.setAttribute("aria-label", open ? i18n.t("menu.close") : i18n.t("menu.open"));
     });
   }
 
@@ -218,7 +221,7 @@
         }
       });
       years.forEach(function (year) { year.hidden = !visibleYears.has(year.textContent); });
-      $("[data-archive-count]").textContent = count + (english ? (count === 1 ? " post" : " posts") : " 篇");
+      $("[data-archive-count]").textContent = count + (count === 1 ? i18n.t("archive.countOne") : i18n.t("archive.countMany"));
       $("[data-archive-empty]").hidden = count > 0;
       rememberList({archive:archiveSearch.value});
     }
@@ -264,7 +267,7 @@
     let onlySaved=false;
     function showFav(){
       const total=cards.filter(c=>recall("saved:"+c.dataset.slug)).length;
-      fav.textContent=(onlySaved?"★ ":"☆ ")+(english?"Saved ":"收藏 ")+total;
+      fav.textContent=(onlySaved?"★ ":"☆ ")+i18n.t("listing.favSaved")+total;
       fav.setAttribute("aria-pressed",String(onlySaved));
     }
     fav.onclick=()=>{onlySaved=!onlySaved;syncFilters();};
@@ -356,10 +359,10 @@
       });
 
       if (resultCount) {
-        resultCount.textContent = visible + (english ? (visible === 1 ? " post" : " posts") : " 篇文章");
+        resultCount.textContent = visible + (visible === 1 ? i18n.t("search.countOne") : i18n.t("search.countMany"));
       }
-      if (query && indexState === "loading") resultCount.textContent = english ? "Searching…" : "正在搜索…";
-      if (query && indexState === "error") resultCount.textContent += english ? " · Full text unavailable" : " · 全文索引未加载";
+      if (query && indexState === "loading") resultCount.textContent = i18n.t("search.searching");
+      if (query && indexState === "error") resultCount.textContent += i18n.t("search.fullTextUnavailable");
       if (noResults) {
         noResults.hidden = visible !== 0 || cards.length === 0 || indexState === "loading";
       }
@@ -452,8 +455,8 @@
     var button = document.createElement("button");
     button.type = "button";
     button.className = "code-copy";
-    button.innerHTML = copyIcon + (english ? "<span>Copy</span>" : "<span>复制</span>");
-    button.setAttribute("aria-label", (english ? "Copy code" : "复制代码"));
+    button.innerHTML = copyIcon + "<span>" + i18n.t("code.copy") + "</span>";
+    button.setAttribute("aria-label", i18n.t("code.copyLabel"));
     pre.appendChild(button);
 
     var resetTimer;
@@ -461,11 +464,11 @@
       var text = code.textContent || "";
       function showCopied(success) {
         button.classList.toggle("is-copied", success);
-        button.innerHTML = (success ? checkIcon : copyIcon) + "<span>" + (success ? (english ? "Copied" : "已复制") : (english ? "Copy failed" : "复制失败")) + "</span>";
+        button.innerHTML = (success ? checkIcon : copyIcon) + "<span>" + (success ? i18n.t("code.copied") : i18n.t("code.copyFailed")) + "</span>";
         window.clearTimeout(resetTimer);
         resetTimer = window.setTimeout(function () {
           button.classList.remove("is-copied");
-          button.innerHTML = copyIcon + (english ? "<span>Copy</span>" : "<span>复制</span>");
+          button.innerHTML = copyIcon + "<span>" + i18n.t("code.copy") + "</span>";
         }, 1800);
       }
 
@@ -496,7 +499,7 @@
     var anchor = document.createElement("a");
     anchor.className = "heading-anchor";
     anchor.href = "#" + heading.id;
-    anchor.setAttribute("aria-label", (english ? "Link to this section" : "链接到这一节"));
+    anchor.setAttribute("aria-label", i18n.t("heading.link"));
     anchor.textContent = "#";
     heading.appendChild(anchor);
   });
@@ -537,7 +540,7 @@
         link.hidden=recall("notes-remember")===false||!(saved?.percent>0&&saved.percent<100);
         if(!link.hidden){
           link.href=$(".folio-open",book).href+"#resume";
-          link.textContent=(english?"Continue · ":"继续阅读 · ")+saved.percent+"%";
+          link.textContent=i18n.t("shelf.continue")+saved.percent+"%";
         }
       }
     }
@@ -556,7 +559,7 @@
       var saved = card && recall(key);
       if (recall("notes-remember") === false || !saved || !(saved.percent > 0 && saved.percent < 100)) return;
       recent.href = card.href + "#resume";
-      $("[data-recent-label]").textContent = english ? "Continue" : "继续阅读";
+      $("[data-recent-label]").textContent = i18n.t("recent.continue");
       $("[data-recent-title]").textContent = $(".card-title", card).textContent;
       $("[data-recent-progress]").textContent = saved.percent + "%";
       recent.hidden = false;
@@ -567,13 +570,14 @@
   }
 
   if (prose && article && !isPreview) {
-    const labels = english
-      ? {start:"Start reading", resume:"Continue", menu:"Reading options", contents:"Contents", size:"Text size",
-         face:"Typeface", serif:"Serif", sans:"Sans", close:"Close", clear:"Clear position", settings:"Display",
-         smaller:"Smaller", larger:"Larger", normal:"Reset", bookmark:"Saved on this device", stop:"Stop saving", enable:"Save progress"}
-      : {start:"开始阅读",resume:"继续阅读",menu:"阅读设置",contents:"目录",size:"正文字号",
-         face:"字体",serif:"宋体",sans:"黑体",close:"关闭",clear:"清除进度",settings:"阅读",
-         smaller:"减小字号",larger:"增大字号",normal:"恢复默认",bookmark:"进度仅保存在本机",stop:"关闭记录",enable:"记住进度"};
+    const labels = {
+      start: i18n.t("reader.start"), resume: i18n.t("reader.resume"), menu: i18n.t("reader.menu"),
+      contents: i18n.t("reader.contents"), size: i18n.t("reader.size"), face: i18n.t("reader.face"),
+      serif: i18n.t("reader.serif"), sans: i18n.t("reader.sans"), close: i18n.t("reader.close"),
+      clear: i18n.t("reader.clear"), settings: i18n.t("reader.settings"),
+      smaller: i18n.t("reader.smaller"), larger: i18n.t("reader.larger"), normal: i18n.t("reader.normal"),
+      bookmark: i18n.t("reader.bookmark"), stop: i18n.t("reader.stop"), enable: i18n.t("reader.enable")
+    };
     const key = positionKey(article.dataset.post, prose.lang);
     const longPost = prose.children.length>0;
     let tracking = longPost && recall("notes-remember") !== false;
@@ -652,7 +656,7 @@
       for(const step of [-1,1]){
         const b=document.createElement("button");
         b.type="button";
-        b.textContent=step<0?(english?"← Previous":"← 上一章"):(english?"Next →":"下一章 →");
+        b.textContent=step<0?i18n.t("reader.chapterPrevious"):i18n.t("reader.chapterNext");
         b.onclick=()=>{
           const h=chapters[Number(b.dataset.chapter)];
           if(!h)return;
@@ -675,7 +679,7 @@
         b.dataset.chapter=n;
         b.disabled=!chapters[n];
         b.title=chapters[n]?.textContent||"";
-        if(i)b.textContent=currentChapter<0?(english?"First chapter →":"第一章 →"):(english?"Next →":"下一章 →");
+        if(i)b.textContent=currentChapter<0?i18n.t("reader.chapterFirst"):i18n.t("reader.chapterNext");
       });
       dialog.showModal();
 
@@ -688,9 +692,9 @@
     star.type="button";
     function reflectSaved(){
       const yes=!!recall(saveKey);
-      star.textContent=yes?(english?"★ Saved":"★ 已收藏"):(english?"☆ Save":"☆ 收藏");
+      star.textContent=yes?i18n.t("reader.saved"):i18n.t("reader.save");
       star.setAttribute("aria-pressed",String(yes));
-      star.title=english?"Stored in this browser":"仅保存在当前浏览器";
+      star.title=i18n.t("reader.saveHint");
     }
     star.onclick=()=>{storeLocal(saveKey,recall(saveKey)?null:true);reflectSaved();};
     actions.append(star);reflectSaved();
@@ -752,10 +756,10 @@
         b.onclick=()=>{options[key]=index;layout(true);};
       });
     }
-    preference("leading",english?"Spacing":"行距",["1.7","1.95","2.2"]);
-    preference("width",english?"Width":"版心",english?["Slim","Book","Wide"]:["窄","标准","宽"]);
-    preference("paper",english?"Page":"纸色",english?["Ivory","White","Sage","Dark"]:["米白","雪白","青绿","夜间"]);
-    preference("focus",english?"Focus":"沉浸",english?["Off","On"]:["关","开"]);
+    preference("leading",i18n.t("reader.spacing"),["1.7","1.95","2.2"]);
+    preference("width",i18n.t("reader.width"),[i18n.t("reader.widthSlim"),i18n.t("reader.widthBook"),i18n.t("reader.widthWide")]);
+    preference("paper",i18n.t("reader.page"),[i18n.t("reader.paperIvory"),i18n.t("reader.paperWhite"),i18n.t("reader.paperSage"),i18n.t("reader.paperDark")]);
+    preference("focus",i18n.t("reader.focus"),[i18n.t("reader.focusOff"),i18n.t("reader.focusOn")]);
     function layout(persist) {
       const inset=(header?.offsetHeight||0)+16;
       const point=persist && prose.getBoundingClientRect().top<=inset ? pointAt(inset):null;
@@ -984,7 +988,7 @@
       var top = document.createElement("header");
       top.className = "comment-top";
       var name = document.createElement("strong");
-      name.textContent = comment.author || (english ? "Anonymous" : "匿名读者");
+      name.textContent = comment.author || i18n.t("comments.anonymous");
       var time = document.createElement("time");
       if (comment.created_at) time.setAttribute("datetime", comment.created_at);
       time.textContent = formatCommentDate(comment.created_at);
@@ -997,11 +1001,11 @@
 
       body.appendChild(top);
       body.appendChild(text);
-      if(comment.pinned)name.prepend(english?"Pinned · ":"置顶 · ");
+      if(comment.pinned)name.prepend(i18n.t("comments.pinned"));
       if(comment.reply){
         const reply=document.createElement("blockquote");
         reply.className="author-note";
-        reply.textContent=(english?"Edward replied · ":"Edward 回复 · ")+comment.reply;
+        reply.textContent=i18n.t("comments.reply")+comment.reply;
         body.append(reply);
       }
 
@@ -1009,7 +1013,7 @@
         var remove = document.createElement("button");
         remove.type = "button";
         remove.className = "comment-delete";
-        remove.textContent = (english ? "Delete comment" : "删除这条留言");
+        remove.textContent = i18n.t("comments.delete");
         remove.addEventListener("click", function () {
           deleteComment(comment.id, article, remove);
         });
@@ -1025,7 +1029,7 @@
       if (!commentList) return;
       var empty = document.createElement("div");
       empty.className = "comment-empty";
-      empty.textContent = (english ? "No comments yet. Be the first to write one." : "还没有留言。你可以成为第一个在这里留下回声的人。");
+      empty.textContent = i18n.t("comments.empty");
       commentList.replaceChildren(empty);
     }
 
@@ -1036,11 +1040,11 @@
       var text = document.createElement("span");
       text.textContent =
         message ||
-        (english ? "Comments could not be loaded." : "留言暂时没有加载出来。请确认站点已部署 Cloudflare Pages，并已绑定 D1。");
+        i18n.t("comments.loadFailed");
       var retry = document.createElement("button");
       retry.type = "button";
       retry.className = "comment-retry";
-      retry.textContent = (english ? "Try again" : "重试");
+      retry.textContent = i18n.t("comments.retry");
       retry.addEventListener("click", loadComments);
       box.appendChild(text);
       box.appendChild(retry);
@@ -1064,7 +1068,7 @@
       if (!response.ok) {
         var apiError = new Error(
           (!english && data && (data.error || data.message)) ||
-            (english ? "Request failed (HTTP " : "请求失败（HTTP ") + response.status + (english ? ")" : "）")
+            i18n.t("comments.httpError") + response.status + i18n.t("comments.httpErrorEnd")
         );
         apiError.status = response.status;
         apiError.detail = data && data.detail;
@@ -1076,12 +1080,12 @@
     async function loadComments() {
       if (!commentList) return;
       if (!commentsSlug) {
-        renderCommentError((english ? "This post is missing its identifier." : "这篇文章缺少 slug，暂时无法加载留言。"));
+        renderCommentError(i18n.t("comments.missingSlug"));
         return;
       }
       commentList.setAttribute("aria-busy", "true");
       commentList.innerHTML =
-        '<div class="comment-loading"><span></span>' + (english ? 'Loading comments…' : '正在翻找留言…') + '</div>';
+        '<div class="comment-loading"><span></span>' + i18n.t("comments.loading") + '</div>';
       try {
         var data = await requestCommentApi(
           "/api/comments?slug=" + encodeURIComponent(commentsSlug)
@@ -1097,8 +1101,8 @@
           commentsMode.classList.toggle("is-local", data.mode === "local");
           commentsMode.textContent =
             data.mode === "local"
-              ? (english ? "Local preview · Comments stay on this computer." : "本地模拟模式 · 留言只保存在这台电脑上。")
-              : (english ? "Comments are stored in Cloudflare D1." : "评论保存在 Cloudflare D1 数据库。");
+              ? i18n.t("comments.localPreview")
+              : i18n.t("comments.storedInD1");
         }
 
         if (comments.length === 0) {
@@ -1115,8 +1119,8 @@
         setCommentCount(0);
         renderCommentError(
           error && error.status === 503
-            ? (english ? "The comments database is not connected." : "评论数据库还没有连接。请在 Cloudflare Pages 中绑定 D1，并执行 schema.sql。")
-            : (english ? "Comments are unavailable. Try again later." : "留言暂时没有加载出来。请通过 Cloudflare Pages 或 Local Studio 访问这个页面。")
+            ? i18n.t("comments.dbMissing")
+            : i18n.t("comments.unavailable")
         );
       }
     }
@@ -1125,10 +1129,10 @@
       var tokens = readCommentTokens();
       var token = tokens[String(id)];
       if (!token) return;
-      if (!window.confirm((english ? "Delete this comment permanently?" : "确定删除这条留言吗？删除后无法恢复。"))) return;
+      if (!window.confirm(i18n.t("comments.deleteConfirm"))) return;
 
       button.disabled = true;
-      setCommentStatus((english ? "Deleting…" : "正在删除…"), "");
+      setCommentStatus(i18n.t("comments.deleting"), "");
       try {
         await requestCommentApi("/api/comments", {
           method: "DELETE",
@@ -1143,11 +1147,11 @@
           setCommentCount(totalComments - 1);
           if (!totalComments) renderEmptyComments();
         }, 300);
-        setCommentStatus((english ? "Comment deleted." : "留言已删除。"), "success");
+        setCommentStatus(i18n.t("comments.deleted"), "success");
       } catch (error) {
         button.disabled = false;
         setCommentStatus(
-          (error && error.message) || (english ? "Unable to delete this comment. Try again later." : "删除失败，请稍后再试。"),
+          (error && error.message) || i18n.t("comments.deleteFailed"),
           "error"
         );
       }
@@ -1176,16 +1180,16 @@
         var author = (commentAuthor.value || "").trim();
         var content = (commentTextarea.value || "").trim();
         if (!author || !content) {
-          setCommentStatus((english ? "Enter both a name and a comment." : "名字和留言内容都不能为空。"), "error");
+          setCommentStatus(i18n.t("comments.formEmpty"), "error");
           return;
         }
         if (commentHoneypot && commentHoneypot.value) {
-          setCommentStatus((english ? "Comment received." : "留言已收到。"), "success");
+          setCommentStatus(i18n.t("comments.received"), "success");
           commentForm.reset();
           return;
         }
 
-        setCommentStatus((english ? "Posting…" : "正在发表…"), "");
+        setCommentStatus(i18n.t("comments.posting"), "");
         commentSubmit.disabled = true;
         try {
           var data = await requestCommentApi("/api/comments", {
@@ -1220,11 +1224,11 @@
           }
           commentTextarea.value = "";
           if (commentCounter) commentCounter.textContent = "0 / 2000";
-          setCommentStatus((english ? "Thanks for your comment." : "留言已发表，谢谢你的回声。"), "success");
+          setCommentStatus(i18n.t("comments.posted"), "success");
         } catch (error) {
-          var message = (error && error.message) || (english ? "Unable to post. Please try again." : "发表失败，请稍后再试。");
+          var message = (error && error.message) || i18n.t("comments.postFailed");
           if (error && error.status === 429) {
-            message = (english ? "Please wait a minute before posting again." : "留言太频繁了，请稍后再试。");
+            message = i18n.t("comments.rateLimited");
           } else if (error && error.detail) {
             message += " " + error.detail;
           }
@@ -1255,12 +1259,11 @@
 })();
 
 ;(()=>{
-  const en=document.documentElement.lang==="en";
   const imgs=Array.from(document.querySelectorAll(".album img,.prose img:not(a img)"));
   if(imgs.length&&!document.documentElement.dataset.preview){
     const dialog=document.createElement("dialog");
     dialog.className="lightbox";
-    dialog.setAttribute("aria-label",en?"Photographs":"照片浏览");
+    dialog.setAttribute("aria-label",i18n.t("lightbox.label"));
     const image=document.createElement("img"),nav=document.createElement("div"),caption=document.createElement("span");
     document.body.append(dialog);dialog.append(image,nav);
     let index=0;
@@ -1273,11 +1276,11 @@
       const b=document.createElement("button");b.textContent=label;b.onclick=fn;nav.append(b);
     }
     button("←",()=>change(index-1));nav.append(caption);button("→",()=>change(index+1));
-    button(en?"Close ×":"关闭 ×",()=>dialog.close());
+    button(i18n.t("lightbox.close"),()=>dialog.close());
     dialog.onkeydown=e=>{if(e.key==="ArrowLeft")change(index-1);if(e.key==="ArrowRight")change(index+1);};
     imgs.forEach((img,i)=>{
       img.tabIndex=0;img.setAttribute("role","button");
-      img.setAttribute("aria-label",(en?"Zoom ":"放大 ")+(img.alt||i+1));
+      img.setAttribute("aria-label",i18n.t("lightbox.zoom")+(img.alt||i+1));
       img.onclick=()=>{change(i);dialog.showModal();};
       img.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();img.click();}};
     });
@@ -1295,8 +1298,8 @@
 ;(()=>{
   const scene=document.querySelector(".landscape"),heading=document.querySelector(".directory-head");
   if(!scene&&!heading)return;
-  const root=document.documentElement,en=root.lang==="en";
-  const names=en?["Spring","Summer","Autumn","Winter"]:["春","夏","秋","冬"];
+  const root=document.documentElement;
+  const names=[i18n.t("season.spring"),i18n.t("season.summer"),i18n.t("season.autumn"),i18n.t("season.winter")];
   const paths=[
     '<path d="M30 32Q13 14 27 12Q36 9 33 27Q46 5 51 20Q53 29 35 31Q57 36 44 46Q37 49 32 35Q28 55 17 44Q12 35 28 32Q6 31 11 21Q17 13 30 32Z"/><circle cx="31" cy="31" r="3"/>',
     '<circle cx="32" cy="24" r="13"/><path d="M6 42Q13 37 20 42T34 42T48 42T62 42M9 51Q16 46 23 51T37 51T51 51"/>',
@@ -1314,9 +1317,9 @@
     const i=Number.isInteger(selected)&&selected>=0&&selected<4?selected:Math.floor(((month+10)%12)/3);
     root.dataset.season=["spring","summer","autumn","winter"][i];
     const auto=selected<0;
-    const label=names[i]+(auto?(en?" · Auto":" · 自动"):"");
+    const label=names[i]+(auto?i18n.t("season.auto"):"");
     control.innerHTML='<svg aria-hidden="true" viewBox="0 0 64 64">'+paths[i]+'</svg><span>'+label+'</span>';
-    control.title=en?"Switch season · after winter return to automatic":"切换四季 · 冬季之后恢复自动";
+    control.title=i18n.t("season.title");
     control.setAttribute("aria-label",label+" · "+control.title);
     if(scene){
       scene.querySelector(".season-print")?.remove();

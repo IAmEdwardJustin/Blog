@@ -18,6 +18,7 @@ import sys
 import time
 from collections import Counter
 from dataclasses import dataclass, replace
+from functools import lru_cache
 from languages import en, language, ui, template, BIO, TAGS, SUBTITLES
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -438,10 +439,16 @@ def quote_path(value: str) -> str:
     return quote(value, safe="/-._~")
 
 
+def cover_relative(post: Post) -> str:
+    """作者手选的封面优先，其次是《致2027》的默认冬夜插画。"""
+
+    default = "images/journal-winter.jpg" if post.slug == "2027" else ""
+    return (post.cover or default).strip()
+
+
 def article_cover(post: Post, root: str) -> str:
     # The author's own cover always takes precedence over the journal artwork.
-    default = "images/journal-winter.jpg" if post.slug == "2027" else ""
-    return resolve_cover(post.cover or default, asset_root(root))
+    return resolve_cover(cover_relative(post), asset_root(root))
 
 
 def resolve_cover(cover: str, root: str) -> str:
@@ -456,6 +463,192 @@ def resolve_cover(cover: str, root: str) -> str:
     elif not clean.startswith("images/"):
         clean = f"images/{clean}"
     return f"{root}static/{quote_path(clean)}"
+
+
+# ---------------------------------------------------------------------------
+# 图片：内在尺寸、WebP 变体和响应式标记
+# ---------------------------------------------------------------------------
+
+WEBP_SOURCE_SUFFIXES = {".jpg", ".jpeg", ".png"}
+VARIANT_NAME_RE = re.compile(r"-w(\d+)$")
+BODY_IMAGE_SIZES = "(max-width: 820px) 100vw, 760px"
+CARD_IMAGE_SIZES = "(max-width: 760px) 92vw, (max-width: 1180px) 44vw, 560px"
+POST_COVER_SIZES = "(max-width: 1240px) 100vw, 1180px"
+ALBUM_IMAGE_SIZES = "(max-width: 760px) 45vw, 280px"
+IMG_TAG_RE = re.compile(r"<img\b([^>]*?)/?>", re.IGNORECASE)
+IMG_ATTR_RE = re.compile(r'([\w-]+)\s*=\s*"([^"]*)"')
+
+
+def _jpeg_dimensions(data: bytes) -> tuple[int, int] | None:
+    """扫描 JPEG 标记段，找到 SOFn 帧头里的宽高。"""
+
+    if data[:2] != b"\xff\xd8":
+        return None
+    index, total = 2, len(data)
+    while index + 9 <= total:
+        if data[index] != 0xFF:
+            index += 1
+            continue
+        marker = data[index + 1]
+        if marker in (0xD8, 0x01) or 0xD0 <= marker <= 0xD7:
+            index += 2
+            continue
+        if marker == 0xDA:  # 进入压缩数据前仍未见到帧头
+            return None
+        length = int.from_bytes(data[index + 2 : index + 4], "big")
+        if length < 2:
+            return None
+        if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):
+            height = int.from_bytes(data[index + 5 : index + 7], "big")
+            width = int.from_bytes(data[index + 7 : index + 9], "big")
+            return (width, height) if width and height else None
+        index += 2 + length
+    return None
+
+
+def _webp_dimensions(data: bytes) -> tuple[int, int] | None:
+    if data[:4] != b"RIFF" or data[8:12] != b"WEBP":
+        return None
+    chunk = data[12:16]
+    if chunk == b"VP8X":
+        return (
+            int.from_bytes(data[24:27], "little") + 1,
+            int.from_bytes(data[27:30], "little") + 1,
+        )
+    if chunk == b"VP8 ":
+        return (
+            int.from_bytes(data[26:28], "little") & 0x3FFF,
+            int.from_bytes(data[28:30], "little") & 0x3FFF,
+        )
+    if chunk == b"VP8L":
+        bits = int.from_bytes(data[21:25], "little")
+        return (bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1
+    return None
+
+
+@lru_cache(maxsize=256)
+def image_dimensions(rel: str) -> tuple[int, int] | None:
+    """只解析文件头取像素尺寸；失败时返回 None，页面会省略宽高属性。"""
+
+    path = STATIC_DIR / rel
+    if not path.is_file():
+        return None
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return None
+    suffix = path.suffix.lower()
+    if suffix in (".jpg", ".jpeg"):
+        return _jpeg_dimensions(data)
+    if suffix == ".png":
+        if data[:8] == b"\x89PNG\r\n\x1a\n" and len(data) >= 24:
+            return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+        return None
+    if suffix == ".gif":
+        if data[:3] == b"GIF" and len(data) >= 10:
+            return int.from_bytes(data[6:8], "little"), int.from_bytes(data[8:10], "little")
+        return None
+    if suffix == ".webp":
+        return _webp_dimensions(data)
+    return None
+
+
+@lru_cache(maxsize=256)
+def image_variants(rel: str) -> tuple[tuple[int, str], ...]:
+    """发现 `<stem>-w<宽度>.webp` 变体，按宽度升序返回 (宽度, 相对 static/ 路径)。"""
+
+    path = STATIC_DIR / rel
+    if path.suffix.lower() not in WEBP_SOURCE_SUFFIXES or not path.parent.is_dir():
+        return ()
+    found: list[tuple[int, str]] = []
+    for candidate in path.parent.glob(f"{path.stem}-w*.webp"):
+        match = VARIANT_NAME_RE.search(candidate.stem)
+        if match:
+            found.append((int(match.group(1)), candidate.relative_to(STATIC_DIR).as_posix()))
+    return tuple(sorted(found))
+
+
+def picture_markup(
+    rel: str,
+    root: str,
+    *,
+    alt: str = "",
+    title: str = "",
+    sizes: str = "",
+    loading: str = "lazy",
+    decoding: str = "async",
+    priority: bool = False,
+) -> str:
+    """生成 <picture>：有 WebP 变体时提供 srcset，否则退回单张 <img>。
+
+    `rel` 是相对 static/ 的路径（如 images/journal-river.jpg），也接受已带
+    static/ 前缀的写法或外链。`alt` 传入未转义文本，这里统一转义。
+    """
+
+    rel = (rel or "").strip()
+    if not rel:
+        return ""
+    title_attr = f' title="{html.escape(title, quote=True)}"' if title else ""
+    if re.match(r"^(?:https?:)?//|^data:", rel, flags=re.IGNORECASE):
+        attrs = f' src="{html.escape(rel, quote=True)}" alt="{html.escape(alt, quote=True)}"'
+        attrs += title_attr
+        if loading:
+            attrs += f' loading="{loading}"'
+        if decoding:
+            attrs += f' decoding="{decoding}"'
+        if priority:
+            attrs += ' fetchpriority="high"'
+        return f"<img{attrs}>"
+
+    clean = rel.lstrip("/")
+    if clean.startswith("static/"):
+        clean = clean[len("static/") :]
+    elif not clean.startswith(("images/", "media/")):
+        clean = f"images/{clean}"
+
+    attrs = f' src="{root}static/{quote_path(clean)}" alt="{html.escape(alt, quote=True)}"'
+    attrs += title_attr
+    dimensions = image_dimensions(clean)
+    if dimensions:
+        attrs += f' width="{dimensions[0]}" height="{dimensions[1]}"'
+    if loading:
+        attrs += f' loading="{loading}"'
+    if decoding:
+        attrs += f' decoding="{decoding}"'
+    if priority:
+        attrs += ' fetchpriority="high"'
+    img = f"<img{attrs}>"
+
+    variants = image_variants(clean)
+    if not variants:
+        return img
+    srcset = ", ".join(
+        f"{root}static/{quote_path(name)} {width}w" for width, name in variants
+    )
+    source = f'<source type="image/webp" srcset="{srcset}"'
+    if sizes:
+        source += f' sizes="{html.escape(sizes, quote=True)}"'
+    return f"<picture>{source}>{img}</picture>"
+
+
+def responsiveize_body_images(body: str, root: str) -> str:
+    """把正文里的本地图片换成响应式 <picture>；远程图片与绝对路径保持原样。"""
+
+    def replace(match: re.Match[str]) -> str:
+        attrs = dict(IMG_ATTR_RE.findall(match.group(1)))
+        src = html.unescape(attrs.get("src", ""))
+        if not src or re.match(r"^(?:https?:)?//|^data:|^/", src, flags=re.IGNORECASE):
+            return match.group(0)
+        clean = src[2:] if src.startswith("./") else src
+        return picture_markup(
+            clean,
+            root,
+            alt=html.unescape(attrs.get("alt", "")),
+            title=html.unescape(attrs.get("title", "")),
+            sizes=BODY_IMAGE_SIZES,
+        )
+
+    return IMG_TAG_RE.sub(replace, body)
 
 
 # Between code spans and Markdown escapes, so TeX retains backslashes, * and _.
@@ -497,20 +690,9 @@ def markdown_to_html(content: str, root: str) -> tuple[str, str]:
     renderer.inlinePatterns.register(FormulaInline(TEX_PATTERN, renderer), "journal-math", 185)
     body = renderer.convert(content)
 
-    # Posts keep portable authoring paths such as images/photo.jpg. Rewrite
-    # them for the actual page depth so the static output works anywhere.
-    image_pattern = re.compile(r'(<img\b[^>]*\bsrc=")([^"]+)"', re.IGNORECASE)
-
-    def replace_image(match: re.Match[str]) -> str:
-        prefix, url = match.group(1), html.unescape(match.group(2))
-        if re.match(r"^(?:https?:)?//|^data:|^/", url, flags=re.IGNORECASE):
-            return f'{prefix}{html.escape(url, quote=True)}"'
-        clean = url[2:] if url.startswith("./") else url
-        if clean.startswith("images/"):
-            clean = f"static/{clean}"
-        return f'{prefix}{root}{quote_path(clean)}"'
-
-    body = image_pattern.sub(replace_image, body)
+    # 正文图片写成 images/photo.jpg 这样的可移植路径，这里按页面深度改写成
+    # 响应式 <picture>，顺带补齐 WebP 变体与内在宽高，减少首屏抖动。
+    body = responsiveize_body_images(body, root)
     def media(match):
         name=match.group(1)
         src=f'{root}static/media/{name}'
@@ -563,8 +745,15 @@ def card_markup(post: Post, root: str, index: int, featured: bool = False) -> st
     if cover_url:
         cover = (
             f'<div class="card-cover has-image tone-{tone}">'
-            f'<img src="{html.escape(cover_url, quote=True)}" alt="" '
-            f'loading="{"eager" if featured else "lazy"}" decoding="async">'
+            + picture_markup(
+                cover_relative(post),
+                asset_root(root),
+                alt="",
+                sizes=CARD_IMAGE_SIZES,
+                loading="eager" if featured else "lazy",
+                priority=featured,
+            )
+            +
             f'<span class="card-index">{index:02d}</span>'
             f'<span class="cover-wash" aria-hidden="true"></span>'
             f"</div>"
@@ -811,6 +1000,7 @@ def base_mapping(
         "BOOK_LABEL": ui("书架", "Shelf"),
         "SEO": metadata(route,page_title,description,og_type) if not preview and body_class!="page-error" else "",
         "STYLE_FILE": "style.css" if preview else versioned_asset(STATIC_DIR / "style.css"),
+        "I18N_FILE": "i18n.js" if preview else versioned_asset(STATIC_DIR / "i18n.js"),
         "FORMULA_SCRIPT": (f'<script defer src="{asset_root(root)}static/formula.js"></script>'
                            if 'class="formula' in content else ""),
         "SCRIPT_FILE": "main.js" if preview else versioned_asset(STATIC_DIR / "main.js"),
@@ -913,14 +1103,20 @@ def render_sections(posts: list[Post], key: str = "", search_file: str = "") -> 
             "math":(ui("数学手记","Mathematical notes"),ui("定义、证明与竞赛题解","Definitions, proofs and problems"))}[key]
         pieces=[]
         for post in groups[key]:
-            rendered=markdown_to_html(post.content,asset_root(root))[0]
+            root_prefix=asset_root(root)
+            rendered=markdown_to_html(post.content,root_prefix)[0]
             link=f'<a href="../posts/{quote(post.slug)}.html">{html.escape(post.title)} ↗</a>'
             if key=="music":
                 scores=re.findall(r'<figure class="score">.*?</figure>',rendered)
                 if scores: pieces.append(f'<article>{link}{"".join(scores)}</article>')
             elif key=="photography":
                 urls=re.findall(r'<img [^>]*src="([^"]+)"',rendered)
-                photos="".join(f'<img loading="lazy" src="{u}" alt="{html.escape(post.title,quote=True)}">' for u in urls if u.startswith(asset_root(root)+"static/images/"))
+                local_prefix=root_prefix+"static/"
+                photos="".join(
+                    picture_markup(u[len(local_prefix):],root_prefix,alt=post.title,sizes=ALBUM_IMAGE_SIZES)
+                    for u in urls
+                    if u.startswith(local_prefix+"images/")
+                )
                 if photos:pieces.append(f'<article>{link}<div class="album">{photos}</div></article>')
         body=f'<section class="exhibit v-{key}"><header><svg viewBox="0 0 160 112" aria-hidden="true"><use href="#art-{key}"/></svg><div><h2>{title}</h2><p>{desc}</p></div></header>{"".join(pieces)}</section>'+body
     content = apply_tokens(read_template("sections.html"), {
@@ -995,6 +1191,15 @@ def render_index(posts: list[Post], search_file: str = "") -> str:
         "BOOKSHELF": bookshelf(posts),
         "WRITING": render_writing(posts, root, ui("文章手记","Latest writing"), search_file),
         "ART": asset_root(root) + "static/images/",
+        "HERO_PICTURE": picture_markup(
+            "images/journal-river.jpg", asset_root(root), alt="",
+            sizes="(max-width: 900px) 100vw, 33vw",
+            loading="eager", priority=True,
+        ),
+        "DESK_PICTURE": picture_markup(
+            "images/journal-desk.jpg", asset_root(root), alt="",
+            sizes="(max-width: 900px) 100vw, 42vw",
+        ),
         "SITE_DESCRIPTION": html.escape(ui(SITE_DESCRIPTION, BIO)), "AUTHOR": html.escape(AUTHOR),
     }, "index.html")
     mapping = base_mapping(
@@ -1022,7 +1227,7 @@ def render_post_page(
     if cover_url:
         cover_block = f"""
 <figure class="post-cover">
-  <img src="{html.escape(cover_url, quote=True)}" alt="" decoding="async">
+  {picture_markup(cover_relative(post), asset_root(root), alt="", sizes=POST_COVER_SIZES, loading="")}
   <figcaption><span>FIG. {post.published.strftime('%m')}</span><span>{html.escape(SITE_NAME)}</span></figcaption>
 </figure>"""
 
@@ -1133,10 +1338,15 @@ def build_site(include_drafts: bool = False) -> BuildResult:
         if not STATIC_DIR.exists():
             raise BuildError(f"找不到静态资源目录：{STATIC_DIR}")
         shutil.copytree(STATIC_DIR, static_target)
-        # Keep original URLs working for older pages and Studio previews.
-        for name in ("style.css", "main.js"):
+        # 指纹副本用于一年期不可变缓存；原始文件名保留，兼容旧页面与 Studio 预览。
+        immutable_paths: list[str] = []
+        for name in ("style.css", "main.js", "i18n.js"):
             asset = static_target / name
-            shutil.copyfile(asset, static_target / versioned_asset(asset))
+            if not asset.is_file():
+                raise BuildError(f"缺少静态资源：static/{name}")
+            versioned = versioned_asset(asset)
+            shutil.copyfile(asset, static_target / versioned)
+            immutable_paths.append(f"/static/{versioned}")
 
         for english in (False, True):
             with language(english):
@@ -1148,6 +1358,7 @@ def build_site(include_drafts: bool = False) -> BuildResult:
                 data = "window.journalText = JSON.parse(" + json.dumps(json.dumps(index, ensure_ascii=False), ensure_ascii=False) + ");"
                 search_file = "search." + hashlib.sha256(data.encode()).hexdigest()[:16] + ".js"
                 _write(folder / search_file, data)
+                immutable_paths.append(f"{'/en' if english else ''}/{search_file}")
                 _write(folder / "sections.html", render_sections(edition))
                 for key in SECTIONS:
                     _write(folder / "sections" / f"{key}.html", render_sections(edition, key, search_file))
@@ -1165,6 +1376,10 @@ def build_site(include_drafts: bool = False) -> BuildResult:
         for upload in (static_target / "images").glob("upload-*"):
             if upload.is_file() and quote_path(upload.name) not in public_html:
                 upload.unlink()
+        versioned_headers = "".join(
+            f"{path}\n  Cache-Control: public, max-age=31536000, immutable\n\n"
+            for path in immutable_paths
+        )
         _write(
             temp_dir / "_headers",
             """/*
@@ -1193,9 +1408,17 @@ def build_site(include_drafts: bool = False) -> BuildResult:
 /static/*
   Cache-Control: public, max-age=3600
 
+/static/images/*
+  Cache-Control: public, max-age=86400
+
+/static/vendor/*
+  Cache-Control: public, max-age=2592000
+
 /static/media/*
   Content-Security-Policy: default-src 'none'; sandbox
-""",
+
+"""
+            + versioned_headers,
         )
         revision = deployment_revision()
         if revision:
