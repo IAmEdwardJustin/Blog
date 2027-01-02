@@ -1,5 +1,54 @@
 # HANDOFF — Edward's Notes
 
+## V3.8–V4.0（开发分支 `workbench-v3.8-v4.0`）· 研究、出版与私人书房
+
+> **状态：本地开发分支已验证，尚未 push、未部署。** 线上与 `main` 仍为 `a9b5395`（V3.7.1）。本分支基于 `a9b5395`，在 4 个 subagent 分工交付后由 lead 统一集成。测试：549 个 unittest 全过、JS 语法全过、113 条双语文案、构建 100 文件 / 36 页、1158 处站内引用通过；隔离副本端到端 20/20。
+
+### 新增模块（均为标准库 + markdown，无新依赖）
+
+| 模块 | 职责 |
+|---|---|
+| `charts.py` | 扩展图表引擎：line/bar/area/equity/drawdown/volume/candlestick/dual，多序列、双轴、图例、单位/币种/口径；`~~~chart` 由 `build.markdown_to_html` 调用 |
+| `research.py` | 专题（`research/topics.json`）、回测报告 `~~~backtest`、观点复盘 `~~~review`、数据快照 `~~~snapshot` |
+| `revisions.py` | 文章修订日志解析与渲染（`revisions:` 文件头，`public/private` 控制是否公开） |
+| `preflight.py` + `tools/preflight.py` | 统一发布前检查（缺译、断链、缺图、公式、隐私脱敏、草稿状态、as_of/来源/系列等），CLI 可直接运行 |
+| `export_tools.py` | 单篇 Markdown 导出、独立可打印 HTML、EPUB3（图片打包/公式源码保留） |
+| `library.py` + `static/library.js/css` | 作品主页（`works.json`）、章节提取、书房阅读中心（收藏/摘录/批注/进度，浏览器本地） |
+| `tools/check_live.py` | 发布后只读巡检（版本、页面、资源、404、sitemap） |
+| `tools/audit_performance.py` | 构建产物体积/gzip/缓存规则审计 |
+
+### 集成到构建的文章/页面
+
+- **文件头新字段**（Studio「摘要与封面」可编辑，旧文章不受影响）：`topics: [专题id]`、`revisions:`（每行 `日期 | 摘要 | public/private`）。保存时 `studio.py` 会保留/序列化这些字段。
+- **专题页**：`research/topics.json` 中每个专题生成 `/topics/<id>.html` 与 `/en/topics/<id>.html`，列出核心结论、历史更新、关联文章、数据快照与来源。
+- **系列汇总页**：有 `series` 的已发布文章自动生成 `/series/<系列名>.html`（按 `series_order` 排序，显示日期与数据截止）。
+- **作品主页**：`works.json` 中的作品生成 `/works/<id>.html`（章节列表、续读钩子、可选 EPUB 下载入口）。
+- **书房页**：生成 `/library.html` 与 `/en/library.html`，由 `static/library.js` 读取本机 localStorage（`saved:*`、`notes-position:*`、`marginalia:notes-position:*`、`notes-last`），支持搜索、分类、Markdown/JSON 导出与二次确认清空。
+- **文章页**：`~~~chart` 用新引擎（旧格式仍兼容）；`~~~backtest/~~~review/~~~snapshot` 渲染为静态卡片；有公开修订时显示「更新于」与「修订记录」；无这些字段的旧文章输出与之前一致。
+- **JSON-LD/元数据**：专题/系列/作品/书房页复用现有 `base_mapping`/canonical/hreflang 生成。
+
+### 明确的使用方法
+
+- 写图表：`~~~chart` 后写 `type: candlestick` 等与数据行（详见 `research/README.md` 与 `charts.py` 顶部说明；`dual` 需 `series:` 与 `right:`）。
+- 回测：`~~~backtest` 写 `equity:`（内联或日期行）、可选 `benchmark/rf/periods/fees/slippage/oos/method`；**缺数据时显示「未提供/数据不足」，不会编造指标**。
+- 修订：front matter `revisions:` 每行 `2027-02-02 | 修正图表单位 | public`；`private` 不展示。
+- 专题：编辑 `research/topics.json`（当前为空 `{"topics": []}`，不要放私稿/持仓）；文章 `topics: [id]`。
+- 作品：编辑 `works.json`（当前为空 `{"works": []}`）。
+- 发布前检查：`python tools/preflight.py posts/xxx.md`（或 `--json`）；也可 `import preflight; preflight.run(payload, posts=..., base=BASE_DIR)`。
+- 导出：`export_tools.markdown_export(post)` / `print_html(post)` / `article_epub(post, base=BASE_DIR)`。
+- 发布后巡检：`python tools/check_live.py --base https://edwardjustin.com --sha <40位>`；体积审计：`python tools/audit_performance.py dist`。
+
+### 已知边界（本轮未做/未接入）
+
+- **Studio 界面**：`~~~backtest/~~~review/~~~snapshot` 与扩展图表目前通过**手写 Markdown 块**使用，Studio 没有专门的可视化编辑面板；「数据图表」工具仍只生成旧版单序列 line/bar 规格（与新引擎兼容）。`preflight` 尚未接入 Studio 的发布检查按钮（CLI 与模块可用）；`export_tools` 尚未接到界面按钮。
+- **数据快照版本管理**：已支持 `~~~snapshot` 元信息与 `revisions:` 修订历史；尚未做独立的原始数据文件版本库/差异对比 UI。原始 CSV 仍只在浏览器内读取，不写入仓库。
+- **翻译进度管理**：`preflight` 会检查缺译；尚无独立的双语翻译进度面板。现有 7 篇文章仍全部没有英文稿。
+- **摄影/音乐字段**：`library.album_meta_markup`/`music_links_markup` 已提供并通过单测（白名单、隐藏 GPS），但尚未接入文章/栏目模板。
+- **作品 EPUB**：作品页只渲染 `epub` 下载入口；不会自动生成 EPUB 文件到站点。
+- **发布后只读巡检**未接入 CI（避免 CI 访问生产），部署后手动运行；`check_live` 只接受站点根地址。
+- 性能审计显示最大资源仍是 MathJax `tex-svg-full.js`（约 2.17 MB，仅公式页按需加载）；`library.js/css` 已加入指纹与长缓存。
+- 线上仍为 `a9b5395`；**push/部署需用户确认后执行**（`git push origin HEAD:refs/heads/main` 或合并到 main 再推）。
+
 ## V3.7.1 · 全屏阅读与上传自动压缩
 
 ### 全屏

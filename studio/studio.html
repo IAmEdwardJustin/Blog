@@ -272,6 +272,14 @@
                 <span>资料来源 <small>每行一条：机构 | 链接 | 截止日 | 口径说明（链接可省略）</small></span>
                 <textarea data-sources-input aria-label="资料来源" rows="4" spellcheck="false" placeholder="国家统计局 | https://example.gov.cn/data | 2026-12-31 | CPI 同比，月度，未季调"></textarea>
               </div>
+              <div class="details-field details-field--topics">
+                <span>研究专题 <small>逗号分隔的专题 id，例如 china-macro, liquidity</small></span>
+                <input type="text" data-topics-input aria-label="研究专题" placeholder="china-macro, liquidity" spellcheck="false">
+              </div>
+              <div class="details-field details-field--revisions">
+                <span>修订记录 <small>每行：日期 | 变更摘要 | public 或 private（public 才会在文章页展示）</small></span>
+                <textarea data-revisions-input aria-label="修订记录" rows="3" spellcheck="false" placeholder="2027-01-05 | 修正 CPI 同比数据 | public"></textarea>
+              </div>
 
               <div class="details-field details-field--danger">
                 <span>危险操作</span>

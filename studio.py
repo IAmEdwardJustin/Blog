@@ -157,6 +157,8 @@ def normalize_payload(payload: dict[str, object], original_slug: str | None = No
     series = re.sub(r"\s+", " ", str(payload.get("series") or "")).strip()[:80]
     series_order = site_builder.parse_series_order(payload.get("series_order"))
     sources = normalize_sources(payload.get("sources"))
+    topics = site_builder.parse_topics(payload.get("topics"))
+    revision_lines = normalize_revisions(payload.get("revisions"))
 
     return {
         "title": title,
@@ -176,6 +178,8 @@ def normalize_payload(payload: dict[str, object], original_slug: str | None = No
         "series": series,
         "series_order": series_order,
         "sources": sources,
+        "topics": topics,
+        "revisions": revision_lines,
     }
 
 
@@ -215,6 +219,21 @@ def source_lines(post: site_builder.Post) -> list[str]:
     return lines
 
 
+def normalize_revisions(value: object) -> list[str]:
+    """把修订记录规整为「日期 | 摘要 | public/private」的文本行。"""
+
+    if isinstance(value, str):
+        value = value.splitlines()
+    if not isinstance(value, list):
+        return []
+    parsed = site_builder.revisions_mod.parse_revisions(value)
+    return [f"{item['date']} | {item['summary']} | {'public' if item['public'] else 'private'}" for item in parsed]
+
+
+def revision_lines(post: site_builder.Post) -> list[str]:
+    return [f"{item['date']} | {item['summary']} | {'public' if item['public'] else 'private'}" for item in post.revisions]
+
+
 def post_to_dict(post: site_builder.Post, include_content: bool = False) -> dict[str, object]:
     payload: dict[str, object] = {
         "slug": post.slug,
@@ -237,6 +256,8 @@ def post_to_dict(post: site_builder.Post, include_content: bool = False) -> dict
         "series": post.series,
         "series_order": post.series_order,
         "sources": source_lines(post),
+        "topics": list(post.topics),
+        "revisions": revision_lines(post),
     }
     try:
         payload["updated_at"] = datetime.fromtimestamp(
@@ -318,6 +339,11 @@ def serialize_post(payload: dict[str, object]) -> str:
     if payload.get("sources"):
         extra.append("sources:")
         extra.extend(f"  - {json.dumps(str(line), ensure_ascii=False)}" for line in payload["sources"])
+    if payload.get("topics"):
+        extra.append("topics: [" + ", ".join(json.dumps(str(t), ensure_ascii=False) for t in payload["topics"]) + "]")
+    if payload.get("revisions"):
+        extra.append("revisions:")
+        extra.extend(f"  - {json.dumps(str(line), ensure_ascii=False)}" for line in payload["revisions"])
     if extra:
         lines[1:1] = extra
     if payload["content_en"]:
@@ -367,6 +393,8 @@ def update_post(original_slug: str, payload: dict[str, object]) -> dict[str, obj
     payload.setdefault("series", original.series)
     payload.setdefault("series_order", original.series_order)
     payload.setdefault("sources", source_lines(original))
+    payload.setdefault("topics", list(original.topics))
+    payload.setdefault("revisions", revision_lines(original))
     data = normalize_payload(payload, original_slug=original_slug)
     new_path = target_path(str(data["date"]), str(data["slug"]))
 

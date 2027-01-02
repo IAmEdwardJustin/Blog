@@ -57,6 +57,8 @@
     seriesInput: $("[data-series-input]"),
     seriesOrderInput: $("[data-series-order-input]"),
     sourcesInput: $("[data-sources-input]"),
+    topicsInput: $("[data-topics-input]"),
+    revisionsInput: $("[data-revisions-input]"),
     draftInput: $("[data-draft-input]"),
     detailsPanel: $("[data-details-panel]"),
     coverPreview: $("[data-cover-preview]"),
@@ -818,6 +820,8 @@
       series: String(post.series || ""),
       series_order: Number(post.series_order || 0),
       sources: Array.isArray(post.sources) ? post.sources.map(String) : [],
+      topics: Array.isArray(post.topics) ? post.topics.map(String) : [],
+      revisions: Array.isArray(post.revisions) ? post.revisions.map(String) : [],
       draft: Boolean(post.draft),
       word_count: Number(post.word_count || 0),
       reading_minutes: Number(post.reading_minutes || 0),
@@ -904,6 +908,8 @@
     els.seriesInput.value = post.series || "";
     els.seriesOrderInput.value = post.series_order ? String(post.series_order) : "";
     els.sourcesInput.value = Array.isArray(post.sources) ? post.sources.join("\n") : "";
+    els.topicsInput.value = Array.isArray(post.topics) ? post.topics.join(", ") : "";
+    els.revisionsInput.value = Array.isArray(post.revisions) ? post.revisions.join("\n") : "";
     els.draftInput.value = post.draft ? "draft" : "publish";
     editions = {
       zh:{title:post.title || "",summary:post.summary || "",content:post.content || ""},
@@ -934,6 +940,8 @@
     els.seriesInput.value = post.series || "";
     els.seriesOrderInput.value = post.series_order ? String(post.series_order) : "";
     els.sourcesInput.value = Array.isArray(post.sources) ? post.sources.join("\n") : "";
+    els.topicsInput.value = Array.isArray(post.topics) ? post.topics.join(", ") : "";
+    els.revisionsInput.value = Array.isArray(post.revisions) ? post.revisions.join("\n") : "";
     els.draftInput.value = post.draft ? "draft" : "publish";
     updateWorkspaceMeta();
     updateCoverPreview();
@@ -1031,6 +1039,8 @@
       series: "",
       series_order: 0,
       sources: [],
+      topics: [],
+      revisions: [],
       draft: true,
       word_count: 0,
       reading_minutes: 0,
@@ -1083,6 +1093,8 @@
       series: els.seriesInput.value.trim(),
       series_order: Number(els.seriesOrderInput.value || 0),
       sources: els.sourcesInput.value.split(/\r?\n/).map(function (line) { return line.trim(); }).filter(Boolean),
+      topics: els.topicsInput.value.split(/[,，\s]+/).map(function (item) { return item.trim(); }).filter(Boolean),
+      revisions: els.revisionsInput.value.split(/\r?\n/).map(function (line) { return line.trim(); }).filter(Boolean),
       draft: els.draftInput.value === "draft",
       content: editions.zh.content,
     };

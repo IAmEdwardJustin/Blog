@@ -24,12 +24,17 @@ jobs:
       - name: 安装构建依赖
         run: python -m pip install --upgrade pip && python -m pip install -r requirements.txt
 
+      # 仅 CI 测试使用：tests/test_image_compress.py 需要 Pillow；不写入 requirements.txt。
+      - name: 安装测试依赖（Pillow）
+        run: python -m pip install pillow
+
       - name: Python 语法检查
         run: |
           python -m py_compile \
             build.py studio.py publisher.py languages.py management.py \
             desk.py console_tools.py books.py launcher.py workbench.py \
-            tools/check_site.py tools/make_image_variants.py
+            tools/check_site.py tools/make_image_variants.py \
+            tools/check_live.py tools/audit_performance.py
 
       - name: 准备 Node
         uses: actions/setup-node@v4
@@ -41,6 +46,7 @@ jobs:
           set -e
           for file in \
             static/main.js \
+            static/library.js \
             static/i18n.js \
             static/plot.js \
             studio/paper.js \
@@ -70,6 +76,10 @@ jobs:
 
       - name: 构建站点
         run: python build.py
+
+      # 只读体积与缓存审计：只报告，不阻断构建（退出码始终 0）。
+      - name: 性能与缓存审计
+        run: python tools/audit_performance.py dist
 
       - name: 校验构建产物
         run: python tools/check_site.py dist

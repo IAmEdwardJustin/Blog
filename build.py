@@ -23,6 +23,10 @@ from languages import en, language, ui, template, BIO, TAGS, SUBTITLES
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote
+import charts
+import research
+import revisions as revisions_mod
+import library
 
 try:
     import markdown
@@ -118,6 +122,8 @@ class Post:
     series: str = ""
     series_order: int = 0
     sources: list[dict[str, str]] = field(default_factory=list)
+    topics: list[str] = field(default_factory=list)
+    revisions: list[dict] = field(default_factory=list)
 
     @property
     def date_iso(self) -> str:
@@ -270,6 +276,21 @@ def normalize_as_of(value: object) -> str:
     return parsed.isoformat() if parsed else ""
 
 
+def parse_topics(value: object) -> list[str]:
+    """文章关联的研究专题 id 列表；兼容行内列表、逗号分隔字符串与缺失。"""
+
+    if isinstance(value, str):
+        value = [part.strip() for part in re.split(r"[,，\s]+", value) if part.strip()]
+    if not isinstance(value, list):
+        return []
+    result: list[str] = []
+    for item in value:
+        text = str(item).strip()
+        if text and text not in result:
+            result.append(text)
+    return result
+
+
 def parse_series_order(value: object) -> int:
     """系列内序号；非数字或缺失时记为 0（排序时排到末尾）。"""
 
@@ -416,6 +437,8 @@ def post_from_payload(payload: dict[str, object]) -> Post:
         series=str(payload.get("series") or "").strip(),
         series_order=parse_series_order(payload.get("series_order")),
         sources=parse_sources(payload.get("sources")),
+        topics=parse_topics(payload.get("topics")),
+        revisions=revisions_mod.parse_revisions(payload.get("revisions")),
     )
     return post
 
@@ -476,6 +499,8 @@ def read_post(path: Path) -> Post:
         series=str(meta.get("series") or "").strip(),
         series_order=parse_series_order(meta.get("series_order")),
         sources=parse_sources(meta.get("sources")),
+        topics=parse_topics(meta.get("topics")),
+        revisions=revisions_mod.parse_revisions(meta.get("revisions")),
     )
 
 
@@ -1051,6 +1076,33 @@ def sources_markup(post: Post) -> str:
     )
 
 
+def _research_blocks(body: str) -> str:
+    """把 ~~~chart / ~~~backtest / ~~~review / ~~~snapshot 代码块渲染成静态 HTML。"""
+
+    lang = "en" if en() else "zh"
+
+    def chart(match: re.Match[str]) -> str:
+        try:
+            return charts.render(html.unescape(match.group(1)), lang=lang)
+        except charts.ChartError as exc:
+            raise BuildError(str(exc)) from exc
+
+    body = re.sub(r'<pre><code class="language-chart">(.*?)</code></pre>\s*', chart, body, flags=re.DOTALL)
+    for kind, render in (("backtest", research.backtest_report),
+                         ("review", research.review_block),
+                         ("snapshot", research.snapshot_block)):
+        pattern = re.compile(r'<pre><code class="language-' + kind + r'">(.*?)</code></pre>\s*', re.DOTALL)
+
+        def replace(match: re.Match[str], render=render) -> str:
+            try:
+                return render(html.unescape(match.group(1)))
+            except research.ResearchError as exc:
+                raise BuildError(str(exc)) from exc
+
+        body = pattern.sub(replace, body)
+    return body
+
+
 def markdown_to_html(content: str, root: str) -> tuple[str, str]:
     renderer = markdown.Markdown(
         extensions=[
@@ -1070,11 +1122,9 @@ def markdown_to_html(content: str, root: str) -> tuple[str, str]:
     )
     renderer.inlinePatterns.register(FormulaInline(TEX_PATTERN, renderer), "journal-math", 185)
     body = renderer.convert(content)
-    # ~~~chart 代码块在 Markdown 之后替换为内联 SVG，数据随正文走、不加载脚本。
-    if "language-chart" in body:
-        body = CHART_BLOCK_RE.sub(
-            lambda match: chart_figure(html.unescape(match.group(1))), body
-        )
+    # ~~~chart / ~~~backtest / ~~~review / ~~~snapshot 在 Markdown 之后渲染为静态 HTML。
+    if any(tag in body for tag in ("language-chart", "language-backtest", "language-review", "language-snapshot")):
+        body = _research_blocks(body)
     # Orphan definitions still have readable text but no reference to jump to.
     if 'class="footnote-backref"' in body:
         targets = set(re.findall(r'\bid="(fnref[^"]+)"', body))
@@ -1810,6 +1860,10 @@ def render_post_page(
             "CONTENT": body_html,
             "SERIES_NAV": series_nav_markup(post, posts, root),
             "SOURCES_BLOCK": sources_markup(post),
+            "UPDATED": revisions_mod.updated_markup(
+                revisions_mod.updated_iso(post.revisions, post.date_iso), ui=ui)
+                if any(item.get("public") for item in post.revisions) else "",
+            "CHANGELOG": revisions_mod.changelog_markup(post.revisions, ui=ui),
             "PREV_NEXT": pager,
             "RELATED": related,
             "AUTHOR": html.escape(AUTHOR),
@@ -1971,6 +2025,41 @@ def legacy_routes(posts):
     return "\n".join(routes)+"\n"
 
 
+def render_simple_page(content: str, *, page_title: str, description: str,
+                       body_class: str, route: str, root: str = "../") -> str:
+    """把一段正文包进统一的 base 模板（专题、系列、作品、书房页共用）。"""
+
+    mapping = base_mapping(page_title=page_title, description=description, body_class=body_class,
+                           root=root, content=content, route=route)
+    return apply_tokens(read_template("base.html"), mapping, "base.html")
+
+
+def library_assets(root: str) -> tuple[str, str]:
+    """书房/作品页需要的版本化 CSS 与脚本标签。"""
+
+    css = f'<link rel="stylesheet" href="{asset_root(root)}static/{versioned_asset(STATIC_DIR / "library.css")}">'
+    js = f'<script src="{asset_root(root)}static/{versioned_asset(STATIC_DIR / "library.js")}" defer></script>'
+    return css, js
+
+
+def series_index_markup(series: str, members: list[Post], root: str = "") -> str:
+    """系列汇总页：按 series_order 排列，显示日期与数据截止日。"""
+
+    rows = []
+    for post in members:
+        badge = f' <span class="as-of">数据截至 {html.escape(post.as_of)}</span>' if post.as_of else ""
+        rows.append(
+            f'<li><a href="{root}posts/{quote(post.slug)}.html">{html.escape(post.title)}</a>'
+            f' <time datetime="{post.date_iso}">{post.date_iso}</time>{badge}</li>'
+        )
+    return (
+        f'<article class="series-page" data-series="{html.escape(series, quote=True)}">'
+        f'<p class="eyebrow">SERIES</p><h1>{html.escape(series)}</h1>'
+        f'<p class="series-count">共 {len(members)} 篇</p>'
+        f'<ol class="series-list">{"".join(rows)}</ol></article>'
+    )
+
+
 def build_site(include_drafts: bool = False) -> BuildResult:
     started = time.perf_counter()
     posts, draft_count = load_posts(include_drafts=include_drafts)
@@ -1987,13 +2076,22 @@ def build_site(include_drafts: bool = False) -> BuildResult:
         shutil.copytree(STATIC_DIR, static_target)
         # 指纹副本用于一年期不可变缓存；原始文件名保留，兼容旧页面与 Studio 预览。
         immutable_paths: list[str] = []
-        for name in ("style.css", "main.js", "i18n.js", "plot.js"):
+        for name in ("style.css", "main.js", "i18n.js", "plot.js", "library.js", "library.css"):
             asset = static_target / name
             if not asset.is_file():
                 raise BuildError(f"缺少静态资源：static/{name}")
             versioned = versioned_asset(asset)
             shutil.copyfile(asset, static_target / versioned)
             immutable_paths.append(f"/static/{versioned}")
+
+        try:
+            topics = research.load_topics(BASE_DIR)
+        except research.ResearchError as exc:
+            raise BuildError(str(exc)) from exc
+        try:
+            works = library.load_works(BASE_DIR)
+        except ValueError as exc:
+            raise BuildError(str(exc)) from exc
 
         for english in (False, True):
             with language(english):
@@ -2017,6 +2115,61 @@ def build_site(include_drafts: bool = False) -> BuildResult:
                 # 404 与同语言的 index.html/sections.html 同目录，root 前缀为空；
                 # 静态资源前缀由 asset_root() 自动补 ../。
                 _write(folder / "404.html", render_404(edition))
+                # 研究专题页
+                for topic in topics:
+                    tid = sanitize_slug(str(topic.get("id") or ""))
+                    if not tid:
+                        continue
+                    data = dict(topic)
+                    if english:
+                        data["title"] = topic.get("title_en") or topic.get("title") or tid
+                        data["title_en"] = ""
+                        if topic.get("summary_en"):
+                            data["summary"] = topic["summary_en"]
+                        if topic.get("description_en"):
+                            data["description"] = topic["description_en"]
+                    try:
+                        body = research.topic_page(data, edition, root="../")
+                    except research.ResearchError as exc:
+                        raise BuildError(str(exc)) from exc
+                    _write(folder / "topics" / f"{tid}.html", render_simple_page(
+                        body,
+                        page_title=f"{data.get('title') or tid} · {SITE_NAME}",
+                        description=str(data.get("summary") or data.get("description") or ""),
+                        body_class="page-topic", route=f"topics/{tid}.html"))
+                # 系列汇总页
+                series_seen: dict[str, list[Post]] = {}
+                for post in edition:
+                    if post.series and not post.draft:
+                        series_seen.setdefault(post.series, []).append(post)
+                for name, items in series_seen.items():
+                    ordered = sorted(items, key=lambda p: (p.series_order or 10**6, p.published, p.title))
+                    slug = sanitize_slug(name) or "series"
+                    _write(folder / "series" / f"{slug}.html", render_simple_page(
+                        series_index_markup(name, ordered, root="../"),
+                        page_title=f"{name} · {SITE_NAME}", description=f"{name} 系列文章",
+                        body_class="page-series", route=f"series/{slug}.html"))
+                # 作品主页与书房
+                for work in works:
+                    wid = sanitize_slug(str(work.get("id") or ""))
+                    if not wid:
+                        continue
+                    body = library.work_page(work, edition, root="../")
+                    if not body:
+                        continue
+                    css_tag, js_tag = library_assets("../")
+                    title = (work.get("title_en") if english and work.get("title_en") else work.get("title")) or wid
+                    _write(folder / "works" / f"{wid}.html", render_simple_page(
+                        css_tag + body + js_tag, page_title=f"{title} · {SITE_NAME}",
+                        description=str(work.get("description") or ""),
+                        body_class="page-work", route=f"works/{wid}.html"))
+                # 书房页与同语言的 index.html 同级；英文资源前缀由 asset_root("") 自动补 ../。
+                hub_root = ""
+                css_tag, js_tag = library_assets(hub_root)
+                _write(folder / "library.html", render_simple_page(
+                    css_tag + library.library_page(hub_root, posts=edition) + js_tag,
+                    page_title=f"书房 · {SITE_NAME}", description="收藏、摘录、批注与阅读进度",
+                    body_class="page-library", route="library.html", root=hub_root))
 
         # Do not distribute uploads belonging only to drafts.
         public_html = "\n".join(p.read_text("utf8") for p in temp_dir.rglob("*.html"))
