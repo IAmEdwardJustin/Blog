@@ -1313,7 +1313,15 @@ def home_library(posts):
     links = []
     for key,(label,english,_) in SECTIONS.items():
         count = sum(p.section == key for p in posts)
-        links.append(f'<a class="v-{key}" href="sections/{key}.html"><svg aria-hidden="true" viewBox="0 0 160 112"><use href="#art-{key}"/></svg><span>{ui(label,english)}</span><small>{count:02}</small></a>')
+        # 空栏目不显示 00：七个栏目里常年有空位，摆一排「00」会让人以为站点没建完。
+        # 用一枚淡破折号保留卡片节奏，同时标 is-empty 供样式微调。
+        if count:
+            badge = f'<small>{count:02}</small>'
+            extra = ""
+        else:
+            badge = '<small class="is-empty" aria-hidden="true">—</small>'
+            extra = " is-empty"
+        links.append(f'<a class="v-{key}{extra}" href="sections/{key}.html"><svg aria-hidden="true" viewBox="0 0 160 112"><use href="#art-{key}"/></svg><span>{ui(label,english)}</span>{badge}</a>')
     random = f'<button type="button" data-shuffle>{ui("随便翻翻","Surprise me")} ↗</button>' if posts else ""
     return f'{icons}<nav class="home-library" aria-label="{ui("栏目","Collections")}"><div><a href="sections.html">{ui("按栏目阅读","Collections")} →</a>{random}</div><section>{"".join(links)}</section></nav>'
 
@@ -1622,8 +1630,8 @@ def legacy_routes(posts):
     if not isinstance(aliases,dict):
         raise BuildError("redirects.json 必须是旧标识到新标识的映射")
     for prefix in ("", "/en"):
-        routes.extend([f"{prefix}/archive {prefix}/sections#archive 302",
-                       f"{prefix}/posts {prefix}/#writing 302"])
+        routes.extend([f"{prefix}/archive {prefix}/sections#archive 301",
+                       f"{prefix}/posts {prefix}/#writing 301"])
         for old,new in aliases.items():
             if (not re.fullmatch("[a-z0-9_-]+",old) or old in slugs or
                     not isinstance(new,str) or new not in slugs):
