@@ -4,6 +4,7 @@ title_en: ""
 summary_en: ""
 date: 2027-01-01
 section: essays
+pinned: true
 tags: []
 summary: "本篇为小说，人物与情节均属虚构。"
 cover: "images/upload-20270101-074055-647c48-02_加州斜阳无舵座驾.jpg"
