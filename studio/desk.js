@@ -323,6 +323,32 @@ function initDesk({api,els,state,collectPayload,savePost,formatError,insertBlock
       seenPaths.add(ref.label+path);pathIssues++;
       addIssue(ref.label+"正文第 "+ref.line+" 行：图片文件名"+reason+"，可能引发链接编码问题："+path.slice(0,60));
     }
+    // 规则 7：财经/时评类文章的数据截止日与系列顺序。
+    const section=String(p.section||"");
+    const asOf=String(p.as_of||"").trim();
+    if(["economics","commentary"].includes(section)&&!asOf)
+      addIssue("栏目是「"+(section==="economics"?"经济与金融":"时评")+"」，建议填写「数据截止」as_of，读者才知道判断基于哪天的数据");
+    if(asOf&&!/^\d{4}-\d{2}-\d{2}$/.test(asOf))
+      addIssue("数据截止日应为 YYYY-MM-DD 格式："+asOf);
+    const series=String(p.series||"").trim();
+    const order=Number(p.series_order||0);
+    if(series&&order>0){
+      const clash=state.posts.filter(post=>post.series===series&&Number(post.series_order||0)===order&&post.slug!==(state.originalSlug||slug));
+      if(clash.length)addIssue("系列「"+series+"」的第 "+order+" 篇已被《"+(clash[0].title||clash[0].slug)+"》占用，请改序号或换系列");
+    }
+    // 规则 8：来源清单的链接格式。
+    const sources=Array.isArray(p.sources)?p.sources:[];
+    let badLinks=0;
+    sources.forEach((line,index)=>{
+      const parts=String(line||"").split("|").map(part=>part.trim());
+      const url=parts[1]||"";
+      if(url&&!/^https?:\/\//i.test(url)&&badLinks<3){
+        badLinks++;
+        addIssue("来源第 "+(index+1)+" 条：链接需以 http:// 或 https:// 开头，否则只会显示为文字");
+      }
+    });
+    if(section==="economics"&&sources.length===0)
+      addIssue("栏目是「经济与金融」，建议在「摘要与封面 → 资料来源」列出引用来源，方便读者核对");
     return issues;
   }
   // 合并服务端与前端结果：前者照常展示，服务端报错时也写进列表而不吞掉。

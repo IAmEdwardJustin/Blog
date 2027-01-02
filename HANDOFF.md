@@ -1,5 +1,60 @@
 # HANDOFF — Edward's Notes
 
+## V3.7.0 · 栏目写作字段：数据截止、来源卡片、系列导航、数据图表与跟踪稿
+
+为经济金融、时评、量化与市场跟踪类文章准备的写作能力。**全部是可选字段，旧文章不写这些字段时渲染结果与之前一致。**
+
+### 文件头字段（唯一事实来源，Studio 表单只是编辑器）
+
+```yaml
+as_of: 2026-12-31                 # 数据截止日，标题上方显示「数据截至 2026-12-31」
+series: "市场周记"                 # 所属系列
+series_order: 2                   # 系列内序号，小的在前
+sources:                          # 来源清单，每行一条
+  - "国家统计局 | https://stats.gov.cn/cpi | 2026-12-31 | CPI 同比，月度，未季调"
+  - "中证指数 | https://www.csindex.com.cn/ | 2026-12-30"
+```
+
+- `sources` 每行四段用 `|` 分隔：**机构 | 链接 | 截止日 | 口径说明**，后两段可省略。链接只接受 `http(s)://`，否则自动降级为文字（不生成坏链接、不阻断构建）。
+- 没有 `as_of` 就不显示徽标；没有 `series` 就不显示系列导航；没有 `sources` 就不显示来源卡片。
+- `as_of` 也写入 JSON-LD 的 `temporalCoverage`，`sources` 写入 `citation`，`series` 写入 `isPartOf`。
+
+### 系列导航
+
+同 `series` 的非草稿文章按 `(series_order, 日期)` 排序，文章页在封面下显示「系列 · 名称 · 第 N 篇 / 共 M 篇」与上一篇 / 下一篇。草稿不参与计数；只有一篇时不显示。预览里只按当前文章计算（显示 1/1 或空）。
+
+### 数据图表（`~~~chart` 代码块）
+
+正文里写一个 `~~~chart` 围栏，构建时渲染为**内联 SVG**（不加载任何脚本，打印与全文 RSS 都保留）：
+
+```
+~~~chart
+title: 沪深300 收盘
+unit: 点
+source: 中证指数有限公司
+as_of: 2026-12-31
+type: line          # line 或 bar
+2026-12-25, 3920.1
+2026-12-26, 3941.5
+~~~
+```
+
+- 开头若干行 `键: 值`（title / unit / source / as_of / type），之后每行 `标签, 数值`（也接受制表符）。
+- 至少两行数据；数值非法、类型不是 line/bar 会抛 `BuildError`，构建失败并给出中文原因。
+- Studio 的「数据图表」工具可以读本机 CSV（**只在浏览器内处理，不上传、不写入仓库**），选标签列与数值列、图表类型、标题、单位、来源、数据截止、最多数据点，预览条数后把 `~~~chart` 块插入光标处。原始 CSV 留在本机，只有选中的那些数据点进入正文。
+
+### Studio 新增
+
+- 「摘要与封面」面板新增四个字段：**数据截止**（date）、**系列**（文本）、**系列序号**（数字）、**资料来源**（多行文本）。
+- 顶部工具行新增「**数据图表**」与「**跟踪稿**」两个按钮。
+- 插入模板新增：**经济与金融**、**量化研究**、**市场跟踪**，并把原来的「时评」升级为政策评论结构（时间线 / 政策原文与适用范围 / 各方主张 / 我的判断 / 反方证据 / 待核实问题）。
+- **跟踪稿**：以当前打开的文章为上期，创建同系列下一篇草稿——带入系列、`series_order = 最大序号 + 1`、来源清单、栏目与标签；清空 `as_of`、摘要与本期数值；正文为市场跟踪结构（截止时间 / 观察对象 / 上期判断（待复核）/ 本期变化 / 可能原因 / 下一观察点），并在「上期判断（待复核）」里注明上期标题。需要当前文章已保存且填写了系列。
+- 发布检查新增：财经/时评缺 `as_of` 的提示、`as_of` 格式、系列序号冲突、来源链接格式、经济金融缺来源的提示。
+
+### 涉及文件
+
+`build.py`（字段解析、`chart_figure`、`as_of_markup`、`series_nav_markup`、`sources_markup`、JSON-LD）、`templates/post.html`（`{{AS_OF}}`/`{{SERIES_NAV}}`/`{{SOURCES_BLOCK}}`）、`static/style.css`（新组件样式）、`studio.py`（`normalize_sources`/`source_lines`、`normalize_payload`/`post_to_dict`/`serialize_post`/`update_post`）、`studio/studio.html`、`studio/studio.js`、`studio/desk.js`、`studio/studio.css`、`tests/test_column_fields.py`（12 个新用例，合计 110）。
+
 ## V3.6.2 · 写作台界面收拢
 
 纯本机 Studio 的界面调整，**不改变站点的公开产物**（`build.py` 不会把 `studio/` 打进 `dist`）。

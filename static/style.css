@@ -4073,3 +4073,28 @@ img[role=button]{cursor:zoom-in}
 @media print{.function-plot :is(button,.plot-edit,input,.plot-value){display:none}}
 .solution-toggle{color:inherit;background:transparent;border:1px solid currentColor;border-radius:20px;padding:6px 16px;cursor:pointer;font:14px var(--sans)}
 @media print{.solution-toggle{display:none}}
+
+/* —— 栏目写作组件：数据截止、系列导航、来源卡片、数据图表 —— */
+.post-kicker .as-of{display:inline-flex;align-items:center;gap:4px;padding:2px 9px;border-radius:999px;background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--accent);font-weight:600;white-space:nowrap}
+.post-kicker .as-of time{font-variant-numeric:tabular-nums}
+.post-series{width:min(calc(100% - var(--gutter) * 2),var(--maxw));margin:0 auto 2.2rem;padding:14px 18px;border:1px solid var(--line);border-radius:14px;background:var(--paper-raised);display:grid;gap:10px}
+.post-series .series-label{margin:0;display:flex;flex-wrap:wrap;align-items:baseline;gap:6px;font:12px var(--sans);letter-spacing:.08em;color:var(--ink-soft)}
+.post-series .series-label strong{font:600 15px var(--serif);letter-spacing:0;color:var(--ink)}
+.post-series .series-label small{color:var(--ink-faint);font-size:11px}
+.series-links{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.series-links a{display:grid;gap:3px;max-width:48%;font-size:14px;line-height:1.5;color:var(--ink);text-decoration:none}
+.series-links a small{font:11px var(--sans);letter-spacing:.08em;color:var(--ink-faint)}
+.series-links a:hover{color:var(--accent)}
+.series-next{margin-left:auto;text-align:right}
+.post-sources{margin:0 0 3rem;padding:20px 24px;border:1px solid var(--line);border-radius:16px;background:var(--paper-raised)}
+.post-sources h2{margin:0 0 12px;font:600 12px var(--sans);letter-spacing:.14em;text-transform:uppercase;color:var(--ink-soft)}
+.post-sources ol{margin:0;padding-left:1.35em;display:grid;gap:10px;font-size:14px;line-height:1.7;color:var(--ink)}
+.post-sources a{color:var(--ink);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line-strong)}
+.post-sources a:hover{color:var(--accent)}
+.post-sources small{display:block;margin-top:2px;font-size:12px;color:var(--ink-soft)}
+.chart-figure{margin:2.2rem 0;padding:16px 16px 12px;border:1px solid var(--line);border-radius:14px;background:var(--paper-raised);color:var(--ink)}
+.chart-figure svg{display:block;width:100%;height:auto;max-width:100%}
+.chart-figure figcaption{display:flex;flex-wrap:wrap;gap:4px 16px;justify-content:space-between;margin-top:8px;font:12px var(--sans);color:var(--ink-soft)}
+.chart-figure figcaption strong{font-weight:600;color:var(--ink)}
+@media(max-width:560px){.series-links a{max-width:100%}.series-next{margin-left:0;text-align:left}.post-sources{padding:16px 18px}}
+@media print{.chart-figure,.post-sources,.post-series{break-inside:avoid}}

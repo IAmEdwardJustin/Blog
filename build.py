@@ -17,7 +17,7 @@ import shutil
 import sys
 import time
 from collections import Counter
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from languages import en, language, ui, template, BIO, TAGS, SUBTITLES
 from datetime import date, datetime, timedelta, timezone
@@ -113,6 +113,11 @@ class Post:
     toc_html: str = ""
     reading_minutes: int = 1
     word_count: int = 0
+    # 栏目写作字段：数据截止日、所属系列与顺序、来源清单。旧文章没有这些字段时保持默认。
+    as_of: str = ""
+    series: str = ""
+    series_order: int = 0
+    sources: list[dict[str, str]] = field(default_factory=list)
 
     @property
     def date_iso(self) -> str:
@@ -253,6 +258,66 @@ def _parse_date(value: object, fallback: date) -> date:
     return fallback
 
 
+def normalize_as_of(value: object) -> str:
+    """把 `as_of` 规整成 YYYY-MM-DD；无法识别时返回空串（不阻断构建）。"""
+
+    if isinstance(value, (date, datetime)):
+        return value.isoformat()[:10]
+    raw = str(value or "").strip()
+    if not raw:
+        return ""
+    parsed = _parse_date(raw, None)  # type: ignore[arg-type]
+    return parsed.isoformat() if parsed else ""
+
+
+def parse_series_order(value: object) -> int:
+    """系列内序号；非数字或缺失时记为 0（排序时排到末尾）。"""
+
+    if isinstance(value, bool):
+        return 0
+    try:
+        number = int(str(value).strip())
+    except (TypeError, ValueError):
+        return 0
+    return number if 0 < number <= 9999 else 0
+
+
+SOURCE_URL_RE = re.compile(r"^https?://[^\s\"'<>]+$", re.IGNORECASE)
+
+
+def parse_sources(value: object) -> list[dict[str, str]]:
+    """解析来源清单。每条形如 `机构 | 链接 | 截止日 | 口径说明`，缺字段可省略。
+
+    只接受 http(s) 链接；其余内容按纯文本保留。永远不抛错，避免一条坏来源
+    阻断整站构建。
+    """
+
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, list):
+        return []
+    sources: list[dict[str, str]] = []
+    for raw in value:
+        text = str(raw).strip()
+        if not text:
+            continue
+        parts = [part.strip() for part in text.split("|", 3)]
+        parts += [""] * (4 - len(parts))
+        org, url, when, note = parts[0], parts[1], parts[2], parts[3]
+        if not SOURCE_URL_RE.match(url):
+            # 链接缺失或不合法时，把原始内容留在说明里，不丢信息也不生成坏链接。
+            if url:
+                note = (url + ("；" + note if note else ""))
+            url = ""
+        sources.append({
+            "org": org or "来源",
+            "url": url,
+            "as_of": normalize_as_of(when) or when,
+            "note": note,
+        })
+    return sources
+
+
 def strip_markdown(text: str) -> str:
     """Create readable plain text for summaries, counts, and meta tags."""
 
@@ -347,6 +412,10 @@ def post_from_payload(payload: dict[str, object]) -> Post:
         content=content,
         reading_minutes=estimate_reading_minutes(word_count, content),
         word_count=word_count,
+        as_of=normalize_as_of(payload.get("as_of")),
+        series=str(payload.get("series") or "").strip(),
+        series_order=parse_series_order(payload.get("series_order")),
+        sources=parse_sources(payload.get("sources")),
     )
     return post
 
@@ -403,6 +472,10 @@ def read_post(path: Path) -> Post:
         content=content,
         reading_minutes=estimate_reading_minutes(word_count, content),
         word_count=word_count,
+        as_of=normalize_as_of(meta.get("as_of")),
+        series=str(meta.get("series") or "").strip(),
+        series_order=parse_series_order(meta.get("series_order")),
+        sources=parse_sources(meta.get("sources")),
     )
 
 
@@ -737,6 +810,247 @@ TEX_PATTERN = (
 )
 
 
+CHART_BLOCK_RE = re.compile(
+    r'<pre><code class="language-chart">(.*?)</code></pre>\s*', re.DOTALL
+)
+
+
+def _chart_number(value: float) -> str:
+    if abs(value) >= 1000:
+        return f"{value:,.0f}"
+    if abs(value) >= 10:
+        return f"{value:.1f}".rstrip("0").rstrip(".")
+    return f"{value:.2f}".rstrip("0").rstrip(".")
+
+
+def chart_figure(spec: str) -> str:
+    """把 ~~~chart 代码块渲染成内联 SVG 折线图或柱状图。
+
+    规格：开头若干行 `键: 值`（title / unit / source / as_of / type），随后每行
+    `标签, 数值`。全部由标准库生成，不加载任何脚本，打印与 RSS 都能保留。
+    """
+
+    meta: dict[str, str] = {}
+    rows: list[tuple[str, float]] = []
+    for raw in spec.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if not rows:
+            header = re.match(r"^([A-Za-z_]+)\s*:\s*(.*)$", line)
+            if header:
+                meta[header.group(1).lower()] = header.group(2).strip()
+                continue
+        cells = [cell.strip() for cell in re.split(r"[,\t]", line)]
+        if len(cells) < 2 or not cells[0]:
+            raise BuildError(f"图表数据行应为「标签, 数值」：{line[:40]}")
+        try:
+            value = float(cells[1].replace(",", ""))
+        except ValueError as exc:
+            raise BuildError(f"图表数值无法识别：{cells[1][:24]}") from exc
+        if not math.isfinite(value):
+            raise BuildError("图表数值不能是无穷大或 NaN")
+        rows.append((cells[0], value))
+    if len(rows) < 2:
+        raise BuildError("图表至少需要两行数据（标签, 数值）")
+
+    kind = (meta.get("type") or "line").strip().lower()
+    if kind not in {"line", "bar"}:
+        raise BuildError("图表 type 只支持 line 或 bar")
+
+    width, height = 720, 300
+    left, right, top, bottom = 64, 18, 20, 46
+    plot_w = width - left - right
+    plot_h = height - top - bottom
+    values = [value for _, value in rows]
+    low, high = min(values), max(values)
+    if kind == "bar":
+        low = min(low, 0.0)
+        high = max(high, 0.0)
+    if high == low:
+        pad = abs(high) * 0.1 or 1.0
+        low, high = low - pad, high + pad
+    else:
+        pad = (high - low) * 0.08
+        if kind == "line":
+            low, high = low - pad, high + pad
+        else:
+            high = high + pad if high > 0 else high
+            low = low - pad if low < 0 else low
+    span = high - low or 1.0
+
+    def y_of(value: float) -> float:
+        return top + (high - value) / span * plot_h
+
+    count = len(rows)
+    if kind == "line":
+        xs = [left + plot_w * i / (count - 1) for i in range(count)]
+    else:
+        slot = plot_w / count
+        xs = [left + slot * (i + 0.5) for i in range(count)]
+
+    title = meta.get("title", "").strip()
+    label = html.escape(title or "数据图表", quote=True)
+    parts: list[str] = [
+        f'<figure class="chart-figure">',
+        f'<svg viewBox="0 0 {width} {height}" role="img" aria-label="{label}" '
+        f'preserveAspectRatio="xMidYMid meet">',
+    ]
+    # 横向网格与纵轴刻度
+    ticks = 4
+    for tick in range(ticks + 1):
+        value = high - span * tick / ticks
+        y = top + plot_h * tick / ticks
+        parts.append(
+            f'<line x1="{left}" y1="{y:.1f}" x2="{width - right}" y2="{y:.1f}" '
+            f'stroke="currentColor" stroke-opacity="0.14" stroke-width="1"/>'
+        )
+        parts.append(
+            f'<text x="{left - 8}" y="{y + 4:.1f}" text-anchor="end" font-size="11" '
+            f'fill="currentColor" fill-opacity="0.68">{html.escape(_chart_number(value))}</text>'
+        )
+    # 横轴基线
+    parts.append(
+        f'<line x1="{left}" y1="{top + plot_h}" x2="{width - right}" y2="{top + plot_h}" '
+        f'stroke="currentColor" stroke-opacity="0.35" stroke-width="1"/>'
+    )
+    if kind == "line":
+        points = " ".join(f"{x:.1f},{y_of(v):.1f}" for x, (_, v) in zip(xs, rows))
+        parts.append(
+            f'<polyline points="{points}" fill="none" stroke="currentColor" '
+            f'stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>'
+        )
+        for x, (_, v) in zip(xs, rows):
+            parts.append(f'<circle cx="{x:.1f}" cy="{y_of(v):.1f}" r="2.6" fill="currentColor"/>')
+    else:
+        slot = plot_w / count
+        bar_w = max(2.0, slot * 0.62)
+        base = y_of(0.0)
+        for x, (_, v) in zip(xs, rows):
+            y = y_of(v)
+            parts.append(
+                f'<rect x="{x - bar_w / 2:.1f}" y="{min(y, base):.1f}" width="{bar_w:.1f}" '
+                f'height="{abs(base - y):.1f}" fill="currentColor" fill-opacity="0.55" rx="2"/>'
+            )
+    # 横轴标签：首尾与均匀抽样的中间点
+    if count <= 8:
+        indexes = list(range(count))
+    else:
+        indexes = sorted({0, count - 1, *[round(i * (count - 1) / 5) for i in range(1, 5)]})
+    for index in indexes:
+        anchor = "middle"
+        if index == 0 and kind == "line":
+            anchor = "start"
+        if index == count - 1 and kind == "line":
+            anchor = "end"
+        parts.append(
+            f'<text x="{xs[index]:.1f}" y="{height - 22}" text-anchor="{anchor}" font-size="11" '
+            f'fill="currentColor" fill-opacity="0.68">{html.escape(rows[index][0])}</text>'
+        )
+    parts.append("</svg>")
+    caption_bits: list[str] = []
+    if meta.get("unit"):
+        caption_bits.append(f'{ui("单位", "Unit")}：{html.escape(meta["unit"])}')
+    if meta.get("source"):
+        caption_bits.append(f'{ui("来源", "Source")}：{html.escape(meta["source"])}')
+    if meta.get("as_of"):
+        caption_bits.append(f'{ui("数据截至", "Data as of")} {html.escape(meta["as_of"])}')
+    if meta.get("note"):
+        caption_bits.append(html.escape(meta["note"]))
+    caption = " · ".join(caption_bits)
+    parts.append(
+        "<figcaption>"
+        + (f"<strong>{html.escape(title)}</strong>" if title else "")
+        + (f"<span>{caption}</span>" if caption else "")
+        + "</figcaption>"
+    )
+    parts.append("</figure>")
+    return "".join(parts)
+
+
+def as_of_markup(post: Post) -> str:
+    """标题上方的数据截止日徽标。没有 as_of 的文章不输出任何东西。"""
+
+    if not post.as_of:
+        return ""
+    return (
+        f'<span class="as-of" data-as-of="{html.escape(post.as_of, quote=True)}">'
+        f'{ui("数据截至", "Data as of")} <time datetime="{post.as_of}">{post.as_of}</time></span>'
+    )
+
+
+def series_members(post: Post, posts: list[Post]) -> list[Post]:
+    """同一系列的非草稿文章，按 series_order 升序，未编号的排在后面。"""
+
+    if not post.series:
+        return []
+    members = [item for item in posts if item.series == post.series and not item.draft]
+    members.sort(key=lambda item: (item.series_order or 10**6, item.published, item.title))
+    return members
+
+
+def series_nav_markup(post: Post, posts: list[Post], root: str) -> str:
+    """系列内的位置与前后篇导航；单篇或非系列文章返回空串。"""
+
+    members = series_members(post, posts)
+    if not members:
+        return ""
+    index = next((i for i, item in enumerate(members) if item.slug == post.slug), 0)
+    total = len(members)
+    previous = members[index - 1] if index > 0 else None
+    following = members[index + 1] if index + 1 < total else None
+    if total == 1 and not previous and not following:
+        return ""
+    label = ui("系列", "Series")
+    position = ui(f"第 {index + 1} 篇 / 共 {total} 篇", f"No. {index + 1} of {total}")
+    parts = [
+        f'<nav class="post-series" aria-label="{ui("同系列文章", "More in this series")}">',
+        f'<p class="series-label"><span>{label}</span> <strong>{html.escape(post.series)}</strong>'
+        f' <small>{position}</small></p>',
+    ]
+    links: list[str] = []
+    if previous:
+        links.append(
+            f'<a class="series-prev" href="{root}posts/{quote(previous.slug)}.html">'
+            f'<small>{ui("上一篇", "Previous")}</small> {html.escape(previous.title)}</a>'
+        )
+    if following:
+        links.append(
+            f'<a class="series-next" href="{root}posts/{quote(following.slug)}.html">'
+            f'<small>{ui("下一篇", "Next")}</small> {html.escape(following.title)}</a>'
+        )
+    if links:
+        parts.append('<div class="series-links">' + "".join(links) + "</div>")
+    parts.append("</nav>")
+    return "".join(parts)
+
+
+def sources_markup(post: Post) -> str:
+    """文末「资料来源」卡片：机构、原文链接、数据截止与口径说明。"""
+
+    if not post.sources:
+        return ""
+    items: list[str] = []
+    for source in post.sources:
+        org = html.escape(source.get("org") or ui("来源", "Source"))
+        if source.get("url"):
+            title = f'<a href="{html.escape(source["url"], quote=True)}" target="_blank" rel="noopener noreferrer">{org} ↗</a>'
+        else:
+            title = f"<span>{org}</span>"
+        details: list[str] = []
+        if source.get("as_of"):
+            details.append(f'{ui("数据截至", "as of")} {html.escape(source["as_of"])}')
+        if source.get("note"):
+            details.append(html.escape(source["note"]))
+        tail = f'<small>{" · ".join(details)}</small>' if details else ""
+        items.append(f"<li>{title}{tail}</li>")
+    return (
+        f'<section class="post-sources" aria-labelledby="sources-title">'
+        f'<h2 id="sources-title">{ui("资料来源", "Sources")}</h2>'
+        f'<ol>{"".join(items)}</ol></section>'
+    )
+
+
 def markdown_to_html(content: str, root: str) -> tuple[str, str]:
     renderer = markdown.Markdown(
         extensions=[
@@ -756,6 +1070,11 @@ def markdown_to_html(content: str, root: str) -> tuple[str, str]:
     )
     renderer.inlinePatterns.register(FormulaInline(TEX_PATTERN, renderer), "journal-math", 185)
     body = renderer.convert(content)
+    # ~~~chart 代码块在 Markdown 之后替换为内联 SVG，数据随正文走、不加载脚本。
+    if "language-chart" in body:
+        body = CHART_BLOCK_RE.sub(
+            lambda match: chart_figure(html.unescape(match.group(1))), body
+        )
     # Orphan definitions still have readable text but no reference to jump to.
     if 'class="footnote-backref"' in body:
         targets = set(re.findall(r'\bid="(fnref[^"]+)"', body))
@@ -1058,6 +1377,15 @@ def metadata(route, title, description, kind, *, post=None, image=""):
             graph["datePublished"] = post.date_iso
             graph["dateModified"] = post.date_iso
             graph["wordCount"] = post.word_count
+            if post.as_of:
+                graph["temporalCoverage"] = post.as_of
+            if post.sources:
+                graph["citation"] = [
+                    {"@type": "CreativeWork", "name": source.get("org", ""), "url": source.get("url", "")}
+                    for source in post.sources
+                ]
+            if post.series:
+                graph["isPartOf"] = {"@type": "CreativeWorkSeries", "name": post.series}
     else:
         graph["author"] = {"@type": "Person", "name": AUTHOR}
     data = json.dumps(graph, ensure_ascii=False).replace("<", r"\u003c")
@@ -1463,6 +1791,7 @@ def render_post_page(
         read_template("post.html"),
         {
             "PIN_BADGE": pin_badge(post),
+            "AS_OF": as_of_markup(post),
             "TITLE": title_markup(post.title),
             "TEXT_LANG": text_language(post),
             "FALLBACK": ('<p class="translation-notice">' +
@@ -1479,6 +1808,8 @@ def render_post_page(
             "COVER_BLOCK": cover_block,
             "TOC_BLOCK": toc_block,
             "CONTENT": body_html,
+            "SERIES_NAV": series_nav_markup(post, posts, root),
+            "SOURCES_BLOCK": sources_markup(post),
             "PREV_NEXT": pager,
             "RELATED": related,
             "AUTHOR": html.escape(AUTHOR),

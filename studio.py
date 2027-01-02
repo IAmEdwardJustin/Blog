@@ -152,6 +152,12 @@ def normalize_payload(payload: dict[str, object], original_slug: str | None = No
     if len(cover) > 500:
         raise ApiError(400, "封面路径过长")
 
+    # 栏目写作字段：数据截止日、所属系列与顺序、来源清单。
+    as_of = site_builder.normalize_as_of(payload.get("as_of"))
+    series = re.sub(r"\s+", " ", str(payload.get("series") or "")).strip()[:80]
+    series_order = site_builder.parse_series_order(payload.get("series_order"))
+    sources = normalize_sources(payload.get("sources"))
+
     return {
         "title": title,
         "title_en": title_en,
@@ -166,7 +172,47 @@ def normalize_payload(payload: dict[str, object], original_slug: str | None = No
         "cover": cover,
         "draft": bool(payload.get("draft")),
         "content": content.strip(),
+        "as_of": as_of,
+        "series": series,
+        "series_order": series_order,
+        "sources": sources,
     }
+
+
+def normalize_sources(value: object) -> list[str]:
+    """把来源清单规整为「机构 | 链接 | 截止日 | 说明」的字符串列表。"""
+
+    if isinstance(value, str):
+        value = value.splitlines()
+    if not isinstance(value, list):
+        return []
+    lines: list[str] = []
+    for item in value:
+        if isinstance(item, dict):
+            text = " | ".join(str(item.get(key) or "").strip() for key in ("org", "url", "as_of", "note"))
+        else:
+            text = str(item)
+        text = re.sub(r"\s+", " ", text).strip()
+        if not text:
+            continue
+        if len(text) > 500:
+            raise ApiError(400, "来源条目过长", "每条来源请控制在 500 个字符以内。")
+        lines.append(text)
+        if len(lines) >= 50:
+            raise ApiError(400, "来源太多", "一篇文章最多列出 50 条来源。")
+    return lines
+
+
+def source_lines(post: site_builder.Post) -> list[str]:
+    """把解析后的来源对象还原成可编辑的文本行。"""
+
+    lines: list[str] = []
+    for source in post.sources:
+        parts = [source.get("org", ""), source.get("url", ""), source.get("as_of", ""), source.get("note", "")]
+        while parts and not parts[-1]:
+            parts.pop()
+        lines.append(" | ".join(parts))
+    return lines
 
 
 def post_to_dict(post: site_builder.Post, include_content: bool = False) -> dict[str, object]:
@@ -187,6 +233,10 @@ def post_to_dict(post: site_builder.Post, include_content: bool = False) -> dict
         "word_count": post.word_count,
         "reading_minutes": post.reading_minutes,
         "filename": post.source.name,
+        "as_of": post.as_of,
+        "series": post.series,
+        "series_order": post.series_order,
+        "sources": source_lines(post),
     }
     try:
         payload["updated_at"] = datetime.fromtimestamp(
@@ -257,6 +307,19 @@ def serialize_post(payload: dict[str, object]) -> str:
         str(payload["content"]).rstrip(),
         "",
     ]
+    # 栏目字段只在有值时写入，旧文章重新保存不会多出空行。
+    extra: list[str] = []
+    if payload.get("as_of"):
+        extra.append(f"as_of: {payload['as_of']}")
+    if payload.get("series"):
+        extra.append(f"series: {json.dumps(str(payload['series']), ensure_ascii=False)}")
+    if payload.get("series_order"):
+        extra.append(f"series_order: {int(payload['series_order'])}")
+    if payload.get("sources"):
+        extra.append("sources:")
+        extra.extend(f"  - {json.dumps(str(line), ensure_ascii=False)}" for line in payload["sources"])
+    if extra:
+        lines[1:1] = extra
     if payload["content_en"]:
         lines.extend([site_builder.EN_MARKER, "", str(payload["content_en"]), ""])
     return "\n".join(lines)
@@ -300,6 +363,10 @@ def update_post(original_slug: str, payload: dict[str, object]) -> dict[str, obj
     payload.setdefault("pinned", original.pinned)
     for field in ("title_en", "summary_en", "content_en"):
         payload.setdefault(field, getattr(original, field))
+    payload.setdefault("as_of", original.as_of)
+    payload.setdefault("series", original.series)
+    payload.setdefault("series_order", original.series_order)
+    payload.setdefault("sources", source_lines(original))
     data = normalize_payload(payload, original_slug=original_slug)
     new_path = target_path(str(data["date"]), str(data["slug"]))
 

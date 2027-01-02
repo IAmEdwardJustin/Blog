@@ -7,6 +7,7 @@
       <time datetime="{{DATE_ISO}}">{{DATE_PRETTY}}</time>
       <span class="kicker-rule" aria-hidden="true"></span>
       <span>{{READING_MINUTES}} 分钟阅读</span>
+      {{AS_OF}}
     </div>
     {{FALLBACK}}
     <h1 lang="{{TEXT_LANG}}" data-reveal>{{TITLE}}</h1>
@@ -26,6 +27,7 @@
   </header>
 
   {{COVER_BLOCK}}
+  {{SERIES_NAV}}
 
   <div class="post-layout">
     <div class="post-main">
@@ -38,6 +40,8 @@
         <p>谢谢你读到这里。</p>
         <div class="post-end-tags">{{TAGS}}</div>
       </footer>
+
+      {{SOURCES_BLOCK}}
 
       <section class="comments-section" id="comments" data-comments data-slug="{{SLUG}}" aria-labelledby="comments-title">
         <header class="comments-head">

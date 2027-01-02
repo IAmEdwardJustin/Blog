@@ -252,7 +252,24 @@
                 </div>
                 <div class="cover-preview" data-cover-preview hidden><img alt="封面预览"></div>
               </div>
-              
+
+              <div class="details-field details-field--asof">
+                <span>数据截止 <small>财经、时评与市场跟踪用；留空不显示</small></span>
+                <input type="date" data-as-of-input aria-label="数据截止日">
+              </div>
+              <div class="details-field details-field--series">
+                <span>系列 <small>同系列文章自动生成上下篇导航</small></span>
+                <input type="text" data-series-input aria-label="所属系列" placeholder="例如：市场周记" maxlength="80" spellcheck="false">
+              </div>
+              <div class="details-field details-field--order">
+                <span>系列序号 <small>第几篇，小的在前</small></span>
+                <input type="number" data-series-order-input aria-label="系列序号" min="1" max="9999" step="1" inputmode="numeric" placeholder="1">
+              </div>
+              <div class="details-field details-field--sources">
+                <span>资料来源 <small>每行一条：机构 | 链接 | 截止日 | 口径说明（链接可省略）</small></span>
+                <textarea data-sources-input aria-label="资料来源" rows="4" spellcheck="false" placeholder="国家统计局 | https://example.gov.cn/data | 2026-12-31 | CPI 同比，月度，未季调"></textarea>
+              </div>
+
               <div class="details-field details-field--danger">
                 <span>危险操作</span>
                 <button class="delete-btn" type="button" data-delete-post>
@@ -271,6 +288,7 @@
         <div class="writing-tools">
           <button type="button" data-graph>函数绘图</button>
           <button type="button" data-paper>数学试卷</button>
+          <button type="button" data-chart-tool title="把本机 CSV 的选定列转成内联图表">数据图表</button>
           <button type="button" data-parallel>双语 · 查找替换</button>
           <button type="button" data-snippets title="插入模板（Ctrl + /）">插入模板</button>
           <button type="button" data-digest title="从当前语言的正文提取一段摘要">提取摘要</button>
@@ -282,6 +300,7 @@
           <button type="button" data-export-book>导出 EPUB</button>
           <button type="button" data-plan>定时发布</button>
           <button type="button" data-desk>写作工具</button>
+          <button type="button" data-tracking-next title="以当前文章为上期，新建一篇同系列跟踪稿">跟踪稿</button>
           <button type="button" data-focus-mode aria-pressed="false" title="专注写作（Ctrl + Shift + F）">专注写作</button>
         </div>
         <div class="split-view" data-split-view data-view="split">
@@ -495,6 +514,24 @@
       <footer><button data-private-save>保存私稿</button><button data-private-export>导出 EPUB</button><button data-copy-out>复制到普通草稿 →</button></footer>
       <details><summary>查看普通草稿 · 只读</summary><p></p></details>
     </fieldset>
+  </dialog>
+  <dialog id="chart-tool" aria-label="数据图表">
+    <header><small>EDWARD’S NOTES　 /　 STUDIO</small><button type="button" data-chart-close aria-label="关闭">×</button></header>
+    <p class="chart-hint">选择本机 CSV（只在浏览器内读取，不上传、不写入仓库），挑出要公开的列，生成内联 SVG 图表。原始文件留在本机，公开的只有下面这些数据点。</p>
+    <div class="chart-grid">
+      <label>CSV 文件 <input type="file" data-chart-file accept=".csv,.tsv,.txt"></label>
+      <label>标签列 <select data-chart-x aria-label="标签列"></select></label>
+      <label>数值列 <select data-chart-y aria-label="数值列"></select></label>
+      <label>图表类型 <select data-chart-type aria-label="图表类型"><option value="line">折线图</option><option value="bar">柱状图</option></select></label>
+      <label>标题 <input type="text" data-chart-title maxlength="80" placeholder="例如：沪深300 收盘"></label>
+      <label>单位 <input type="text" data-chart-unit maxlength="20" placeholder="点 / % / 亿元"></label>
+      <label>来源 <input type="text" data-chart-source maxlength="80" placeholder="中证指数有限公司"></label>
+      <label>数据截止 <input type="date" data-chart-asof></label>
+      <label>最多数据点 <input type="number" data-chart-limit min="2" max="200" value="60"></label>
+    </div>
+    <div class="chart-preview" data-chart-preview></div>
+    <output data-chart-status aria-live="polite"></output>
+    <footer><button type="button" data-chart-insert>插入图表</button></footer>
   </dialog>
   <script src="/static/plot.js" defer></script>
   <script src="/studio/paper.js" defer></script>

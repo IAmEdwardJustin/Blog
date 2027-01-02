@@ -52,6 +52,10 @@
     slugInput: $("[data-slug-input]"),
     summaryInput: $("[data-summary-input]"),
     coverInput: $("[data-cover-input]"),
+    asOfInput: $("[data-as-of-input]"),
+    seriesInput: $("[data-series-input]"),
+    seriesOrderInput: $("[data-series-order-input]"),
+    sourcesInput: $("[data-sources-input]"),
     draftInput: $("[data-draft-input]"),
     detailsPanel: $("[data-details-panel]"),
     coverPreview: $("[data-cover-preview]"),
@@ -809,6 +813,10 @@
       tags: Array.isArray(post.tags) ? post.tags : [],
       summary: String(post.summary || ""),
       cover: String(post.cover || ""),
+      as_of: String(post.as_of || ""),
+      series: String(post.series || ""),
+      series_order: Number(post.series_order || 0),
+      sources: Array.isArray(post.sources) ? post.sources.map(String) : [],
       draft: Boolean(post.draft),
       word_count: Number(post.word_count || 0),
       reading_minutes: Number(post.reading_minutes || 0),
@@ -891,6 +899,10 @@
     els.slugInput.value = post.slug || "";
     els.summaryInput.value = (edition === "en" ? post.summary_en : post.summary) || "";
     els.coverInput.value = post.cover || "";
+    els.asOfInput.value = post.as_of || "";
+    els.seriesInput.value = post.series || "";
+    els.seriesOrderInput.value = post.series_order ? String(post.series_order) : "";
+    els.sourcesInput.value = Array.isArray(post.sources) ? post.sources.join("\n") : "";
     els.draftInput.value = post.draft ? "draft" : "publish";
     editions = {
       zh:{title:post.title || "",summary:post.summary || "",content:post.content || ""},
@@ -917,6 +929,10 @@
     els.slugInput.value = post.slug || "";
     els.summaryInput.value = (edition === "en" ? post.summary_en : post.summary) || "";
     els.coverInput.value = post.cover || "";
+    els.asOfInput.value = post.as_of || "";
+    els.seriesInput.value = post.series || "";
+    els.seriesOrderInput.value = post.series_order ? String(post.series_order) : "";
+    els.sourcesInput.value = Array.isArray(post.sources) ? post.sources.join("\n") : "";
     els.draftInput.value = post.draft ? "draft" : "publish";
     updateWorkspaceMeta();
     updateCoverPreview();
@@ -1010,6 +1026,10 @@
       tags: [],
       summary: "",
       cover: "",
+      as_of: "",
+      series: "",
+      series_order: 0,
+      sources: [],
       draft: true,
       word_count: 0,
       reading_minutes: 0,
@@ -1058,6 +1078,10 @@
       tags: parseTags(els.tagsInput.value),
       summary: editions.zh.summary.trim(),
       cover: els.coverInput.value.trim(),
+      as_of: els.asOfInput.value || "",
+      series: els.seriesInput.value.trim(),
+      series_order: Number(els.seriesOrderInput.value || 0),
+      sources: els.sourcesInput.value.split(/\r?\n/).map(function (line) { return line.trim(); }).filter(Boolean),
       draft: els.draftInput.value === "draft",
       content: editions.zh.content,
     };
@@ -2058,7 +2082,10 @@
       ["数学论文","## 摘要\n\n## 定义与记号\n\n## 主要定理\n\n**证明**　\n\n## 参考文献","## Abstract\n\n## Notation\n\n## Theorem\n\n**Proof**\n\n## References"],
       ["小说","## 第一章\n\n\n\n* * *\n\n","## Chapter One\n\n\n\n* * *\n\n"],
       ["随笔","## 一\n\n\n\n## 二\n\n\n\n## 三","## I\n\n\n\n## II\n\n\n\n## III"],
-      ["时评","## 事件\n\n## 背景\n\n## 我的看法\n\n## 资料来源","## Events\n\n## Context\n\n## Perspective\n\n## Sources"],
+      ["经济与金融","## 问题与结论\n\n## 关键数据\n\n| 指标 | 数值 | 截止日 | 来源 |\n| --- | --- | --- | --- |\n|  |  |  |  |\n\n## 统计口径\n\n## 传导机制\n\n## 替代解释\n\n## 能改变判断的证据\n\n## 资料来源","## Question and conclusion\n\n## Key data\n\n| Indicator | Value | As of | Source |\n| --- | --- | --- | --- |\n|  |  |  |  |\n\n## Definitions\n\n## Transmission\n\n## Alternative explanations\n\n## What would change the view\n\n## Sources"],
+      ["时评","## 事件时间线\n\n## 政策原文与适用范围\n\n## 各方主张\n\n## 我的判断\n\n## 反方证据\n\n## 待核实问题\n\n## 资料来源","## Timeline\n\n## The text and its scope\n\n## Positions\n\n## My judgement\n\n## Counter-evidence\n\n## Open questions\n\n## Sources"],
+      ["量化研究","## 研究假设\n\n## 样本与基准\n\n## 当时可得的数据\n\n## 方法\n\n## 样本外检验\n\n## 手续费与滑点\n\n## 回撤与局限\n\n## 复现步骤\n\n## 资料来源","## Hypothesis\n\n## Sample and benchmark\n\n## Data available at the time\n\n## Method\n\n## Out-of-sample\n\n## Costs and slippage\n\n## Drawdown and limits\n\n## Reproduction\n\n## Sources"],
+      ["市场跟踪","## 截止时间\n\n## 观察对象\n\n## 上期判断（待复核）\n\n> \n\n## 本期变化\n\n## 可能原因\n\n## 下一观察点\n\n## 资料来源","## As of\n\n## What I watch\n\n## Last call (to review)\n\n> \n\n## What changed\n\n## Possible reasons\n\n## Next checkpoint\n\n## Sources"],
       ["摄影","## 拍摄手记\n\n地点 · 时间\n\n相机 · 镜头 · 胶卷\n\n## 影像","## Field notes\n\nPlace · Date\n\nCamera · Lens · Film\n\n## Photographs"],
       ["音乐","## 创作缘起\n\n调性 · 速度 · 编制\n\n## 聆听\n\n## 曲式分析","## Inspiration\n\nKey · Tempo · Scoring\n\n## Listen\n\n## Form"],
       ["竞赛题解","## 题目\n\n\n\n## 思路\n\n\n\n## 证明\n\n\n\n## 评注","## Problem\n\n\n\n## Strategy\n\n\n\n## Proof\n\n\n\n## Notes"],
@@ -2097,6 +2124,172 @@
   }
 
 
+  /* ---- 数据图表：读取本机 CSV，挑出要公开的列，插入 ~~~chart 代码块 ---- */
+  function parseCsvText(text) {
+    text = String(text || "").replace(/^\uFEFF/, "");
+    var delimiter = text.indexOf("\t") !== -1 && (text.indexOf(",") === -1 || text.indexOf("\t") < text.indexOf(",")) ? "\t" : ",";
+    var rows = [], row = [], cell = "", quoted = false;
+    for (var i = 0; i < text.length; i++) {
+      var ch = text[i];
+      if (quoted) {
+        if (ch === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else { quoted = false; } }
+        else { cell += ch; }
+      } else if (ch === '"') { quoted = true; }
+      else if (ch === delimiter) { row.push(cell); cell = ""; }
+      else if (ch === "\n") { row.push(cell); cell = ""; rows.push(row); row = []; }
+      else if (ch !== "\r") { cell += ch; }
+    }
+    if (cell.length || row.length) { row.push(cell); rows.push(row); }
+    return rows.filter(function (r) { return r.some(function (c) { return c.trim() !== ""; }); });
+  }
+
+  function setupChartTool() {
+    var dialog = document.getElementById("chart-tool");
+    if (!dialog) return;
+    var fileInput = $("[data-chart-file]", dialog);
+    var xSelect = $("[data-chart-x]", dialog);
+    var ySelect = $("[data-chart-y]", dialog);
+    var typeSelect = $("[data-chart-type]", dialog);
+    var titleInput = $("[data-chart-title]", dialog);
+    var unitInput = $("[data-chart-unit]", dialog);
+    var sourceInput = $("[data-chart-source]", dialog);
+    var asOfInput = $("[data-chart-asof]", dialog);
+    var limitInput = $("[data-chart-limit]", dialog);
+    var preview = $("[data-chart-preview]", dialog);
+    var status = $("[data-chart-status]", dialog);
+    var rows = [];
+
+    function collectPoints() {
+      var xi = Number(xSelect.value || 0), yi = Number(ySelect.value || 1);
+      var points = [];
+      rows.slice(1).forEach(function (row) {
+        var label = String(row[xi] || "").trim();
+        var value = Number(String(row[yi] || "").replace(/,/g, "").trim());
+        if (label && isFinite(value)) points.push([label, value]);
+      });
+      var limit = Math.max(2, Math.min(200, Number(limitInput.value || 60)));
+      if (points.length > limit) {
+        var step = (points.length - 1) / (limit - 1), sampled = [];
+        for (var i = 0; i < limit; i++) sampled.push(points[Math.round(i * step)]);
+        points = sampled;
+      }
+      return points;
+    }
+
+    function refreshPreview() {
+      var points = collectPoints();
+      if (!points.length) {
+        preview.textContent = "还没有可用的数值行。请确认 CSV 第一行是表头、数值列是数字。";
+        return;
+      }
+      var sample = points.slice(0, 3).map(function (p) { return p[0] + " " + p[1]; }).join("、");
+      preview.textContent = "将插入 " + points.length + " 个数据点：" + sample + (points.length > 3 ? " …" : "");
+    }
+
+    function fillColumns() {
+      var header = rows[0] || [];
+      var options = header.map(function (name, index) { return name.trim() || ("第 " + (index + 1) + " 列"); });
+      [xSelect, ySelect].forEach(function (select, which) {
+        select.replaceChildren();
+        options.forEach(function (name, index) {
+          var option = document.createElement("option");
+          option.value = String(index);
+          option.textContent = name;
+          select.appendChild(option);
+        });
+        select.value = String(which === 0 ? 0 : Math.min(1, options.length - 1));
+      });
+      refreshPreview();
+    }
+
+    fileInput.onchange = function () {
+      var file = this.files && this.files[0];
+      if (!file) return;
+      status.textContent = "正在读取本机文件…";
+      var reader = new FileReader();
+      reader.onload = function () {
+        rows = parseCsvText(String(reader.result || ""));
+        if (rows.length < 3) { status.textContent = "CSV 至少需要一行表头和两行数据。"; rows = []; fillColumns(); return; }
+        status.textContent = "已读取 " + (rows.length - 1) + " 行数据（仅在本机浏览器内处理）。";
+        fillColumns();
+      };
+      reader.onerror = function () { status.textContent = "读取失败，请确认文件是 UTF-8 编码的 CSV。"; };
+      reader.readAsText(file, "utf-8");
+    };
+    [xSelect, ySelect, limitInput].forEach(function (control) { control.addEventListener("change", refreshPreview); });
+    $("[data-chart-close]", dialog).onclick = function () { dialog.close(); };
+    $("[data-chart-insert]", dialog).onclick = function () {
+      var points = collectPoints();
+      if (!points.length) { status.textContent = "没有可插入的数据点。"; return; }
+      var lines = ["~~~chart"];
+      if (titleInput.value.trim()) lines.push("title: " + titleInput.value.trim());
+      if (unitInput.value.trim()) lines.push("unit: " + unitInput.value.trim());
+      if (sourceInput.value.trim()) lines.push("source: " + sourceInput.value.trim());
+      if (asOfInput.value) lines.push("as_of: " + asOfInput.value);
+      lines.push("type: " + typeSelect.value);
+      points.forEach(function (p) { lines.push(p[0] + ", " + p[1]); });
+      lines.push("~~~");
+      dialog.close();
+      insertBlock("\n" + lines.join("\n") + "\n");
+      toast("已插入图表", "图表数据会随正文一起公开，请确认没有敏感字段。", "success");
+    };
+    $("[data-chart-tool]").onclick = function () {
+      if (els.asOfInput.value && !asOfInput.value) asOfInput.value = els.asOfInput.value;
+      status.textContent = "";
+      dialog.showModal();
+    };
+  }
+
+  /* ---- 从上期新建跟踪稿：带入系列、来源与观察结构，清空本期数值 ---- */
+  async function createTrackingPost() {
+    if (!state.current) return toast("还没有打开文章", "先打开一篇要作为上期的文章。", "info");
+    if (state.isNew || !state.originalSlug) return toast("请先保存当前文章", "跟踪稿以已保存的上期文章为基础。", "info");
+    var current = collectPayload();
+    if (!current.series) {
+      toggleDetails(true);
+      els.seriesInput.focus();
+      return toast("请先填写系列", "在「摘要与封面 → 系列」里填写名称，例如：市场周记。", "info");
+    }
+    var members = state.posts.filter(function (p) { return p.series === current.series; });
+    var maxOrder = current.series_order || 0;
+    members.forEach(function (p) { maxOrder = Math.max(maxOrder, Number(p.series_order || 0)); });
+    var order = maxOrder + 1;
+    var existing = {};
+    state.posts.forEach(function (p) { existing[p.slug] = true; });
+    var base = current.slug + "-t" + order, slug = base, n = 2;
+    while (existing[slug]) { slug = base + "-" + n; n += 1; }
+    var title = (current.title || current.title_en || "未命名") + " · 跟踪";
+    var ok = await askConfirm({
+      title: "新建跟踪稿？",
+      message: "将以《" + (current.title || "") + "》为上期，创建《" + current.series + "》第 " + order + " 篇草稿：带入系列、来源与观察结构，本期数值与数据截止留空待填。",
+      confirmText: "新建草稿"
+    });
+    if (!ok) return;
+    var body = [
+      "## 截止时间", "", "（填写本期数据截止时间与时区）", "",
+      "## 观察对象", "", "（沿用上期观察的指标与口径）", "",
+      "## 上期判断（待复核）", "", "> 上期：《" + (current.title || "") + "》。请逐条复核上期判断，仍然成立的移到下面。", "",
+      "## 本期变化", "", "（填写本期数值与变化）", "",
+      "## 可能原因", "", "（填写可能原因）", "",
+      "## 下一观察点", "", "（下次要看的指标与时间）", ""
+    ].join("\n");
+    var payload = {
+      title: title, title_en: "", summary_en: "", content_en: "",
+      slug: slug, date: localDateISO(), pinned: false, section: current.section,
+      tags: current.tags, summary: "", cover: "", draft: true, content: body,
+      as_of: "", series: current.series, series_order: order, sources: current.sources
+    };
+    try {
+      var data = await api("/api/posts", { method: "POST", body: payload });
+      await loadPosts();
+      var created = (data && data.post) || data || {};
+      if (created.slug) await openPost(created.slug, { skipConfirm: true, force: true });
+      toast("已新建跟踪稿", "第 " + order + " 篇草稿已创建，本期数值待填。", "success");
+    } catch (error) {
+      toast("新建跟踪稿失败", formatError(error), "error");
+    }
+  }
+
   const books=initBooks({api,formatError,collectPayload,loadPosts,openPost,state,toast});
   initConsole({api,formatError,state,openPost,closeSidebar});
   setupPaper({api,formatError,collectPayload,insertBlock,els,state,toast});
@@ -2123,6 +2316,8 @@
     setupWritingMeters();
     $("[data-library]").onclick = function () { openManager(); };
     bindWritingTools();
+    setupChartTool();
+    $("[data-tracking-next]").onclick = createTrackingPost;
     bindMedia();
     $$("[data-edition]").forEach(function (button) {
       button.onclick = function () {

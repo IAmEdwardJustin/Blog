@@ -2784,3 +2784,27 @@ mjx-assistive-mml {position:absolute!important;clip-path:inset(50%)!important;cl
 
 /* 文章列表：没有标签时留空，不再显示「未添加标签」占位。 */
 .post-item-tags:empty {display:none}
+
+/* —— 栏目写作字段：数据截止、系列、序号、来源 —— */
+.details-field input[type="date"],
+.details-field input[type="number"]{width:100%;padding:.55rem .65rem;border:1px solid var(--line);border-radius:2px;outline:0;background:var(--surface);color:var(--ink-soft);font-size:.68rem;line-height:1.6}
+.details-field input[type="date"]:focus,
+.details-field input[type="number"]:focus{border-color:var(--accent);background:var(--surface-2)}
+.details-field--sources{grid-column:1 / -1}
+.details-field--sources textarea{min-height:86px;font-family:var(--mono);font-size:.64rem;line-height:1.7}
+@media(max-width:860px){.details-field--sources{grid-column:auto}}
+
+/* —— 数据图表对话框 —— */
+#chart-tool{background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:18px;margin:auto;width:min(760px,96vw);max-height:88dvh;padding:clamp(16px,3vw,30px);overflow:auto;box-shadow:0 20px 90px #1115}
+#chart-tool::backdrop{background:#11181388;backdrop-filter:blur(5px)}
+#chart-tool header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;color:var(--accent);letter-spacing:.13em;font:13px var(--mono)}
+#chart-tool button{background:var(--surface-2);color:inherit;border:1px solid var(--line);padding:8px 12px;border-radius:8px;font:13px var(--sans);cursor:pointer}
+#chart-tool button:hover{background:var(--accent);color:#fff}
+.chart-hint{font:13px/1.8 var(--sans);color:var(--ink-soft);margin:0 0 14px}
+.chart-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px}
+.chart-grid label{display:flex;flex-direction:column;gap:4px;font:12px var(--sans);color:var(--ink-faint)}
+.chart-grid input,#chart-tool select{width:100%;padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:var(--surface-2);color:var(--ink);font:13px var(--sans)}
+.chart-preview{margin-top:12px;padding:10px 12px;border:1px dashed var(--line);border-radius:10px;font:12px/1.7 var(--mono);color:var(--ink-soft);min-height:38px;overflow-wrap:anywhere}
+#chart-tool output{display:block;margin-top:8px;color:var(--accent);font:12px var(--sans)}
+#chart-tool footer{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+@media(max-width:560px){.chart-grid{grid-template-columns:1fr}}
