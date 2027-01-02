@@ -44,16 +44,17 @@
       <nav class="site-nav" id="site-navigation" data-site-nav aria-label="主导航">
         <a href="{{HOME_URL}}">首页</a>
         <a href="{{HOME_URL}}#writing">文章</a>
-          <a href="{{WORKS_URL}}"{{WORKS_CURRENT}}>{{WORKS_LABEL}}</a>
-          <a href="{{SECTIONS_URL}}"{{SECTION_CURRENT}}>栏目</a>
-          <a href="{{BOOKSHELF_URL}}"{{BOOKSHELF_CURRENT}}>{{BOOK_LABEL}}</a>
-          <a href="{{TRACKING_URL}}"{{TRACKING_CURRENT}}>{{TRACKING_LABEL}}</a>
-          <a href="{{LIBRARY_URL}}">{{STUDY_LABEL}}</a>
+        <a href="{{WORKS_URL}}"{{WORKS_CURRENT}}>{{WORKS_LABEL}}</a>
+        <a href="{{SECTIONS_URL}}"{{SECTION_CURRENT}}>栏目</a>
+        <a href="{{LIBRARY_URL}}"{{LIBRARY_CURRENT}}>{{STUDY_LABEL}}</a>
         <a href="{{HOME_URL}}#about">关于</a>
       </nav>
 
       <div class="header-actions">
-        {{LANG_SWITCH}}
+        <a class="search-toggle" href="{{HOME_URL}}#writing" data-search-open aria-label="搜索全站" title="搜索全站">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="1.5"/><path d="m16 16 4.5 4.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+          <span class="visually-hidden">搜索全站</span>
+        </a>        {{LANG_SWITCH}}
         <button class="theme-toggle" type="button" data-theme-toggle aria-label="切换深浅色主题">
           <svg class="icon-sun" viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="1.5"/>
@@ -70,6 +71,30 @@
     </div>
   </header>
 
+  <dialog class="site-search" data-site-search data-search-index="{{SEARCH_INDEX_URL}}">
+    <div class="site-search-panel">
+      <header class="site-search-head">
+        <div>
+          <p class="eyebrow">SEARCH THE JOURNAL</p>
+          <h2 data-search-title></h2>
+        </div>
+        <button class="site-search-close" type="button" data-search-close>
+          <span aria-hidden="true">×</span><span class="visually-hidden" data-search-close-label></span>
+        </button>
+      </header>
+      <label class="site-search-field">
+        <span class="visually-hidden" data-search-label></span>
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="1.5"/><path d="m16 16 4.5 4.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        <input type="search" data-search-global-input autocomplete="off" spellcheck="false">
+      </label>
+      <p class="site-search-status" data-search-status role="status" aria-live="polite"></p>
+      <div class="site-search-results" data-search-results></div>
+      <footer class="site-search-foot">
+        <span data-search-hint></span>
+        <kbd>Ctrl / ⌘ K</kbd>
+      </footer>
+    </div>
+  </dialog>
   <main id="main">
     {{CONTENT}}
   </main>
@@ -84,13 +109,13 @@
       <div class="footer-grid">
         <div class="footer-col">
           <p class="footer-label">NAVIGATE</p>
-          <a href="{{HOME_URL}}#study">首页 · {{STUDY_LABEL}}</a>
-          <a href="{{LIBRARY_URL}}" data-footer-library>{{STUDY_LABEL}}</a>
-          <a href="{{WORKS_URL}}"{{WORKS_CURRENT}}>{{WORKS_LABEL}}</a>
-          <a href="{{ROOT}}feed.xml">RSS ↗</a>
-          <a href="{{HOME_URL}}">首页</a>
           <a href="{{HOME_URL}}#writing">全部文章</a>
+          <a href="{{LIBRARY_URL}}" data-footer-library>{{STUDY_LABEL}}</a>
+          <a href="{{BOOKSHELF_URL}}">{{BOOK_LABEL}}</a>
+          <a href="{{WORKS_URL}}"{{WORKS_CURRENT}}>{{WORKS_LABEL}}</a>
+          <a href="{{TRACKING_URL}}">{{TRACKING_LABEL}}</a>
           <a href="{{HOME_URL}}#about">关于这本笔记</a>
+          <a href="{{ROOT}}feed.xml">RSS ↗</a>
         </div>
         <div class="footer-col">
           <p class="footer-label">COLOPHON</p>

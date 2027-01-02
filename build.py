@@ -1197,9 +1197,13 @@ def format_count(value: int) -> str:
     return f"{value:,}"
 
 
-def tags_markup(tags: list[str], class_name: str = "tag-chip") -> str:
+def tag_slug(tag: str) -> str:
+    return sanitize_slug(TAGS.get(tag, tag)) or "tag"
+
+
+def tags_markup(tags: list[str], class_name: str = "tag-chip", root: str = "") -> str:
     return "".join(
-        f'<span class="{class_name}">#{html.escape(tag)}</span>' for tag in tags
+        f'<a class="{class_name}" href="{root}tags/{quote(tag_slug(tag))}.html">#{html.escape(tag)}</a>' for tag in tags
     )
 
 
@@ -1262,7 +1266,7 @@ def card_markup(post: Post, root: str, index: int, featured: bool = False) -> st
     search_blob = " ".join([post.title, post.summary, section_name(post.section), " ".join(post.tags)]).lower()
     return f"""
 <a class="{classes}" href="{root}posts/{quote(post.slug)}.html"
-   data-demo="{str(is_demo(post)).lower()}" data-pinned="{int(post.pinned)}" data-slug="{post.slug}" data-language="{text_language(post)}" data-words="{post.word_count}" data-tags="{html.escape('|'.join(post.tags), quote=True)}"
+   data-demo="{str(is_demo(post)).lower()}" data-pinned="{int(post.pinned)}" data-slug="{post.slug}" data-language="{text_language(post)}" data-translated="{str(not post.fallback).lower()}" data-words="{post.word_count}" data-tags="{html.escape('|'.join(post.tags), quote=True)}"
    data-search="{html.escape(search_blob, quote=True)}"
    data-index="{index}">
   {cover}
@@ -1502,13 +1506,16 @@ def metadata(route, title, description, kind, *, post=None, image=""):
     )
 
 
-def feed(posts):
+def feed(posts, *, title_suffix: str = "", channel_path: str = "", channel_description: str | None = None):
     from xml.etree import ElementTree as xml
     from email.utils import format_datetime
     rss = xml.Element("rss",version="2.0")
     channel = xml.SubElement(rss,"channel")
     base = SITE_URL + ("/en/" if en() else "/")
-    for key,value in dict(title=SITE_NAME,link=base,language=ui("zh-CN","en"),description=ui(SITE_DESCRIPTION,BIO)).items():
+    channel_title = SITE_NAME + (" · " + title_suffix if title_suffix else "")
+    channel_link = base + channel_path.lstrip("/")
+    channel_description = channel_description or ui(SITE_DESCRIPTION, BIO)
+    for key,value in dict(title=channel_title,link=channel_link,language=ui("zh-CN","en"),description=channel_description).items():
         xml.SubElement(channel,key).text=value
     for post in sorted(posts,key=lambda p:p.published,reverse=True)[:50]:
         item=xml.SubElement(channel,"item")
@@ -1546,7 +1553,7 @@ def absolutize_static_urls(markup: str) -> str:
     return re.sub(r'\bsrcset="([^"]*)"', srcset, markup)
 
 
-def feed_full(posts):
+def feed_full(posts, *, title_suffix: str = "", channel_path: str = "", channel_description: str | None = None):
     """全文 RSS：description 里放渲染后的正文，条目数与已发布文章一致。"""
 
     from xml.etree import ElementTree as xml
@@ -1554,8 +1561,11 @@ def feed_full(posts):
     rss = xml.Element("rss", version="2.0")
     channel = xml.SubElement(rss, "channel")
     base = SITE_URL + ("/en/" if en() else "/")
-    for key, value in dict(title=SITE_NAME, link=base, language=ui("zh-CN", "en"),
-                           description=ui(SITE_DESCRIPTION, BIO)).items():
+    channel_title = SITE_NAME + (" · " + title_suffix if title_suffix else "")
+    channel_link = base + channel_path.lstrip("/")
+    channel_description = channel_description or ui(SITE_DESCRIPTION, BIO)
+    for key, value in dict(title=channel_title, link=channel_link, language=ui("zh-CN", "en"),
+                           description=channel_description).items():
         xml.SubElement(channel, key).text = value
     for post in sorted(posts, key=lambda item: item.published, reverse=True):
         if post.draft:
@@ -1590,10 +1600,11 @@ def base_mapping(
         html_attrs += f' data-deploy="{revision}"'
     return {
         "BOOK_LABEL": ui("书架", "Shelf"),
-        "STUDY_LABEL": ui("书房", "Study"),
+        "STUDY_LABEL": ui("阅读中心", "Reading hub"),
         "WORKS_LABEL": ui("作品集", "Portfolio"),
         "SEO": metadata(route,page_title,description,og_type,post=post) if not preview and body_class!="page-error" else "",
         "STYLE_FILE": "style.css" if preview else versioned_asset(STATIC_DIR / "style.css"),
+        "SEARCH_INDEX_URL": asset_root(root) + "static/search-global." + ("en" if en() else "zh") + ".json",
         "PORTFOLIO_CSS": portfolio.portfolio_css(root) if post is not None else "",
         "I18N_FILE": "i18n.js" if preview else versioned_asset(STATIC_DIR / "i18n.js"),
         "PLOT_SCRIPT": (f'<script defer src="{asset_root(root)}static/{("plot.js" if preview else versioned_asset(STATIC_DIR / "plot.js"))}"></script>'
@@ -1629,6 +1640,7 @@ def base_mapping(
         "STUDY_URL": root + "index.html#study",
         "TRACKING_LABEL": ui("追踪", "Tracking"),
         "BOOKSHELF_CURRENT": ' aria-current="page"' if body_class == "page-bookshelf" else "",
+        "LIBRARY_CURRENT": ' aria-current="page"' if body_class in ("page-library", "page-bookshelf") else "",
         "TRACKING_CURRENT": ' aria-current="page"' if body_class == "page-tracking" else "",
         "SECTION_CURRENT": ' aria-current="page"' if body_class == "page-sections" else "",
         "BODY_CLASS": body_class,
@@ -1653,13 +1665,43 @@ def render_writing(posts: list[Post], root: str, heading: str, search_file: str)
                       for i, post in enumerate(ordered))
     if not cards:
         return f'<div class="shelf-empty"><p>{ui("本栏暂无公开文章","No posts in this section yet")}</p><a class="text-link" href="{root}works.html">{ui("浏览作品集","Browse portfolio")} →</a></div>'
+    translated = sum(not post.fallback for post in posts)
+    translation_notice = ""
+    if en() and any(post.fallback for post in posts):
+        toggle = ""
+        if translated:
+            toggle = (
+                '<label class="translation-only">'
+                f'<input type="checkbox" data-translated-only> '
+                f'<span>{ui("仅看已翻译", "Translated only")} · {translated}</span>'
+                '</label>'
+            )
+        translation_notice = (
+            '<aside class="translation-summary" data-translation-summary>'
+            '<div><span class="translation-summary-label">TRANSLATION STATUS</span>'
+            '<p>' + f"{translated} of {len(posts)} posts have complete English text. Cards marked “Chinese original” currently show the Chinese text." + '</p></div>'
+            f'{toggle}</aside>'
+        )
     return apply_tokens(read_template("writing.html"), {
         "SEARCH_FILE": root + search_file,
+        "TRANSLATION_NOTICE": translation_notice,
         "LIST_HEADING": heading, "POSTS": cards, "TAG_FILTERS": tag_filters_markup(posts),
         "POST_COUNT": f"{len(posts):02d}",
         "TOTAL_WORDS": format_count(sum(post.word_count for post in posts)),
     }, "writing.html")
 
+
+def tag_page_markup(tag: str, posts: list[Post], root: str, search_file: str) -> str:
+    safe_tag = html.escape(tag)
+    heading = (
+        '<header class="tag-page-head">'
+        f'<p class="eyebrow">{ui("标签归档", "Tag archive")}</p>'
+        f'<h1>#{safe_tag}</h1>'
+        f'<p>{len(posts)} {ui("篇文章", "posts")}</p>'
+        f'<a class="text-link" href="{root}sections.html">{ui("浏览全部栏目", "Browse all collections")} →</a>'
+        '</header>'
+    )
+    return heading + render_writing(posts, root, f"#{tag}", search_file)
 
 def render_sections(posts: list[Post], key: str = "", search_file: str = "") -> str:
     root = "../" if key else ""
@@ -1731,10 +1773,18 @@ def render_sections(posts: list[Post], key: str = "", search_file: str = "") -> 
                 )
                 if photos:pieces.append(f'<article>{link}<div class="album">{photos}</div></article>')
         body=f'<section class="exhibit v-{key}"><header><svg viewBox="0 0 160 112" aria-hidden="true"><use href="#art-{key}"/></svg><div><h2>{title}</h2><p>{desc}</p></div></header>{"".join(pieces)}</section>'+body
+    if key == "economics":
+        body = (
+            '<aside class="collection-feature">'
+            f'<div><p class="eyebrow">MARKET WATCH</p><h2>{ui("市场追踪", "Market Watch")}</h2>'
+            f'<p>{ui("集中查看经济与金融栏目的连续观察、研究专题与数据截止日。", "Follow ongoing market notes, research topics and data cut-off dates in one place.")}</p></div>'
+            f'<a class="button button--line" href="../tracking.html">{ui("进入市场追踪", "Open Market Watch")} ↗</a>'
+            '</aside>' + body
+        )
     content = apply_tokens(read_template("sections.html"), {
         "NAME": html.escape(name), "EN": "FIELD NOTES" if en() else html.escape(en_title.upper()), "DESCRIPTION": description,
         "BACK": f'<a class="text-link" href="../sections.html">← {ui("全部栏目","All collections")}</a>' if key else "",
-        "MODE": "bar" if key else "shelf", "VOLUMES": "".join(tiles), "LIST": body,
+        "FEED": (f'<p class="section-feed"><a href="{root}sections/{key}/feed.xml">RSS ↗</a><a href="{root}sections/{key}/feed-full.xml">FULL TEXT ↗</a></p>' if key and groups[key] else ""),        "MODE": "bar" if key else "shelf", "VOLUMES": "".join(tiles), "LIST": body,
     }, "sections.html")
     mapping = base_mapping(page_title=f"{name} · {SITE_NAME}", description=description,
                            body_class="page-sections", root=root, content=content,
@@ -1974,7 +2024,7 @@ def is_compact_reading(post: Post) -> bool:
 
     if post.reading_mode:
         return post.reading_mode.lower() == "compact"
-    return post.section == "economics" and "示例" in post.tags
+    return post.section == "economics" and is_demo(post)
 
 
 def key_points_markup(post: Post) -> str:
@@ -2101,7 +2151,7 @@ def render_post_page(
             "WORD_COUNT": format_count(post.word_count),
             "SECTION_LINK": (f'<a href="{root}sections/{post.section}.html">{section_name(post.section)}</a>'
                              if post.section else f'<a href="{root}index.html#writing">FIELD NOTE</a>'),
-            "TAGS": tags_markup(post.tags),
+            "TAGS": tags_markup(post.tags, root=root),
             "COVER_BLOCK": cover_block,
             "TOC_BLOCK": toc_block,
             "CONTENT": body_html,
@@ -2315,6 +2365,133 @@ def series_index_markup(series: str, members: list[Post], root: str = "") -> str
     )
 
 
+def global_search_index(posts: list[Post], works: list[dict], topics: list[dict], lang: str) -> dict[str, object]:
+    """Build the public, lazily loaded index used by the site-wide search dialog."""
+
+    english = lang == "en"
+    base = "/en" if english else ""
+    items: list[dict[str, str]] = []
+
+    for post in posts:
+        if post.draft:
+            continue
+        section = section_name(post.section)
+        tags = " ".join(post.tags)
+        body = strip_markdown(post.content)
+        summary = post.summary
+        title = post.title
+        meta = " · ".join(part for part in (section, post.date_iso) if part)
+        search = " ".join((title, summary, section, tags, body))
+        items.append({
+            "type": "post",
+            "title": title,
+            "summary": summary,
+            "meta": meta,
+            "url": f"{base}/posts/{quote(post.slug)}.html",
+            "search": search,
+        })
+
+    try:
+        catalog = portfolio.build_catalog(BASE_DIR, posts, lang)
+    except Exception:
+        catalog = []
+    for entry in catalog:
+        if entry.get("source") != "work":
+            continue
+        title = entry.get("title_en") if english and entry.get("title_en") else entry.get("title")
+        summary = entry.get("summary_en") if english and entry.get("summary_en") else entry.get("summary")
+        title = str(title or entry.get("id") or "")
+        summary = str(summary or "")
+        kind = str(entry.get("kind_label_en" if english else "kind_label") or "")
+        category = str(entry.get("category_label_en" if english else "category_label") or "")
+        tags_value = entry.get("tags_en") if english and entry.get("tags_en") else entry.get("tags")
+        tags = " ".join(tags_value or [])
+        relative = str(entry.get("detail_url") or "").lstrip("/")
+        if not title or not relative:
+            continue
+        meta = " · ".join(part for part in (kind, category, str(entry.get("date") or "")) if part)
+        items.append({
+            "type": "work",
+            "title": title,
+            "summary": summary,
+            "meta": meta,
+            "url": f"{base}/{relative}",
+            "search": " ".join((title, summary, kind, category, tags, str(entry.get("series") or ""))),
+        })
+
+    for topic in topics:
+        tid = sanitize_slug(str(topic.get("id") or ""))
+        if not tid:
+            continue
+        title = str((topic.get("title_en") if english and topic.get("title_en") else topic.get("title")) or tid)
+        summary = str((topic.get("summary_en") if english and topic.get("summary_en") else topic.get("summary")) or topic.get("description") or "")
+        details = " ".join(
+            str(item)
+            for key in ("conclusions", "updates", "data", "sources")
+            for item in (topic.get(key) or [])
+        )
+        items.append({
+            "type": "topic",
+            "title": title,
+            "summary": summary,
+            "meta": ui("研究专题", "Research topic"),
+            "url": f"{base}/topics/{quote(tid)}.html",
+            "search": " ".join((title, summary, details, tid)),
+        })
+
+    series: dict[str, list[Post]] = {}
+    for post in posts:
+        if post.series and not post.draft:
+            series.setdefault(post.series, []).append(post)
+    for name, members in series.items():
+        latest = max(members, key=lambda item: item.published)
+        slug = sanitize_slug(name) or "series"
+        count_label = ui(f"{len(members)} 篇", f"{len(members)} post" if len(members) == 1 else f"{len(members)} posts")
+        items.append({
+            "type": "series",
+            "title": name,
+            "summary": latest.summary,
+            "meta": " · ".join(part for part in (ui("系列", "Series"), count_label, latest.date_iso) if part),
+            "url": f"{base}/series/{quote(slug)}.html",
+            "search": " ".join((name, latest.summary, *(post.title for post in members))),
+        })
+
+    section_counts = {key: sum(post.section == key for post in posts if not post.draft) for key in SECTIONS}
+    for key, (label, english_label, subtitle) in SECTIONS.items():
+        count = section_counts[key]
+        if not count:
+            continue
+        title = english_label if english else label
+        summary = SUBTITLES.get(key, subtitle) if english else subtitle
+        count_label = ui(f"{count} 篇", f"{count} post" if count == 1 else f"{count} posts")
+        items.append({
+            "type": "section",
+            "title": title,
+            "summary": summary,
+            "meta": " · ".join((ui("栏目", "Collection"), count_label)),
+            "url": f"{base}/sections/{key}.html",
+            "search": " ".join((title, english_label, label, summary, count_label)),
+        })
+
+    tag_counts: dict[str, list[Post]] = {}
+    for post in posts:
+        if post.draft:
+            continue
+        for tag in post.tags:
+            tag_counts.setdefault(tag, []).append(post)
+    for tag, members in tag_counts.items():
+        count = len(members)
+        count_label = ui(f"{count} 篇", f"{count} post" if count == 1 else f"{count} posts")
+        items.append({
+            "type": "tag",
+            "title": f"#{tag}",
+            "summary": " · ".join(post.title for post in members[:3]),
+            "meta": " · ".join((ui("标签", "Tag"), count_label)),
+            "url": f"{base}/tags/{quote(tag_slug(tag))}.html",
+            "search": " ".join((tag, count_label, *(post.title for post in members))),
+        })
+    return {"language": lang, "items": items}
+
 def build_site(include_drafts: bool = False) -> BuildResult:
     started = time.perf_counter()
     posts, draft_count = load_posts(include_drafts=include_drafts)
@@ -2348,10 +2525,17 @@ def build_site(include_drafts: bool = False) -> BuildResult:
         except ValueError as exc:
             raise BuildError(str(exc)) from exc
 
+        tag_sitemap_paths: list[str] = []
         for english in (False, True):
             with language(english):
                 folder = temp_dir / "en" if english else temp_dir
                 edition = [localized(post) for post in posts]
+                search_lang = "en" if english else "zh"
+                search_data = global_search_index(edition, works, topics, search_lang)
+                _write(
+                    static_target / f"search-global.{search_lang}.json",
+                    json.dumps(search_data, ensure_ascii=False, separators=(",", ":")),
+                )
                 _write(folder / "feed.xml",feed(edition))
                 _write(folder / "feed-full.xml", feed_full(edition))
                 # Only published text for the current edition. Load on first search.
@@ -2363,6 +2547,32 @@ def build_site(include_drafts: bool = False) -> BuildResult:
                 _write(folder / "sections.html", render_sections(edition))
                 for key in SECTIONS:
                     _write(folder / "sections" / f"{key}.html", render_sections(edition, key, search_file))
+                for key in SECTIONS:
+                    members = [post for post in edition if post.section == key and not post.draft]
+                    if not members:
+                        continue
+                    label = section_name(key)
+                    section_description = SUBTITLES.get(key, "") if en() else SECTIONS[key][2]
+                    _write(folder / "sections" / key / "feed.xml", feed(
+                        members, title_suffix=label, channel_path=f"sections/{key}/",
+                        channel_description=section_description))
+                    _write(folder / "sections" / key / "feed-full.xml", feed_full(
+                        members, title_suffix=label, channel_path=f"sections/{key}/",
+                        channel_description=section_description))
+                tag_groups: dict[str, list[Post]] = {}
+                for post in edition:
+                    if post.draft:
+                        continue
+                    for tag in post.tags:
+                        tag_groups.setdefault(tag, []).append(post)
+                for tag, members in sorted(tag_groups.items(), key=lambda item: (-len(item[1]), item[0])):
+                    slug = tag_slug(tag)
+                    _write(folder / "tags" / f"{slug}.html", render_simple_page(
+                        tag_page_markup(tag, members, root="../", search_file=search_file),
+                        page_title=f"#{tag} · {SITE_NAME}",
+                        description=ui(f"标签「{tag}」下的文章归档", f"Posts tagged “{tag}”"),
+                        body_class="page-tag", route=f"tags/{slug}.html"))
+                    tag_sitemap_paths.append(("/en" if english else "") + f"/tags/{quote(slug)}")
                 _write(folder / "index.html", render_index(edition, search_file))
                 for post in edition:
                     page = render_post_page(post, posts=edition, root="../")
@@ -2465,7 +2675,7 @@ def build_site(include_drafts: bool = False) -> BuildResult:
                 css_tag, js_tag = library_assets(hub_root)
                 _write(folder / "library.html", render_simple_page(
                     css_tag + library.library_page(hub_root, posts=edition) + js_tag,
-                    page_title=f"{ui('书房', 'Study')} · {SITE_NAME}",
+                    page_title=f"{ui('阅读中心', 'Reading hub')} · {SITE_NAME}",
                     description=ui("收藏、摘录、批注与阅读进度", "Saved posts, excerpts, annotations and reading progress"),
                     body_class="page-library", route="library.html", root=hub_root))
                 # 独立书架页与市场追踪页（与同语言 index.html 同级）
@@ -2500,6 +2710,13 @@ def build_site(include_drafts: bool = False) -> BuildResult:
 
 /sitemap.xml
   Cache-Control: no-cache, must-revalidate
+/static/search-global.zh.json
+  Content-Type: application/json; charset=utf-8
+  Cache-Control: public, max-age=600, must-revalidate
+
+/static/search-global.en.json
+  Content-Type: application/json; charset=utf-8
+  Cache-Control: public, max-age=600, must-revalidate
 
 /feed.xml
   Content-Type: application/rss+xml; charset=utf-8
@@ -2560,8 +2777,10 @@ def build_site(include_drafts: bool = False) -> BuildResult:
             sitemap_urls.extend(
                 f"{site_url}/works/{sanitize_slug(str(work.get('id') or ''))}"
                 for work in works if sanitize_slug(str(work.get("id") or "")))
+
             sitemap_urls += [site_url + "/en" + url[len(site_url):] for url in sitemap_urls
-                             if "/posts/" not in url]
+                             if "/posts/" not in url and "/tags/" not in url]
+            sitemap_urls.extend(site_url + path for path in tag_sitemap_paths)
             sitemap_urls.extend(f"{site_url}/en/posts/{quote(post.slug)}" for post in posts if post.content_en)
             sitemap = [
                 '<?xml version="1.0" encoding="UTF-8"?>',

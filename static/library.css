@@ -1037,3 +1037,40 @@
     transform: none;
   }
 }
+
+/* —— V4.4 reading hub: one entry, several reading destinations —— */
+.library-head { max-width: none; }
+.library-lead { max-width: 42em; }
+.library-switcher {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin: 1.5rem 0 0;
+}
+.library-switcher a {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--paper-raised) 82%, transparent);
+  color: var(--ink);
+  text-decoration: none;
+  transition: border-color 0.2s ease, background-color 0.2s ease, transform 0.2s ease;
+}
+.library-switcher a:hover {
+  transform: translateY(-2px);
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 7%, var(--paper-raised));
+}
+.library-switcher span { font: 600 0.94rem / 1.45 var(--sans); }
+.library-switcher small { color: var(--ink-soft); font: 0.72rem / 1.55 var(--sans); }
+@media (max-width: 720px) {
+  .library-switcher { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .library-switcher a { transition: none; }
+  .library-switcher a:hover { transform: none; }
+}

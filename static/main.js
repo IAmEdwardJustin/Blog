@@ -175,6 +175,214 @@ var i18n = window.JournalI18n || { dict: {}, t: function (key) { return key; }, 
   });
 
   /* ---------------------------------------------------------------------
+     Site-wide public search
+     --------------------------------------------------------------------- */
+
+  var searchTriggers = $all("[data-search-open]");
+  var siteSearch = $("[data-site-search]");
+  (function initSiteSearch() {
+    if (searchTriggers.length && siteSearch && typeof siteSearch.showModal === "function") {
+    var searchInput = $("[data-search-global-input]", siteSearch);
+    var searchResults = $("[data-search-results]", siteSearch);
+    var searchStatus = $("[data-search-status]", siteSearch);
+    var searchClose = $("[data-search-close]", siteSearch);
+    var searchLabel = $("[data-search-label]", siteSearch);
+    var searchTitle = $("[data-search-title]", siteSearch);
+    var searchHint = $("[data-search-hint]", siteSearch);
+    var searchState = "idle";
+    var searchPromise = null;
+    var searchItems = [];
+    var searchLastFocus = null;
+    var searchTimer = null;
+    var groupOrder = ["post", "work", "topic", "series", "tag", "section"];
+    var groupLabels = {
+      post: "globalSearch.groupPost", work: "globalSearch.groupWork",
+      topic: "globalSearch.groupTopic", series: "globalSearch.groupSeries",
+      tag: "globalSearch.groupTag", section: "globalSearch.groupSection"
+    };
+
+    function setSearchCopy() {
+      searchTriggers.forEach(function (trigger) {
+        trigger.setAttribute("aria-label", i18n.t("globalSearch.open"));
+        trigger.setAttribute("title", i18n.t("globalSearch.open"));
+      });
+      searchTitle.textContent = i18n.t("globalSearch.title");
+      searchLabel.textContent = i18n.t("globalSearch.label");
+      searchInput.placeholder = i18n.t("globalSearch.placeholder");
+      $("[data-search-close-label]", siteSearch).textContent = i18n.t("globalSearch.close");
+      searchClose.setAttribute("aria-label", i18n.t("globalSearch.close"));
+      searchHint.textContent = i18n.t("globalSearch.hint");
+    }
+
+    function searchTerms(value) {
+      return String(value || "").trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+    }
+
+    function makeNode(tag, className, text) {
+      var node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text !== undefined) node.textContent = text;
+      return node;
+    }
+
+    function appendHighlighted(parent, value, terms) {
+      var text = String(value || "");
+      var safe = terms.map(function (term) {
+        return term.replace(/[.*+?^$()|[\]\\]/g, "\\$&");
+      }).filter(Boolean);
+      if (!safe.length) { parent.textContent = text; return; }
+      text.split(new RegExp("(" + safe.join("|") + ")", "ig")).forEach(function (piece, index) {
+        if (!piece) return;
+        if (index % 2) parent.appendChild(makeNode("mark", "", piece));
+        else parent.appendChild(document.createTextNode(piece));
+      });
+    }
+
+    function searchSnippet(item, terms) {
+      var summary = String(item.summary || "").trim();
+      var lowerSummary = summary.toLocaleLowerCase();
+      if (summary && terms.some(function (term) { return lowerSummary.includes(term); })) return summary;
+      var text = String(item.search || "");
+      var lower = text.toLocaleLowerCase();
+      var hit = terms.map(function (term) { return lower.indexOf(term); }).find(function (index) { return index >= 0; });
+      if (typeof hit !== "number") return summary;
+      var start = Math.max(0, hit - 46);
+      var end = Math.min(text.length, hit + 130);
+      return (start ? "…" : "") + text.slice(start, end) + (end < text.length ? "…" : "");
+    }
+
+    function scoreSearchItem(item, terms) {
+      var haystack = String(item.search || "").toLocaleLowerCase();
+      if (!terms.every(function (term) { return haystack.includes(term); })) return -1;
+      var title = String(item.title || "").toLocaleLowerCase();
+      var summary = String(item.summary || "").toLocaleLowerCase();
+      var score = 0;
+      terms.forEach(function (term) {
+        if (title === term) score += 100;
+        else if (title.startsWith(term)) score += 70;
+        else if (title.includes(term)) score += 48;
+        if (summary.includes(term)) score += 16;
+        score += Math.min(12, (haystack.split(term).length - 1) * 2);
+      });
+      if (item.type === "work") score += 4;
+      if (item.type === "topic" || item.type === "series") score += 3;
+      return score;
+    }
+    function renderSearchResults() {
+      var terms = searchTerms(searchInput.value);
+      searchResults.replaceChildren();
+      if (!terms.length) {
+        searchStatus.textContent = i18n.t("globalSearch.initial");
+        return;
+      }
+      if (searchState !== "ready") {
+        searchStatus.textContent = i18n.t(searchState === "error" ? "globalSearch.error" : "globalSearch.loading");
+        return;
+      }
+      var matches = searchItems.map(function (item) {
+        return { item: item, score: scoreSearchItem(item, terms) };
+      }).filter(function (entry) { return entry.score >= 0; }).sort(function (a, b) {
+        return b.score - a.score || String(a.item.title).localeCompare(String(b.item.title));
+      });
+      searchStatus.textContent = matches.length + i18n.t(matches.length === 1 ? "globalSearch.resultOne" : "globalSearch.resultMany");
+      if (!matches.length) {
+        searchResults.appendChild(makeNode("p", "site-search-empty", i18n.t("globalSearch.noResults")));
+        return;
+      }
+      groupOrder.forEach(function (type) {
+        var all = matches.filter(function (entry) { return entry.item.type === type; });
+        if (!all.length) return;
+        var section = makeNode("section", "site-search-group");
+        section.dataset.searchGroup = type;
+        var heading = makeNode("h3", "", i18n.t(groupLabels[type]));
+        heading.appendChild(makeNode("span", "", String(all.length)));
+        section.appendChild(heading);
+        var list = makeNode("ol");
+        all.slice(0, 6).forEach(function (entry) {
+          var item = entry.item;
+          var li = makeNode("li");
+          var link = makeNode("a", "site-search-result");
+          link.href = item.url;
+          link.appendChild(makeNode("span", "site-search-result-meta", item.meta || i18n.t(groupLabels[type])));
+          var title = makeNode("strong");
+          appendHighlighted(title, item.title, terms);
+          link.appendChild(title);
+          var snippet = makeNode("p");
+          appendHighlighted(snippet, searchSnippet(item, terms), terms);
+          link.appendChild(snippet);
+          li.appendChild(link);
+          list.appendChild(li);
+        });
+        section.appendChild(list);
+        searchResults.appendChild(section);
+      });
+    }
+
+    function loadSearchIndex() {
+      if (searchState === "ready" || searchState === "loading") return searchPromise || Promise.resolve();
+      searchState = "loading";
+      renderSearchResults();
+      searchPromise = fetch(siteSearch.dataset.searchIndex, {
+        credentials: "same-origin", headers: { Accept: "application/json" }
+      }).then(function (response) {
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        return response.json();
+      }).then(function (payload) {
+        searchItems = Array.isArray(payload && payload.items) ? payload.items : [];
+        searchState = "ready";
+        renderSearchResults();
+        return searchItems;
+      }).catch(function () {
+        searchState = "error";
+        renderSearchResults();
+        return [];
+      });
+      return searchPromise;
+    }
+
+    function openSiteSearch(event) {
+      if (event) event.preventDefault();
+      closeNavigation();
+      searchLastFocus = document.activeElement;
+      setSearchCopy();
+      if (!siteSearch.open) siteSearch.showModal();
+      body.classList.add("search-open");
+      try {
+        var query = new URLSearchParams(location.search).get("q");
+        if (query && !searchInput.value) searchInput.value = query;
+      } catch (_) {}
+      loadSearchIndex();
+      window.setTimeout(function () { searchInput.focus(); searchInput.select(); }, 0);
+    }
+    setSearchCopy();
+    searchTriggers.forEach(function (trigger) { trigger.addEventListener("click", openSiteSearch); });
+    searchClose.addEventListener("click", function () { siteSearch.close(); });
+    siteSearch.addEventListener("close", function () {
+      body.classList.remove("search-open");
+      window.clearTimeout(searchTimer);
+      if (searchLastFocus && typeof searchLastFocus.focus === "function") searchLastFocus.focus();
+    });
+    siteSearch.addEventListener("click", function (event) {
+      if (event.target === siteSearch) siteSearch.close();
+    });
+    searchResults.addEventListener("click", function (event) {
+      if (event.target.closest("a[href]")) siteSearch.close();
+    });
+    searchInput.addEventListener("input", function () {
+      window.clearTimeout(searchTimer);
+      searchTimer = window.setTimeout(renderSearchResults, 80);
+    });
+    searchInput.addEventListener("search", renderSearchResults);
+    document.addEventListener("keydown", function (event) {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLocaleLowerCase() === "k") {
+        event.preventDefault();
+        if (!siteSearch.open) openSiteSearch(event);
+        else { searchInput.focus(); searchInput.select(); }
+      }
+    });
+  }
+  })();
+  /* ---------------------------------------------------------------------
      Scroll UI: header state, reading progress, back to top
      --------------------------------------------------------------------- */
 
@@ -358,6 +566,9 @@ var i18n = window.JournalI18n || { dict: {}, t: function (key) { return key; }, 
     fav.className="fav-filter";
     fav.type="button";
     let onlySaved=false;
+    const translatedToggle=$("[data-translated-only]");
+    let onlyTranslated=false;
+    if(translatedToggle) translatedToggle.addEventListener("change",()=>{onlyTranslated=translatedToggle.checked;syncFilters();});
     function showFav(){
       const total=cards.filter(c=>recall("saved:"+c.dataset.slug)).length;
       fav.textContent=(onlySaved?"★ ":"☆ ")+i18n.t("listing.favSaved")+total;
@@ -416,6 +627,7 @@ var i18n = window.JournalI18n || { dict: {}, t: function (key) { return key; }, 
         var tags = (card.getAttribute("data-tags") || "").split("|");
         var haystack = card.getAttribute("data-search") || "";
         var matchesTag = (!onlySaved || recall("saved:"+card.dataset.slug)) && (activeTag === "all" || tags.indexOf(activeTag) !== -1);
+        var matchesTranslation = !onlyTranslated || card.dataset.translated === "true";
         var text = window.journalText?.[card.dataset.slug];
         var matchesQuery = words.every(function (word) {
           return haystack.includes(word) || (typeof text === "string" && text.toLowerCase().includes(word));
@@ -437,8 +649,8 @@ var i18n = window.JournalI18n || { dict: {}, t: function (key) { return key; }, 
             });
           }
         }
-        card.classList.toggle("is-hidden", !(matchesTag && matchesQuery));
-        if (matchesTag && matchesQuery) visible += 1;
+        card.classList.toggle("is-hidden", !(matchesTag && matchesQuery && matchesTranslation));
+        if (matchesTag && matchesQuery && matchesTranslation) visible += 1;
       });
 
       var first = $(".post-card:not(.is-hidden):not([data-demo=true])", postGrid);
@@ -460,7 +672,7 @@ var i18n = window.JournalI18n || { dict: {}, t: function (key) { return key; }, 
         noResults.hidden = visible !== 0 || cards.length === 0 || indexState === "loading";
       }
       resetButtons.forEach(function (button) {
-        button.hidden = activeTag === "all" && !query && !onlySaved;
+        button.hidden = activeTag === "all" && !query && !onlySaved && !onlyTranslated;
       });
     }
 
@@ -495,6 +707,8 @@ var i18n = window.JournalI18n || { dict: {}, t: function (key) { return key; }, 
         activeTag = "all";
         activeQuery = "";
         onlySaved=false;
+        onlyTranslated=false;
+        if (translatedToggle) translatedToggle.checked = false;
         if (searchInput) searchInput.value = "";
         syncQueryToUrl("", true);
         syncFilters();

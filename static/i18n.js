@@ -152,7 +152,27 @@ window.JournalI18n = (function () {
     "reading.minutes": { zh: "分钟", en: "min" },
     "work.details": { zh: "作品详情", en: "Details" },
     "work.epub": { zh: "下载 EPUB", en: "Download EPUB" },
-    "work.summary": { zh: "无剧透梗概", en: "Spoiler-free summary" }
+    "work.summary": { zh: "无剧透梗概", en: "Spoiler-free summary" },
+
+    /* V4.4 全站搜索 */
+    "globalSearch.open": { zh: "搜索全站", en: "Search the site" },
+    "globalSearch.title": { zh: "搜索这篇手记", en: "Search the journal" },
+    "globalSearch.label": { zh: "搜索文章、作品、专题与系列", en: "Search posts, works, topics and series" },
+    "globalSearch.placeholder": { zh: "输入标题、正文、标签或专题…", en: "Search titles, text, tags or topics…" },
+    "globalSearch.initial": { zh: "输入关键词，搜索站内全部公开内容。", en: "Enter a keyword to search all public content." },
+    "globalSearch.loading": { zh: "正在整理索引…", en: "Loading the index…" },
+    "globalSearch.error": { zh: "搜索索引暂时无法加载，请稍后再试。", en: "The search index is unavailable. Please try again." },
+    "globalSearch.noResults": { zh: "没有找到相符内容，试试更短的关键词。", en: "No matches. Try a shorter keyword." },
+    "globalSearch.resultOne": { zh: " 项结果", en: " result" },
+    "globalSearch.resultMany": { zh: " 项结果", en: " results" },
+    "globalSearch.hint": { zh: "搜索只覆盖公开内容，不读取本机书房或草稿。", en: "Search covers public content only, never drafts or your local study." },
+    "globalSearch.close": { zh: "关闭搜索", en: "Close search" },
+    "globalSearch.groupPost": { zh: "文章", en: "Posts" },
+    "globalSearch.groupWork": { zh: "作品", en: "Works" },
+    "globalSearch.groupTopic": { zh: "研究专题", en: "Research topics" },
+    "globalSearch.groupSeries": { zh: "系列", en: "Series" },
+    "globalSearch.groupTag": { zh: "标签", en: "Tags" },
+    "globalSearch.groupSection": { zh: "栏目", en: "Collections" }
   };
 
   /* 语言取自 <html lang>，与页面渲染语言保持一致。 */

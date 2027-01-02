@@ -703,11 +703,16 @@ def library_page(root: str = "", posts: list | None = None, *, lang: object = No
     )
     parts.append('  <header class="library-head">')
     parts.append('    <p class="eyebrow"><span></span>THE PRIVATE LIBRARY</p>')
-    parts.append(f'    <h2 class="library-title" id="library-title">{_t("书房", "Study")}</h2>')
+    parts.append(f'    <h2 class="library-title" id="library-title">{_t("阅读中心", "Reading hub")}</h2>')
     parts.append(
         f'    <p class="library-lead">'
         f'{_t("读过的、划下的、写下的，都收在这里。这些痕迹只保存在当前浏览器里，不会上传到任何地方。", "What you have read, marked and written down lives here. These traces stay in this browser and are never uploaded anywhere.")}</p>'
     )
+    parts.append('    <nav class="library-switcher" aria-label="' + _t("阅读入口", "Reading destinations") + '">')
+    parts.append(f'      <a href="{root}bookshelf.html"><span>{_t("长篇书架", "Long reads")}</span><small>{_t("章节、续读与 EPUB", "Chapters, progress and EPUB")} ↗</small></a>')
+    parts.append(f'      <a href="{root}tracking.html"><span>{_t("市场追踪", "Market Watch")}</span><small>{_t("系列、专题与数据截止日", "Series, topics and data cut-off dates")} ↗</small></a>')
+    parts.append(f'      <a href="{root}works.html"><span>{_t("作品集", "Portfolio")}</span><small>{_t("文学、音乐、摄影与研究", "Writing, music, photography and research")} ↗</small></a>')
+    parts.append("    </nav>")
     parts.append("  </header>")
 
     parts.append('  <div class="library-toolbar">')

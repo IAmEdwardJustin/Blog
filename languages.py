@@ -77,7 +77,8 @@ def template(text):
 
 
 TAGS = {"阅读":"Reading","生活":"Life","工程":"Engineering","关于本站":"Site notes",
-        "随笔":"Essays","专注":"Focus","设计":"Design","前端":"Front end"}
+        "随笔":"Essays","专注":"Focus","设计":"Design","前端":"Front end",
+        "市场跟踪":"Market watch","示例":"Sample"}
 SUBTITLES = {
     "math": "Problems, proofs and olympiads",
     "music": "At the piano and on the page",

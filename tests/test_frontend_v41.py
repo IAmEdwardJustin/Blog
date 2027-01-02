@@ -9,7 +9,7 @@
 * i18n 双语文案完整：直接调用 tools/check_i18n.js（找不到 Node 时退回静态断言）；
 * EPUB3 可读性核查：export_tools.article_epub 生成真实字节，检查 mimetype、容器、目录、
   XHTML 良构、目录锚点、图片条目与公式源码保留；
-* 可选：用无头 Edge + CDP 在 390×844 视口实测临时快照，断言无横向溢出、抽屉 8 项可达、
+* 可选：用无头 Edge + CDP 在 390×844 视口实测临时快照，断言无横向溢出、抽屉 6 项可达、
   Escape 归焦、深色模式不溢出。环境缺少 Edge/Node 时自动跳过，不影响主流程。
 """
 
@@ -21,8 +21,11 @@ import os
 import re
 import shutil
 import subprocess
+import threading
 import unittest
 import zipfile
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -189,7 +192,33 @@ try {
     await loaded;
     await sleep(700);
     entry.page = JSON.parse(await evaluate(PROBE));
-
+    if (!out.search) {
+      await evaluate(`(() => { const trigger = document.querySelector("[data-search-open]"); trigger.focus(); trigger.click(); })()`);
+      await sleep(700);
+      await evaluate(`document.querySelector("[data-search-global-input]").focus()`);
+      await send("Input.insertText", { text: "晴空" });
+      await sleep(1200);
+      out.search = JSON.parse(await evaluate(`(async () => {
+        const dialog = document.querySelector("[data-site-search]");
+        const input = document.querySelector("[data-search-global-input]");
+        const results = Array.from(document.querySelectorAll(".site-search-result"));
+        const snapshot = {
+          open: dialog.open,
+          inputValue: input.value,
+          status: (document.querySelector("[data-search-status]") || {}).textContent || "",
+          count: results.length,
+          groups: Array.from(document.querySelectorAll(".site-search-group")).map((s) => s.dataset.searchGroup),
+          titles: results.slice(0, 5).map((a) => (a.querySelector("strong") || {}).textContent || ""),
+          hrefs: results.slice(0, 5).map((a) => a.getAttribute("href")),
+          bodyOverflow: getComputedStyle(document.body).overflow
+        };
+        document.querySelector("[data-search-close]").click();
+        await new Promise((r) => setTimeout(r, 80));
+        snapshot.closed = !dialog.open;
+        snapshot.focusReturned = document.activeElement === document.querySelector("[data-search-open]");
+        return JSON.stringify(snapshot);
+      })()`));
+    }
     await evaluate(`document.querySelector("[data-nav-toggle]").click()`);
     await sleep(450);
     entry.drawer = JSON.parse(await evaluate(`(() => {
@@ -275,17 +304,17 @@ def footer_block(html: str) -> str:
 
 
 class NavigationTemplateTests(unittest.TestCase):
-    """静态契约：base.html 主导航指向阅读中心，页脚保留首页书房区入口。"""
+    """静态契约：base.html 主导航指向阅读中心，页脚保留长篇书架入口。"""
 
     def test_base_nav_links_library_and_footer_keeps_study_anchor(self):
         html = read(TEMPLATES_DIR / "base.html")
         nav = nav_block(html)
-        self.assertIn('href="{{LIBRARY_URL}}"', nav, "主导航的「书房」应指向阅读中心")
+        self.assertIn('href="{{LIBRARY_URL}}"', nav, "主导航的「阅读中心」应指向 library.html")
         self.assertNotIn("#study", nav, "主导航不应再指向首页书房锚点")
         self.assertNotIn("#bookshelf", html, "书架已独立成页，模板里不应残留 index.html#bookshelf")
-        self.assertEqual(nav.count("<a href="), 8, "主导航应保持 8 项")
+        self.assertEqual(nav.count("<a href="), 6, "主导航应保持 6 项")
         footer = footer_block(html)
-        self.assertIn('href="{{HOME_URL}}#study"', footer, "页脚仍需保留回首页书房区的入口")
+        self.assertIn('href="{{BOOKSHELF_URL}}"' , footer, "页脚应保留长篇书架入口")
         self.assertIn('href="{{LIBRARY_URL}}"', footer, "页脚应保留进入阅读中心的入口")
         self.assertIn("data-footer-library", footer, "页脚阅读中心链接需要标记，main.js 据此本地化文案")
 
@@ -412,13 +441,13 @@ class RenderedNavigationTests(TempDirMixin, unittest.TestCase):
                     self.assertIn('href="library.html"', nav, "首页导航的书房项应指向同语言的 library.html")
                     self.assertNotIn("#study", nav)
                     self.assertNotIn("#bookshelf", nav)
-                    self.assertEqual(nav.count("<a href="), 8, "主导航应保持 8 项")
+                    self.assertEqual(nav.count("<a href="), 6, "主导航应保持 6 项")
                     self.assertEqual(nav.count('href="works.html"'), 1)
                     self.assertIn(">Portfolio<" if english else ">作品集<", nav)
                     self.assertIn("Open the reading hub" if english else "进入阅读中心", html)
-                    self.assertIn(">Study<" if english else ">书房<", nav)
+                    self.assertIn(">Reading hub<" if english else ">阅读中心<", nav)
                     footer = footer_block(html)
-                    self.assertIn('href="index.html#study"', footer, "页脚应保留回首页书房区的入口")
+                    self.assertIn('href="bookshelf.html"', footer, "页脚应保留长篇书架入口")
                     self.assertIn('href="library.html"', footer)
                     self.assertIn("data-footer-library", footer)
                     bridge = re.search(r'<p class="study-bridge".*?</p>', html, re.S)
@@ -433,7 +462,7 @@ class RenderedNavigationTests(TempDirMixin, unittest.TestCase):
                     css_tag, js_tag = build.library_assets("")
                     hub = build.render_simple_page(
                         css_tag + library.library_page("", posts=edition) + js_tag,
-                        page_title="书房 · Edward's Notes",
+                        page_title="阅读中心 · Edward's Notes",
                         description="收藏、摘录、批注与阅读进度",
                         body_class="page-library",
                         route="library.html",
@@ -445,7 +474,7 @@ class RenderedNavigationTests(TempDirMixin, unittest.TestCase):
                     self.assertIn('href="library.html"', nav)
                     self.assertNotIn("#study", nav)
                     footer = footer_block(hub)
-                    self.assertIn('href="index.html#study"', footer, "阅读中心应能回到首页书房区")
+                    self.assertIn('href="bookshelf.html"', footer, "阅读中心应能进入长篇书架")
                     self.assertIn('href="library.html"', footer)
                     # 深度页面（专题 / 系列 / 作品）在语言子目录下一层，root="../"。
                     deep = build.render_simple_page(
@@ -460,7 +489,7 @@ class RenderedNavigationTests(TempDirMixin, unittest.TestCase):
                     self.assertIn('href="../library.html"', nav_deep, "深度页面的书房项应带 ../ 前缀")
                     self.assertNotIn("#study", nav_deep)
                     footer_deep = footer_block(deep)
-                    self.assertIn('href="../index.html#study"', footer_deep)
+                    self.assertIn('href="../bookshelf.html"', footer_deep)
                     self.assertIn('href="../library.html"', footer_deep)
                     self.assertNotIn("{{", deep)
 
@@ -489,7 +518,7 @@ class RenderedNavigationTests(TempDirMixin, unittest.TestCase):
             page = build.render_post_page(post, posts=edition, root="../")
             self.assertNotIn("{{", page)
             self.assertIn('data-post="%s"' % SAMPLE_SLUG, page)
-            self.assertIn('class="tag-chip">#示例<', page, "文章页标签胶囊是 main.js 判断示例文章的可靠来源")
+            self.assertRegex(page, r'<a class="tag-chip" href="\.\./tags/[^\"]+">#示例</a>', "文章页标签胶囊是 main.js 判断示例文章的可靠来源")
             self.assertIn('class="post-pager"', page, "上下篇应来自构建层 PREV_NEXT")
             self.assertIn("data-article", page)
             # 示例文章的系列只有 1 篇，构建层不会输出 SERIES_NAV；系列内导航与上下篇共存由下一个用例覆盖。
@@ -707,6 +736,12 @@ class MobileLayoutTests(TempDirMixin, unittest.TestCase):
         posts, _ = build.load_posts()
         with language(False):
             edition = [build.localized(post) for post in posts]
+            search_payload = build.global_search_index(
+                edition, library.load_works(REPO_ROOT), research.load_topics(REPO_ROOT), "zh"
+            )
+            (site / "static" / "search-global.zh.json").write_text(
+                json.dumps(search_payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8"
+            )
             (site / "index.html").write_text(build.render_index(edition, "search.test.js"), encoding="utf-8")
             for post in edition:
                 target = site / "posts" / f"{post.slug}.html"
@@ -716,7 +751,7 @@ class MobileLayoutTests(TempDirMixin, unittest.TestCase):
             (site / "library.html").write_text(
                 build.render_simple_page(
                     css_tag + library.library_page("", posts=edition) + js_tag,
-                    page_title="书房 · Edward's Notes",
+                    page_title="阅读中心 · Edward's Notes",
                     description="收藏、摘录、批注与阅读进度",
                     body_class="page-library",
                     route="library.html",
@@ -735,7 +770,11 @@ class MobileLayoutTests(TempDirMixin, unittest.TestCase):
             self.site / "library.html",
             self.site / "tracking.html",
         ]
-        urls = [target.as_uri() for target in targets]
+        handler = partial(SimpleHTTPRequestHandler, directory=str(self.site))
+        server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        urls = [f"http://127.0.0.1:{server.server_port}/{target.relative_to(self.site).as_posix()}" for target in targets]
         try:
             result = subprocess.run(
                 [NODE_BIN, str(driver), EDGE_BIN, str(self.WIDTH), str(self.HEIGHT), *urls],
@@ -747,6 +786,10 @@ class MobileLayoutTests(TempDirMixin, unittest.TestCase):
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
             self.skipTest(f"无法运行无头 Edge：{exc}")
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
         if not result.stdout.strip():
             self.skipTest(f"CDP 驱动没有输出：{result.stderr[-500:]}")
         try:
@@ -772,10 +815,10 @@ class MobileLayoutTests(TempDirMixin, unittest.TestCase):
                     f"{name} 在 390px 出现横向溢出：{page['page']['offenders']}",
                 )
                 self.assertEqual(page["dark"]["overflow"], 0, f"{name} 深色模式出现横向溢出")
-                # 移动端抽屉：8 项可达、打开后解除 inert、Escape 关闭并把焦点还给开关。
+                # 移动端抽屉：6 项可达、打开后解除 inert、Escape 关闭并把焦点还给开关。
                 drawer = page["drawer"]
                 self.assertTrue(drawer["open"], f"{name} 抽屉未打开")
-                self.assertEqual(drawer["links"], 8, f"{name} 抽屉应有 8 项导航")
+                self.assertEqual(drawer["links"], 6, f"{name} 抽屉应有 6 项导航")
                 self.assertFalse(drawer["inert"], f"{name} 抽屉打开后导航仍为 inert")
                 self.assertEqual(drawer["overflowY"], "auto", f"{name} 抽屉应可纵向滚动")
                 self.assertTrue(drawer["lastReachable"], f"{name} 抽屉最后一项不可达：{drawer}")
@@ -786,6 +829,17 @@ class MobileLayoutTests(TempDirMixin, unittest.TestCase):
                 )
 
         # 首页：示例卡片徽标 + 书房入口收进 .study + 页脚阅读中心文案。
+        search = payload.get("search") or {}
+        self.assertTrue(search.get("open"), "全站搜索对话框未打开")
+        self.assertGreaterEqual(search.get("count", 0), 2, f"关键词「晴空」应同时命中文章与作品：{search}")
+        self.assertIn("post", search.get("groups", []))
+        self.assertIn("work", search.get("groups", []))
+        self.assertTrue(any("晴空" in title for title in search.get("titles", [])))
+        self.assertTrue(all(href.startswith(("/posts/", "/works/")) for href in search.get("hrefs", [])))
+        self.assertIn("项结果", search.get("status", ""))
+        self.assertEqual(search.get("bodyOverflow"), "hidden", "搜索打开时应锁定正文滚动")
+        self.assertTrue(search.get("closed"), "搜索关闭按钮未生效")
+        self.assertTrue(search.get("focusReturned"), "关闭搜索后焦点应回到入口")
         home = pages["index.html"]
         self.assertEqual(home["page"]["demoCards"], 1, "首页示例文章卡片应被标记")
         self.assertEqual(home["page"]["demoBadges"], ["示例 · 合成数据"])
@@ -819,9 +873,9 @@ class MobileLayoutTests(TempDirMixin, unittest.TestCase):
 
         # 阅读中心页：导航当前项 + 页脚返回书房区 + 本地化文案。
         hub = pages["library.html"]
-        self.assertEqual(hub["page"]["navCurrent"], "书房", "阅读中心页导航应标出当前项（main.js 补 aria-current）")
+        self.assertEqual(hub["page"]["navCurrent"], "阅读中心", "阅读中心页导航应标出当前项")
         self.assertEqual(hub["page"]["footerLibrary"], "阅读中心")
-        self.assertEqual(hub["page"]["navLinks"], 8)
+        self.assertEqual(hub["page"]["navLinks"], 6)
 
         # 追踪页：移动端折叠目录 + 返回顶部。
         tracking = pages["tracking.html"]
