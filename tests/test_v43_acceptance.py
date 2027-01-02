@@ -837,7 +837,15 @@ emit(out)
             "正式 static/ 不应新增/修改文件",
         )
         self.assertFalse((REPO_ROOT / "static" / "interactive").exists(), "正式仓库不应出现 static/interactive/")
-        self.assertFalse((REPO_ROOT / ".studio-state" / "creation").exists(), "正式仓库不应出现 .studio-state/creation")
+        # The author's real Studio may legitimately keep runtime state (e.g. a
+        # schedule lock); only test-specific Glade artifacts must be absent.
+        creation_state = REPO_ROOT / ".studio-state" / "creation"
+        leaked = (
+            [p.relative_to(REPO_ROOT).as_posix() for p in creation_state.rglob("*") if "the-glade-qa" in p.name]
+            if creation_state.exists()
+            else []
+        )
+        self.assertEqual(leaked, [], "正式仓库不应出现真实 Glade 验收作品的状态")
         official = json.loads(self.official_works_before.decode("utf-8"))
         self.assertEqual([w.get("id") for w in official["works"]], ["market-watch-sample", "unsospironelcielosereno"])
         self.assertEqual(_sha256_file(GLADE_SOURCE), GLADE_SOURCE_SHA256, "验收结束后真实 Glade 源文件哈希必须不变")
@@ -1589,7 +1597,13 @@ emit(out)
         # 正式仓库未被触碰。
         self.assertFalse((REPO_ROOT / "posts" / "2027-01-03-qa-scheduled-post.md").exists())
         self.assertNotIn("qa-scheduled-work", (REPO_ROOT / "works.json").read_text(encoding="utf-8"))
-        self.assertFalse((REPO_ROOT / ".studio-state" / "creation").exists())
+        creation_state = REPO_ROOT / ".studio-state" / "creation"
+        leaked = (
+            [p.name for p in creation_state.rglob("*") if "qa-scheduled" in p.name]
+            if creation_state.exists()
+            else []
+        )
+        self.assertEqual(leaked, [], "正式仓库不应出现排期验收的临时状态")
 
 
 # ---------------------------------------------------------------------------

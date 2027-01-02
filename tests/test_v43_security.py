@@ -255,12 +255,22 @@ class RepoGladeBoundaryTests(unittest.TestCase):
                 f"正式仓库 {rel}/ 不应出现真实作品/公开素材",
             )
 
-    def test_repo_has_no_v43_private_creation_state(self) -> None:
-        creation = STATE / "creation"
-        self.assertFalse(creation.exists(), f"正式仓库不应写入 V4.3 本机创作状态：{creation}")
+    def test_v43_private_creation_state_is_gitignored(self) -> None:
+        # The author's real Studio may create runtime state (schedule lock,
+        # drafts, media …).  It must stay ignored; its absence is not required.
         self.assertFalse((STATE / "queue.json").exists(), "正式仓库不应有排期队列 queue.json")
         gitignore = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8")
         self.assertIn(".studio-state/", gitignore, ".gitignore 应继续忽略 .studio-state/")
+        git = shutil.which("git")
+        if git and (REPO_ROOT / ".git").exists():
+            proc = subprocess.run(
+                [git, "-C", str(REPO_ROOT), "check-ignore", "-q", ".studio-state/creation/"],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+            self.assertEqual(proc.returncode, 0, "V4.3 本机创作状态必须继续被 .gitignore 忽略")
 
     def test_studio_state_is_not_tracked_by_git(self) -> None:
         git = shutil.which("git")
@@ -655,7 +665,10 @@ class StudioPreviewHeaderTests(unittest.TestCase):
         status, _headers, _body = self._request("GET", "/interactive-preview/../works.json")
         self.assertEqual(status, 404, "预览路由不应读取仓库 works.json")
         # 正式仓库未被临时 Studio 写入状态（测试副本隔离）。
-        self.assertFalse((REPO_ROOT / ".studio-state" / "creation").exists(), "正式仓库不应出现 creation 状态")
+        self.assertFalse(
+            (REPO_ROOT / ".studio-state" / "creation" / "interactive" / self.work_id).exists(),
+            "正式仓库不应出现临时预览作品状态",
+        )
 
 
 if __name__ == "__main__":

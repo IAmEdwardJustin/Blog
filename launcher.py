@@ -18,7 +18,7 @@ def main():
     try:
         with socket.create_connection(("127.0.0.1",18647),timeout=2):
             pass
-    except ConnectionRefusedError:
+    except (ConnectionRefusedError, TimeoutError, socket.timeout, ConnectionResetError):
         return subprocess.call([sys.executable,"-B","studio.py","--port","18647"],cwd=BASE)
     try:
         with urllib.request.urlopen(URL+"api/instance",timeout=3) as r:
