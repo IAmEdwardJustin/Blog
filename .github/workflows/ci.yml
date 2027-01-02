@@ -82,6 +82,12 @@ jobs:
       - name: 单元测试
         run: python -m unittest discover -s tests -t . -v
 
+      # 失败时把关键失败行以 GitHub annotation 形式暴露在运行页，便于无登录查看。
+      - name: 单元测试失败诊断
+        if: failure()
+        run: |
+          python -m unittest discover -s tests -t . 2>&1 | grep -E '^(FAIL|ERROR|AssertionError|Ran |FAILED|OK|ModuleNotFound|ImportError|FileNotFound|PermissionError|Traceback|  File )' | tail -n 40 | sed 's/^/::error::/' || true
+
       # 模拟 PyYAML 不可用：验证回退分支不反断言、不误报（本地/CI 均执行）。
       - name: 无 PyYAML 回退分支
         run: python -m unittest tests.test_v43_ci -v
