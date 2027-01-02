@@ -1,18 +1,18 @@
 # HANDOFF — Edward's Notes
 
-## V4.2 · 研究可信度与阅读细节（本地分支 `v4.2`，开发中，尚未部署）
+## V4.2 · 研究可信度与阅读细节（已上线，`e2020ce`）
 
-> 基线：V4.1 `c04db69`（已上线）。本轮在本地分支 `v4.2` 开发，4 个 subagent 分工交付、lead 统一集成。**截至本记录更新时尚未提交、推送或部署**；最终提交号、验证数字与部署结果由 lead 补填，未核验前不写成已上线。外部主交接文档顶部已整理为唯一 V4.2 当前基线，历史记录归档保留。
+> 基线：V4.1 `c04db69`。本轮 4 个 subagent 分工交付、lead 统一集成，**已合并 `main` 并部署上线：`e2020ce`（`e2020ce26d1496bcab8e945a274e7e0981ac49f1`）**；线上 `check_live.py` 79/79 通过。外部主交接文档顶部已整理为唯一 V4.2 当前基线，历史记录归档保留。
 
 ### Agent A · 研究可信度
-- 示例文章日频数据与 `periods: 12` 口径对齐；合成示例继续醒目标注（保留「示例 · 合成数据」提示，不删文章、不改 URL）。
+- 示例文章统一为**月频 12 期**口径（修正原文「日频」与 `periods: 12` 不一致；回测块使用带日期的月度 equity/benchmark）；合成示例继续醒目标注（保留「示例 · 合成数据」提示，不删文章、不改 URL）。
 - 回测校验加强：日期顺序、重复、缺失、基准对齐、频率、年化口径、样本外起止与证据；缺数据仍显示「未提供/数据不足」，不虚构指标。
 - Studio 图表工具改为实时安全 SVG 预览（复用 `charts.py` 引擎，覆盖 8 类图与错误输入；不执行用户输入、不注入 HTML）。
-- CSV 解析支持引号、逗号转义、BOM 与 CRLF，并兼容旧数据格式；最终行为以 lead 集成后的实现与测试为准。
+- CSV 解析支持引号、逗号转义、BOM 与 CRLF，并兼容旧数据格式（旧快照哈希不变）；由 `tests/test_v42_research.py`（58 项）覆盖。
 
 ### Agent B · 阅读细节
 - 书架《晴空的叹息》补作品详情与 EPUB 入口；财经文章可选紧凑标题、核心结论、图表目录与口径说明；小说与随笔保持原风格。
-- 中英文、手机、深色、键盘与打印逐项核查；EPUB 与浏览器实测结果待 lead 补填。
+- 中英文、手机、深色、键盘与打印核查；EPUB 结构/目录/封面/图片/公式由 `tests/test_reading_v42.py` 与 `tests/test_frontend_v41.py` 验证；`/en/works/<id>.epub` 已同步生成（修复英文站 EPUB 链接 404）。真实 EPUB 阅读器与 Firefox/Safari 未验证。
 
 ### Agent C · 本地书房与双语
 - `/library` 的 JSON 导出补本地导入恢复：版本检查、预览、去重、冲突安全合并、大小限制与无效提示；默认不覆盖、不上传、不执行脚本。
@@ -26,18 +26,21 @@
 - 新增 `tests/test_v42_docs.py`；`tests/test_v41_build_contract.py` 版本正则扩到 `V4.(0.3|1|2)`；CI 在构建后新增 `python -m unittest tests.test_v41_build_contract tests.test_v42_security -v`，让 dist 契约在 CI 真正运行。
 - 只读巡检：`tools/audit_performance.py dist` 通过；`tools/check_live.py --sha c04db69…` 79/79（线上仍为 V4.1）。
 
-### 本轮验证（Agent D 已实跑；其余待 lead 集成后补填）
-- `python -m unittest tests.test_v42_security -v` → **20 项通过**；真实仓库公开内容与当前 `dist/`（V4.1 构建）0 发现；`research/snapshots/` 仅 `.gitkeep`。
-- `python -m unittest tests.test_v42_docs -v` → **17 项通过**（外部文档 6 项、README/HANDOFF 7 项、CI 4 项）；`tests.test_v41_build_contract` → **10 项通过**；`tests.test_ci_config` → **8 项通过**（既有 CI 约束未回归）。
-- `python -m unittest tests.test_v42_security tests.test_v42_docs tests.test_v41_build_contract tests.test_ci_config -v` → **Ran 55 tests — OK**。
-- 全量 `python -m unittest discover -s tests -t .`、`python build.py`、`check_site.py dist`、`check_public_assets.py dist`、`check_live.py --sha <V4.2 提交>`、`check_i18n`、Studio 重启版本指纹、无头浏览器/EPUB 核查 → （待 lead 补填）
-- 构建文件/页面/引用/sitemap 数 → （待 lead 补填）
+### 本轮验证（lead 最终集成实测）
+- 全量 `python -m unittest discover -s tests -t .` → **Ran 948 tests — OK (skipped=1)**（V4.1 的 747 项无回归；新增 201 项）。
+- Python 编译（build/studio/charts/research/research_store/revisions/library/media_meta/preflight/export_tools/workbench）通过；12 个 JS `node --check` 通过；`check_i18n` → 163 条双语文案（前台 127、后台 36）。
+- `python build.py` → 118 文件 / 50 页 / 1626 处站内引用 / 30 条 sitemap；`check_site.py dist` 通过；`check_public_assets.py dist` 0 error / 0 warn；`audit_performance.py dist` 通过。
+- Studio 已重启（版本 `2f5374c4…`）；`/api/manage/chart-preview` 冒烟：line/candlestick 返回 200 含 `<svg>`，NaN 返回中文 400；`/api/manage/research` 的 `list` 200、不存在快照中文 400。
+- 构建产物核对：书架页含 `.folio-detail` 与 `.folio-epub`；中英文作品页含无剧透梗概与 EPUB 链接；`dist/works/` 与 `dist/en/works/` 均有 `unsospironelcielosereno.epub`（296.9 KB）；示例文章 `data-reading-mode="compact"`、`.key-points`、`.chart-toc`、`data-oos-status` 与「2026-07-31 至 2026-12-31」；书房页含 `data-library-import` 导入面板；英文 `/en/library` 标题为 `Study`、`/en/works/...` 标题为 `Sigh of the Clear Sky`。
+- 部署：`main` = GitHub = 线上 = `e2020ce`；`check_live.py --base https://edwardjustin.com --sha e2020ce…` → **79/79 通过**；线上抽查书架/英文 EPUB（200）/示例文章紧凑阅读/书房导入 UI 均符合预期。
 
 ### 仍存在的限制（V4.2）
-- V4.2 截至本记录更新时仅在本地分支开发/验证，尚未部署；线上仍是 V4.1 `c04db69`。
-- 隐私审计为只读静态扫描，不替代人工审阅；`research/snapshots/` 新增公开示例须先人工确认不含私稿/持仓并登记 `PUBLIC_SNAPSHOT_ALLOWLIST`。
-- 未在真实 EPUB 阅读器、Firefox/Safari 验证；`check_live.py` 仍需部署后手动运行。
-- 其它限制以 lead 集成后的最终交付说明为准（待补填）。
+- 回测数据行仍只按「日期, 净值」逗号/制表符/全角逗号拆分（Studio 表单输出无引号格式）；`~~~chart` 标签不能含换行（含逗号/引号/制表符可引号转义）。
+- 翻译同步状态基于内容哈希；列表项无正文时用源文件 `version` + 英文头指纹判断，手工绕开 Studio 改非正文元数据可能显示「待核对/待同步」，不会误报完成；换浏览器/清站点数据需重新确认。
+- 隐私审计为只读静态扫描，不替代人工审阅；`research/snapshots/` 新增公开示例须先人工确认不含私稿/持仓并登记 `PUBLIC_SNAPSHOT_ALLOWLIST`；EXIF 检查只覆盖 JPEG/PNG。
+- 未在真实 EPUB 阅读器、Firefox/Safari 验证；`check_live.py` 仍需部署后手动运行；`test_v42_docs` 在 CI 因外部文档不存在会 skip 外部文档 6 项。
+- 图表工具实时预览经本机只读接口渲染（iframe `sandbox=""`），离线/接口不可用时回退块文本预览；快照库仍无删除/重命名/打包导出。
+- B subagent 在收尾阶段因 AI 错误中断，其代码/测试已落盘并由 lead 重建 dist 后全量回归通过；真实浏览器手工点击级验证未由 B 完成（DOM/静态/无头断言与 lead 产物核对已覆盖）。
 
 ## V4.1 · 体验完善、研究工作台与工程收尾（已上线，`c04db69`）
 
