@@ -364,6 +364,14 @@ function initDesk({api,els,state,collectPayload,savePost,formatError,insertBlock
       for(const warning of await inspectServer(p))if(!covered.has(warning))issues.push(warning);
     }catch(error){serverError=error;}
     issues.push(...inspectLocal(p));
+    // 统一发布前检查（服务端 preflight.py）：缺译、断链、缺图、公式、隐私、状态等。
+    try{
+      const report=await api("/api/manage/preflight",{method:"POST",body:p});
+      for(const item of (report.issues||[])){
+        if(item.level==="error")issues.push("【必改】"+item.message);
+        else if(item.level==="warn")issues.push(item.message);
+      }
+    }catch(_){/* 旧服务或离线时忽略，不影响既有检查 */}
     const merged=[];
     for(const issue of new Set(issues))if(issue)merged.push(issue);
     if(serverError){

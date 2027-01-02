@@ -4128,3 +4128,7 @@ img[role=button]{cursor:zoom-in}
 .chart-legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
 .chart-figure{--chart-up:#d64545;--chart-down:#2f9e6f}
 @media print{.post-changelog,.backtest-report,.data-snapshot,.review-card,.topic-page,.series-page{break-inside:avoid}}
+.post-topics{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:-1rem 0 1.4rem}
+.topic-chip{display:inline-flex;align-items:center;gap:5px;padding:4px 12px;border:1px solid var(--line-strong);border-radius:999px;font:12px var(--sans);letter-spacing:.04em;color:var(--accent-deep);text-decoration:none;background:var(--paper-raised)}
+.topic-chip::before{content:"◆";font-size:8px;color:var(--accent)}
+.topic-chip:hover{border-color:var(--accent);color:var(--accent)}

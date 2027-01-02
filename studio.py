@@ -32,6 +32,8 @@ import publisher
 import management
 import desk
 import console_tools
+import preflight
+import export_tools
 import workbench
 import books
 import launcher
@@ -892,6 +894,30 @@ class StudioHandler(BaseHTTPRequestHandler):
                     return
                 if path == "/api/manage/publish-log":
                     self._json(200, {"entries": management.publish_log()})
+                    return
+                if path == "/api/manage/preflight":
+                    posts, _ = collect_posts()
+                    issues = preflight.run(data, posts=posts, base=BASE_DIR)
+                    self._json(200, {"ok": True, "issues": issues, "summary": preflight.summarize(issues)})
+                    return
+                if path == "/api/manage/export":
+                    op = str(data.get("op") or "")
+                    found = find_post(str(data.get("slug") or ""))
+                    if not found:
+                        raise ApiError(404, "找不到这篇文章")
+                    _, post = found
+                    try:
+                        if op == "markdown":
+                            self._json(200, {"ok": True, "filename": f"{post.slug}.md", "content": export_tools.markdown_export(post)})
+                        elif op == "print":
+                            self._json(200, {"ok": True, "filename": f"{post.slug}.html", "content": export_tools.print_html(post, root="")})
+                        elif op == "epub":
+                            raw = export_tools.article_epub(post, base=BASE_DIR)
+                            self._json(200, {"ok": True, "filename": f"{post.slug}.epub", "base64": base64.b64encode(raw).decode("ascii")})
+                        else:
+                            raise ApiError(400, "不支持的导出类型")
+                    except (ValueError, OSError) as exc:
+                        raise ApiError(400, str(exc)) from exc
                     return
                 if not publisher.LOCK.acquire(False):
                     raise ApiError(409, "正在同步，请等待本次操作完成。")

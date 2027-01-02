@@ -1,3 +1,24 @@
 {
-  "works": []
+  "works": [
+    {
+      "id": "market-watch-sample",
+      "title": "市场观察示例集",
+      "title_en": "Market Watch Sample",
+      "subtitle": "经济与金融栏目示例",
+      "description": "把「市场观察示例」系列整理成可连续阅读的小册子；数据为合成演示，不构成投资建议。",
+      "post": "market-watch-sample",
+      "kind": "collection",
+      "status": "连载"
+    },
+    {
+      "id": "unsospironelcielosereno",
+      "title": "晴空的叹息",
+      "title_en": "Sigh of the Clear Sky",
+      "subtitle": "长篇小说",
+      "description": "一篇关于声音、记忆与告别的长篇小说。作品页提供章节目录与续读进度。",
+      "post": "unsospironelcielosereno",
+      "kind": "novel",
+      "status": "完结"
+    }
+  ]
 }

@@ -156,11 +156,18 @@ class LoadTopicsTests(ResearchTestCase):
         self.assertIn("重复", message)
         self.assertIn("macro", message)
 
-    def test_shipped_topics_file_is_valid_and_empty(self):
+    def test_shipped_topics_file_is_valid(self):
         repo_root = Path(__file__).resolve().parents[1]
-        self.assertEqual(research.load_topics(repo_root), [])
+        topics = research.load_topics(repo_root)
         raw = (repo_root / "research" / "topics.json").read_text(encoding="utf-8")
-        self.assertEqual(json.loads(raw), {"topics": []})
+        data = json.loads(raw)
+        self.assertIn("topics", data)
+        self.assertIsInstance(topics, list)
+        for topic in topics:
+            self.assertTrue(topic.get("id"))
+            self.assertTrue(topic.get("title"))
+        # 已随仓库发布示例专题（市场观察示例），其余专题由作者自行添加。
+        self.assertIn("market-watch", {topic["id"] for topic in topics})
 
 
 # ---------------------------------------------------------------------------

@@ -2105,6 +2105,12 @@
       ["时评","## 事件时间线\n\n## 政策原文与适用范围\n\n## 各方主张\n\n## 我的判断\n\n## 反方证据\n\n## 待核实问题\n\n## 资料来源","## Timeline\n\n## The text and its scope\n\n## Positions\n\n## My judgement\n\n## Counter-evidence\n\n## Open questions\n\n## Sources"],
       ["量化研究","## 研究假设\n\n## 样本与基准\n\n## 当时可得的数据\n\n## 方法\n\n## 样本外检验\n\n## 手续费与滑点\n\n## 回撤与局限\n\n## 复现步骤\n\n## 资料来源","## Hypothesis\n\n## Sample and benchmark\n\n## Data available at the time\n\n## Method\n\n## Out-of-sample\n\n## Costs and slippage\n\n## Drawdown and limits\n\n## Reproduction\n\n## Sources"],
       ["市场跟踪","## 截止时间\n\n## 观察对象\n\n## 上期判断（待复核）\n\n> \n\n## 本期变化\n\n## 可能原因\n\n## 下一观察点\n\n## 资料来源","## As of\n\n## What I watch\n\n## Last call (to review)\n\n> \n\n## What changed\n\n## Possible reasons\n\n## Next checkpoint\n\n## Sources"],
+      ["回测报告","~~~backtest\ntitle: 策略回测\nequity: 1.000, 1.050, 1.100, 1.080, 1.150\nperiods: 252\nrf: 0.02\nbenchmark: 1.000, 1.020, 1.040, 1.030, 1.060\nfees: 0.0003\nslippage: 0.0005\noos: 2026-12-31\nmethod: 日频净值，扣除费用与滑点\n~~~","~~~backtest\ntitle: Strategy backtest\nequity: 1.000, 1.050, 1.100, 1.080, 1.150\nperiods: 252\nrf: 0.02\nbenchmark: 1.000, 1.020, 1.040, 1.030, 1.060\nfees: 0.0003\nslippage: 0.0005\noos: 2026-12-31\nmethod: Daily NAV after fees and slippage\n~~~"],
+      ["观点复盘","~~~review\ntitle: 上期判断复盘\npublished: 2027-01-01\nreview_date: 2027-01-31\nassumptions: \njudgement: \nindicators: \noutcome: \nverdict: 部分对\nnote: \n~~~","~~~review\ntitle: Review of last call\npublished: 2027-01-01\nreview_date: 2027-01-31\nassumptions: \njudgement: \nindicators: \noutcome: \nverdict: 部分对\nnote: \n~~~"],
+      ["数据快照","~~~snapshot\nsource: \nperiod: \nas_of: \nrows: \nrevision: 2027-01-01 | 首次记录\nnote: 仅公开汇总数据\n~~~","~~~snapshot\nsource: \nperiod: \nas_of: \nrows: \nrevision: 2027-01-01 | First record\nnote: Aggregated data only\n~~~"],
+      ["K线图","~~~chart\ntitle: 日线\ntype: candlestick\nunit: 点\nas_of: 2027-01-02\n2027-01-01, 100, 105, 98, 104\n2027-01-02, 104, 108, 102, 107\n~~~","~~~chart\ntitle: Daily candles\ntype: candlestick\nunit: pt\nas_of: 2027-01-02\n2027-01-01, 100, 105, 98, 104\n2027-01-02, 104, 108, 102, 107\n~~~"],
+      ["双轴对比图","~~~chart\ntitle: 股债对比\ntype: dual\nseries: 沪深300, 十年国债\nright: 十年国债\nunit: 点\nunit_right: %\nas_of: 2027-01-02\n2027-01-01, 3900, 2.85\n2027-01-02, 3940, 2.80\n~~~","~~~chart\ntitle: Equity vs bonds\ntype: dual\nseries: CSI 300, 10Y CGB\nright: 10Y CGB\nunit: pt\nunit_right: %\nas_of: 2027-01-02\n2027-01-01, 3900, 2.85\n2027-01-02, 3940, 2.80\n~~~"],
+      ["净值与回撤","~~~chart\ntitle: 策略净值\ntype: equity\nunit: 净值\nas_of: 2027-01-02\n2027-01-01, 1.000\n2027-01-02, 1.030\n2027-01-03, 1.010\n~~~\n\n~~~chart\ntitle: 策略回撤\ntype: drawdown\nunit: %\nas_of: 2027-01-02\n2027-01-01, 1.000\n2027-01-02, 1.030\n2027-01-03, 1.010\n~~~","~~~chart\ntitle: Equity curve\ntype: equity\nunit: NAV\nas_of: 2027-01-02\n2027-01-01, 1.000\n2027-01-02, 1.030\n2027-01-03, 1.010\n~~~\n\n~~~chart\ntitle: Drawdown\ntype: drawdown\nunit: %\nas_of: 2027-01-02\n2027-01-01, 1.000\n2027-01-02, 1.030\n2027-01-03, 1.010\n~~~"],
       ["摄影","## 拍摄手记\n\n地点 · 时间\n\n相机 · 镜头 · 胶卷\n\n## 影像","## Field notes\n\nPlace · Date\n\nCamera · Lens · Film\n\n## Photographs"],
       ["音乐","## 创作缘起\n\n调性 · 速度 · 编制\n\n## 聆听\n\n## 曲式分析","## Inspiration\n\nKey · Tempo · Scoring\n\n## Listen\n\n## Form"],
       ["竞赛题解","## 题目\n\n\n\n## 思路\n\n\n\n## 证明\n\n\n\n## 评注","## Problem\n\n\n\n## Strategy\n\n\n\n## Proof\n\n\n\n## Notes"],
@@ -2259,6 +2265,49 @@
     };
   }
 
+  /* ---- 导出当前已保存文章：Markdown / 可打印 HTML / EPUB3 ---- */
+  function setupExportTool() {
+    var dialog = document.getElementById("export-tool");
+    if (!dialog) return;
+    var status = $("[data-export-status]", dialog);
+    function saveBlob(name, blob) {
+      var url = URL.createObjectURL(blob);
+      var link = document.createElement("a");
+      link.href = url;
+      link.download = name;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
+    }
+    $$("[data-export-op]", dialog).forEach(function (button) {
+      button.onclick = async function () {
+        var op = button.getAttribute("data-export-op");
+        if (!state.originalSlug || state.isNew) { status.textContent = "请先保存这篇文章，再导出。"; return; }
+        status.textContent = "正在生成…";
+        try {
+          var data = await api("/api/manage/export", { method: "POST", body: { op: op, slug: state.originalSlug } });
+          if (op === "epub") {
+            var binary = atob(data.base64 || "");
+            var bytes = new Uint8Array(binary.length);
+            for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+            saveBlob(data.filename, new Blob([bytes], { type: "application/epub+zip" }));
+          } else {
+            saveBlob(data.filename, new Blob([data.content || ""], { type: op === "print" ? "text/html;charset=utf-8" : "text/markdown;charset=utf-8" }));
+          }
+          status.textContent = "已下载 " + data.filename;
+        } catch (error) {
+          status.textContent = "导出失败：" + formatError(error);
+        }
+      };
+    });
+    $("[data-export-close]", dialog).onclick = function () { dialog.close(); };
+    $("[data-export-tool]").onclick = function () {
+      status.textContent = "";
+      dialog.showModal();
+    };
+  }
+
   /* ---- 从上期新建跟踪稿：带入系列、来源与观察结构，清空本期数值 ---- */
   async function createTrackingPost() {
     if (!state.current) return toast("还没有打开文章", "先打开一篇要作为上期的文章。", "info");
@@ -2336,6 +2385,7 @@
     $("[data-library]").onclick = function () { openManager(); };
     bindWritingTools();
     setupChartTool();
+    setupExportTool();
     $("[data-tracking-next]").onclick = createTrackingPost;
     bindMedia();
     $$("[data-edition]").forEach(function (button) {

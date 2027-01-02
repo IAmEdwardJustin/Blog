@@ -27,6 +27,7 @@ import charts
 import research
 import revisions as revisions_mod
 import library
+import export_tools
 
 try:
     import markdown
@@ -1004,6 +1005,28 @@ def as_of_markup(post: Post) -> str:
     )
 
 
+def topics_markup(post: Post, root: str = "") -> str:
+    """文章关联的研究专题入口；没有 topics 字段时返回空串。"""
+
+    if not post.topics:
+        return ""
+    try:
+        known = {str(t.get("id")): t for t in research.load_topics(BASE_DIR)}
+    except research.ResearchError:
+        known = {}
+    chips = []
+    for topic_id in post.topics:
+        slug = sanitize_slug(topic_id)
+        if not slug:
+            continue
+        topic = known.get(topic_id) or {}
+        title = (topic.get("title_en") if en() and topic.get("title_en") else topic.get("title")) or topic_id
+        chips.append(f'<a class="topic-chip" href="{root}topics/{slug}.html">{html.escape(str(title))}</a>')
+    if not chips:
+        return ""
+    return f'<div class="post-topics" aria-label="{ui("研究专题", "Research topics")}">{"".join(chips)}</div>'
+
+
 def series_members(post: Post, posts: list[Post]) -> list[Post]:
     """同一系列的非草稿文章，按 series_order 升序，未编号的排在后面。"""
 
@@ -1860,6 +1883,7 @@ def render_post_page(
             "CONTENT": body_html,
             "SERIES_NAV": series_nav_markup(post, posts, root),
             "SOURCES_BLOCK": sources_markup(post),
+            "TOPICS": topics_markup(post, root),
             "UPDATED": revisions_mod.updated_markup(
                 revisions_mod.updated_iso(post.revisions, post.date_iso), ui=ui)
                 if any(item.get("public") for item in post.revisions) else "",
@@ -2154,7 +2178,22 @@ def build_site(include_drafts: bool = False) -> BuildResult:
                     wid = sanitize_slug(str(work.get("id") or ""))
                     if not wid:
                         continue
-                    body = library.work_page(work, edition, root="../")
+                    work_view = dict(work)
+                    if not work_view.get("epub"):
+                        # 没指定 EPUB 时，用主文章自动生成一份随站分发的 EPUB3。
+                        source_post = next((p for p in posts if p.slug == work.get("post") and not p.draft), None)
+                        if source_post is not None:
+                            try:
+                                epub_bytes = export_tools.article_epub(source_post, base=BASE_DIR)
+                            except Exception:
+                                epub_bytes = b""
+                            if epub_bytes:
+                                epub_path = temp_dir / "works" / f"{wid}.epub"
+                                epub_path.parent.mkdir(parents=True, exist_ok=True)
+                                if not epub_path.exists():
+                                    epub_path.write_bytes(epub_bytes)
+                                work_view["epub"] = f"works/{wid}.epub"
+                    body = library.work_page(work_view, edition, root="../")
                     if not body:
                         continue
                     css_tag, js_tag = library_assets("../")

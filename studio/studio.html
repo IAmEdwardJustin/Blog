@@ -309,6 +309,7 @@
           <button type="button" data-diff>发布对比</button>
           <span class="tools-sep" aria-hidden="true"></span>
           <button type="button" data-export-book>导出 EPUB</button>
+          <button type="button" data-export-tool title="导出当前文章为 Markdown、打印 HTML 或 EPUB">导出</button>
           <button type="button" data-plan>定时发布</button>
           <button type="button" data-desk>写作工具</button>
           <button type="button" data-tracking-next title="以当前文章为上期，新建一篇同系列跟踪稿">跟踪稿</button>
@@ -543,6 +544,16 @@
     <div class="chart-preview" data-chart-preview></div>
     <output data-chart-status aria-live="polite"></output>
     <footer><button type="button" data-chart-insert>插入图表</button></footer>
+  </dialog>
+  <dialog id="export-tool" aria-label="导出当前文章">
+    <header><small>EDWARD’S NOTES　 /　 STUDIO</small><button type="button" data-export-close aria-label="关闭">×</button></header>
+    <p class="chart-hint">导出的是<strong>已保存</strong>的当前文章（含中英文与来源）。文件只在浏览器本地下载，不会上传。</p>
+    <div class="export-actions">
+      <button type="button" data-export-op="markdown">下载 Markdown（.md）</button>
+      <button type="button" data-export-op="print">下载可打印 HTML</button>
+      <button type="button" data-export-op="epub">下载 EPUB3（.epub）</button>
+    </div>
+    <output data-export-status aria-live="polite"></output>
   </dialog>
   <script src="/static/plot.js" defer></script>
   <script src="/studio/paper.js" defer></script>
