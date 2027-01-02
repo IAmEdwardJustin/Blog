@@ -1062,10 +1062,13 @@ def _stage_markup(w: dict, lang: str, static_base: str, frame_title: str) -> str
         '<section class="portfolio-stage" aria-labelledby="portfolio-stage-title">'
         f'<h2 class="portfolio-section-title" id="portfolio-stage-title">{html.escape(str(L["stage_title"]))}</h2>'
         '<div class="portfolio-stage-frame">'
+        f'<button type="button" class="button button--ink" data-start-work>{"Start experience" if lang == "en" else "开始体验"}</button>'
+        '<template data-work-template>'
         f'<iframe src="{html.escape(src, quote=True)}" sandbox="allow-scripts" allow="autoplay" allowfullscreen '
-        f'loading="lazy" title="{title_attr}" referrerpolicy="no-referrer" data-portfolio-frame></iframe>'
+        f'loading="lazy" title="{title_attr}" referrerpolicy="no-referrer" data-portfolio-frame></iframe></template>'
         "</div>"
         '<div class="portfolio-stage-actions">'
+        f'<a class="button" href="../works.html">← {"Back to works" if lang == "en" else "返回作品集"}</a>'
         f'<a class="button button--line" href="{html.escape(src, quote=True)}" target="_blank" rel="noopener noreferrer">'
         f'{html.escape(str(L["fullscreen"]))} <span aria-hidden="true">↗</span></a>'
         f'<span class="portfolio-stage-note">{html.escape(str(L["sandbox_note"]))}</span>'
@@ -1204,6 +1207,8 @@ def render_work_detail(work: Any, posts: Any, base: Any, lang: str = "zh", root:
     post = _find_post(posts, post_slug)
     if not cover and post is not None and not _get(post, "draft", False):
         cover = _media_url(post_cover(post), static_base)
+    if work.get("kind") == "interactive":
+        L = dict(L, read_article="Read the creative notes" if resolved=="en" else "阅读创作手记")
     post_link = ""
     if post is not None and not _get(post, "draft", False):
         post_link = (
@@ -1357,7 +1362,9 @@ def post_work_links(post: Any, base: Any, root: str = "..") -> str:
     if not matches:
         return ""
     resolved = _context_lang()
-    L = _labels(resolved)
+    L = dict(_labels(resolved))
+    if any(w.get("kind") == "interactive" for w in matches):
+        L["post_links_title"] = "Experience the work" if resolved == "en" else "体验交互作品"
     root_text = _root_text(root)
     items: list[str] = []
     for work in matches:

@@ -1030,7 +1030,11 @@ class StudioHandler(BaseHTTPRequestHandler):
                     try:
                         with MUTATION_LOCK:
                             try:
-                                result = platform_api.handle(BASE_DIR, data)
+                                if data.get("action") in ("release.plan", "release.send", "release.status", "release.queue", "release.article"):
+                                    import work_release
+                                    result = {"ok": True, **work_release.handle(data)}
+                                else:
+                                    result = platform_api.handle(BASE_DIR, data)
                             except platform_api.PlatformApiError as exc:
                                 raise ApiError(exc.status, exc.message, exc.detail) from exc
                     finally:
@@ -1184,6 +1188,9 @@ class StudioHandler(BaseHTTPRequestHandler):
                             management.store(management.PENDING, dict(
                                 parent=head, revision=rev, slugs=[slug], removed=False,
                                 title=found[1].title or found[1].title_en, files=0))
+                        publisher.audit_build(result.output)
+                        if payload.get("manifest") != publisher.article_manifest(found[1]):
+                            raise ApiError(409, "发布文件已变化，请重新核对清单。")
                         revision = publisher.push(found[1], on_commit=remember)
                         management.PENDING.unlink(missing_ok=True)
                         management.mark_published(slug)

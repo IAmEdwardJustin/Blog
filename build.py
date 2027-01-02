@@ -1723,7 +1723,19 @@ def render_sections(posts: list[Post], key: str = "", search_file: str = "") -> 
   <span class="volume-total">{len(group)} {ui("篇","post" if len(group)==1 else "posts")}</span>
 </a>""")
     if key:
-        body = render_writing(groups[key], root, ui("本栏文章", "Posts"), search_file)
+        lang = "en" if en() else "zh"
+        category = {"economics": "research", "code": "interactive"}.get(key, key)
+        featured = [e for e in portfolio.build_catalog(BASE_DIR, posts, lang, tolerate_errors=True)
+                    if e["source"] == "work" and e["category"] == category]
+        linked = {e.get("post") for e in featured}
+        body = render_writing([p for p in groups[key] if p.slug not in linked], root,
+                              ui("本栏文章", "Posts"), search_file)
+        if featured:
+            cards = "".join(portfolio._card_markup(e, lang, root, portfolio._static_root(root, lang), index=i)
+                            for i, e in enumerate(featured))
+            body = (portfolio.portfolio_css(root) + '<section class="portfolio-section"><h2>'
+                    + ui("本栏作品", "Works") + '</h2><div class="portfolio-grid">'
+                    + cards + '</div></section>' + body)
     else:
         rows = []
         year = None
@@ -2380,7 +2392,7 @@ def global_search_index(posts: list[Post], works: list[dict], topics: list[dict]
         summary = post.summary
         title = post.title
         meta = " · ".join(part for part in (section, post.date_iso) if part)
-        search = " ".join((title, summary, section, tags, body))
+        search = " ".join((title, post.title_en or "", summary, section, tags, body))
         items.append({
             "type": "post",
             "title": title,
@@ -2415,7 +2427,9 @@ def global_search_index(posts: list[Post], works: list[dict], topics: list[dict]
             "summary": summary,
             "meta": meta,
             "url": f"{base}/{relative}",
-            "search": " ".join((title, summary, kind, category, tags, str(entry.get("series") or ""))),
+            "search": " ".join([title, summary, kind, category, tags, str(entry.get("series") or ""),
+                                *(str(entry.get(k) or "") for k in ("title","title_en","category","category_label","category_label_en")),
+                                *(entry.get("tags") or []), *(entry.get("tags_en") or [])]),
         })
 
     for topic in topics:

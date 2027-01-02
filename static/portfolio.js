@@ -230,3 +230,39 @@
     init();
   }
 })();
+
+/* Only mount authored content after a reader gesture. Keep the sandbox in full screen. */
+document.querySelectorAll(".portfolio-stage").forEach(stage => {
+  const start = stage.querySelector("[data-start-work]");
+  const template = stage.querySelector("[data-work-template]");
+  const expand = stage.querySelector(".portfolio-stage-actions a[target]");
+  if (!start || !template || !expand) return;
+  function mount() {
+    if (!start.isConnected) return;
+    const frame = template.content.querySelector("iframe").cloneNode(true);
+    frame.allow = "autoplay 'none'";
+    start.replaceWith(frame);
+    frame.focus();
+  }
+  start.addEventListener("click", mount);
+  const close = document.createElement("button");
+  close.textContent = document.documentElement.lang.startsWith("en") ? "Exit full screen" : "退出全屏";
+  close.className = "button work-exit";
+  close.type = "button";
+  stage.append(close);
+  function leave() {
+    stage.classList.remove("immersive");
+    if (document.fullscreenElement === stage) document.exitFullscreen();
+    expand.focus();
+  }
+  close.addEventListener("click", leave);
+  document.addEventListener("keydown", e => {
+    if (e.key === "Escape" && stage.classList.contains("immersive")) leave();
+  });
+  expand.addEventListener("click", async e => {
+    e.preventDefault();
+    mount();
+    try { await stage.requestFullscreen(); }
+    catch { stage.classList.add("immersive"); }
+  });
+});

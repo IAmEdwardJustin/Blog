@@ -50,9 +50,7 @@ NODE_CANDIDATES = (
     shutil.which("node") or "",
     os.path.expandvars(r"%APPDATA%\fnm\node-versions\v24.24.0\installation\node.exe"),
 )
-GLADE_SOURCE = Path(
-    r"C:/Users/q1778/OneDrive/文档/ChatGPT/古典乐/The Glade 林间空地/超技华彩版/The Glade 超技华彩版.html"
-)
+GLADE_SOURCE = Path(os.environ.get("EDWARD_GLADE_TEST_FILE", ""))
 GLADE_SHA256 = "ff0aa4ea82f5c5e09039e68320e9cf4fb79765accf5e0182927d3cfa8ceaef77"
 
 

@@ -446,8 +446,13 @@
         return;
       }
       var slug = state.originalSlug;
+      const {manifest}=await window.StudioPlatform.api("release.article",{slug});
+      if(state.dirty || !confirm(["确认提交并推送到 "+cfg.repo+" / main？",snapshot.title||snapshot.title_en,
+        "封面 · "+(snapshot.cover||"无"),...Object.keys(manifest)].join("\n"))){
+        showResult("已本地保存 · 未推送");return;
+      }
       showResult("正在构建并推送当前文章至 main…");
-      var result = await api("/api/publish", {method:"POST", body:{slug:slug, version:state.current.version, target:cfg}});
+      var result = await api("/api/publish", {method:"POST", body:{slug:slug, version:state.current.version, target:cfg, manifest}});
       showResult("已推送 " + result.revision.slice(0, 8) + " · 等待 Pages 上线…");
       verifyLive(id, cfg, result.revision, slug);
     } catch (error) {
@@ -2086,13 +2091,14 @@
       });
       if (sequence !== state.previewSequence) return;
       els.previewFrame.onload = function () {
-        if (sequence === state.previewSequence) syncChapter(true);
+        if (sequence === state.previewSequence) { setPreviewState("", "已同步"); syncChapter(true); }
       };
-      els.previewFrame.srcdoc = data.html || "";
+      if (!data.html) throw Error("预览为空，请重试");
+      els.previewFrame.srcdoc = data.html;
       state.previewReady = true;
       els.previewViewport.classList.add("has-preview");
       els.previewError.hidden = true;
-      setPreviewState("", "已同步");
+      setPreviewState("loading", "加载中…");
       if (els.previewMeta) {
         els.previewMeta.textContent =
           formatNumber(data.word_count) +
@@ -2906,6 +2912,7 @@
       ["数学论文","## 摘要\n\n## 定义与记号\n\n## 主要定理\n\n**证明**　\n\n## 参考文献","## Abstract\n\n## Notation\n\n## Theorem\n\n**Proof**\n\n## References"],
       ["小说","## 第一章\n\n\n\n* * *\n\n","## Chapter One\n\n\n\n* * *\n\n"],
       ["随笔","## 一\n\n\n\n## 二\n\n\n\n## 三","## I\n\n\n\n## II\n\n\n\n## III"],
+      ["市场观察","## 本期观察\n\n## 上期判断与本期验证\n\n## 数据快照与口径\n\n## 回测与样本外验证\n\n## 下期跟踪\n\n## 资料来源","## Market watch\n\n## Previous view and outcome\n\n## Data and definitions\n\n## Out-of-sample checks\n\n## What to watch\n\n## Sources"],
       ["经济与金融","## 问题与结论\n\n## 关键数据\n\n| 指标 | 数值 | 截止日 | 来源 |\n| --- | --- | --- | --- |\n|  |  |  |  |\n\n## 统计口径\n\n## 传导机制\n\n## 替代解释\n\n## 能改变判断的证据\n\n## 资料来源","## Question and conclusion\n\n## Key data\n\n| Indicator | Value | As of | Source |\n| --- | --- | --- | --- |\n|  |  |  |  |\n\n## Definitions\n\n## Transmission\n\n## Alternative explanations\n\n## What would change the view\n\n## Sources"],
       ["时评","## 事件时间线\n\n## 政策原文与适用范围\n\n## 各方主张\n\n## 我的判断\n\n## 反方证据\n\n## 待核实问题\n\n## 资料来源","## Timeline\n\n## The text and its scope\n\n## Positions\n\n## My judgement\n\n## Counter-evidence\n\n## Open questions\n\n## Sources"],
       ["量化研究","## 研究假设\n\n## 样本与基准\n\n## 当时可得的数据\n\n## 方法\n\n## 样本外检验\n\n## 手续费与滑点\n\n## 回撤与局限\n\n## 复现步骤\n\n## 资料来源","## Hypothesis\n\n## Sample and benchmark\n\n## Data available at the time\n\n## Method\n\n## Out-of-sample\n\n## Costs and slippage\n\n## Drawdown and limits\n\n## Reproduction\n\n## Sources"],
@@ -2969,6 +2976,7 @@
       else if (ch === "\n") { row.push(cell); cell = ""; rows.push(row); row = []; }
       else if (ch !== "\r") { cell += ch; }
     }
+    if (quoted) throw Error("引号未闭合");
     if (cell.length || row.length) { row.push(cell); rows.push(row); }
     return rows.filter(function (r) { return r.some(function (c) { return c.trim() !== ""; }); });
   }
@@ -2988,26 +2996,33 @@
     var preview = $("[data-chart-preview]", dialog);
     var status = $("[data-chart-status]", dialog);
     var rows = [];
+    let articleKey;
 
     function collectPoints() {
       var xi = Number(xSelect.value || 0), yi = Number(ySelect.value || 1);
-      var points = [];
-      rows.slice(1).forEach(function (row) {
-        var label = String(row[xi] || "").trim();
-        var value = Number(String(row[yi] || "").replace(/,/g, "").trim());
-        if (label && isFinite(value)) points.push([label, value]);
+      const seen = new Set(), points = [];
+      const limit = Math.min(200, Number(limitInput.value));
+      if (rows.length - 1 > limit) throw Error("超过 " + limit + " 点，请自行选择范围，未抽样");
+      rows.slice(1).forEach((row,i)=>{
+        const label = String(row[xi] ?? "").trim(), raw = String(row[yi] ?? "").trim();
+        const fail = msg => { throw Error("第 " + (i+2) + " 行 · " + msg); };
+        if (row.length !== rows[0].length || xi === yi) fail("列数不符或两列相同");
+        if (!label || !raw) fail("存在缺失值");
+        if (/[,：:\r\n~]/.test(label)) fail("标签含保留字符");
+        if (seen.has(label)) fail("重复标签 " + label);
+        seen.add(label);
+        if (/日期|date/i.test(rows[0][xi]) || /^\d{4}[-/]\d+[-/]/.test(label)) {
+          const d = new Date(label+"T00:00:00Z");
+          if (!Number.isFinite(+d) || d.toISOString().slice(0,10)!==label) fail("日期请用有效的 YYYY-MM-DD");
+        }
+        if (!/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(raw) || !Number.isFinite(+raw)) fail("数值格式错误");
+        points.push([label,raw]);
       });
-      var limit = Math.max(2, Math.min(200, Number(limitInput.value || 60)));
-      if (points.length > limit) {
-        var step = (points.length - 1) / (limit - 1), sampled = [];
-        for (var i = 0; i < limit; i++) sampled.push(points[Math.round(i * step)]);
-        points = sampled;
-      }
       return points;
     }
 
     function refreshPreview() {
-      var points = collectPoints();
+      var points; try { points = collectPoints(); } catch(e) { preview.textContent = status.textContent = e.message; return; }
       if (!points.length) {
         preview.textContent = "还没有可用的数值行。请确认 CSV 第一行是表头、数值列是数字。";
         return;
@@ -3032,13 +3047,29 @@
       refreshPreview();
     }
 
-    fileInput.onchange = function () {
+    let generation = 0;
+    function table(value) {
+      rows = [];
+      try { rows = Array.isArray(value) ? value : parseCsvText(value); status.textContent = ""; }
+      catch(e){ status.textContent=e.message; }
+      fillColumns();
+    }
+    $("[data-grid]",dialog).oninput = e => { generation++; table(e.target.value); };
+    fileInput.onchange = async function () {
+      const token = ++generation;
       var file = this.files && this.files[0];
+      table([]);
       if (!file) return;
+      if (file.size > 4000000) { status.textContent="请选择 4 MB 以内的文件"; return; }
       status.textContent = "正在读取本机文件…";
+      if (/\.xlsx$/i.test(file.name)) {
+        try { const result = await window.readLocalSheet(file); if(token===generation) table(result.rows); }
+        catch(e){ if(token===generation) status.textContent=e.message; }
+        return;
+      }
       var reader = new FileReader();
       reader.onload = function () {
-        rows = parseCsvText(String(reader.result || ""));
+        if (token!==generation) return; table(String(reader.result || "")); if (!rows.length) return;
         if (rows.length < 3) { status.textContent = "CSV 至少需要一行表头和两行数据。"; rows = []; fillColumns(); return; }
         status.textContent = "已读取 " + (rows.length - 1) + " 行数据（仅在本机浏览器内处理）。";
         fillColumns();
@@ -3049,13 +3080,36 @@
     [xSelect, ySelect, limitInput].forEach(function (control) { control.addEventListener("change", refreshPreview); });
     $("[data-chart-close]", dialog).onclick = function () { dialog.close(); };
     $("[data-chart-insert]", dialog).onclick = function () {
-      var points = collectPoints();
-      if (!points.length) { status.textContent = "没有可插入的数据点。"; return; }
+      var points; try { points = collectPoints(); } catch(e) { preview.textContent = status.textContent = e.message; return; }
+      if (points.length < 2) { status.textContent = "至少需要两个数据点。"; return; }
+      const source=sourceInput.value.trim(), url=$("[data-chart-url]",dialog).value.trim();
+      const context=[$("[data-method]",dialog).value.trim(),unitInput.value.trim(),$("[data-note]",dialog).value.trim()].filter(Boolean).join(" · ");
+      if (url && (!/^https?:\/\//i.test(url) || !$("[data-chart-url]",dialog).checkValidity())) {
+        status.textContent="来源链接须为完整的 HTTP 或 HTTPS 地址"; return;
+      }
+      if (source || url) {
+        const citation=[source||url,url,asOfInput.value,context].join(" | ");
+        const existing=els.sourcesInput.value.split(/\r?\n/).filter(v=>v.trim());
+        if (source.includes("|") || url.includes("|") || citation.length>500 || (existing.length>=50&&!existing.includes(citation))) {
+          status.textContent="请核对来源，名称与链接不含竖线，每条最多 500 字，最多 50 条";return;
+        }
+        if (!existing.includes(citation)) {
+          els.sourcesInput.value+=(els.sourcesInput.value?"\n":"")+citation;
+          els.sourcesInput.dispatchEvent(new Event("input",{bubbles:true}));
+        }
+      }
       var lines = ["~~~chart"];
       if (titleInput.value.trim()) lines.push("title: " + titleInput.value.trim());
       if (unitInput.value.trim()) lines.push("unit: " + unitInput.value.trim());
-      if (sourceInput.value.trim()) lines.push("source: " + sourceInput.value.trim());
-      if (asOfInput.value) lines.push("as_of: " + asOfInput.value);
+      if (source || url) lines.push("source: " + (source || url));
+      if (asOfInput.value) {
+        lines.push("as_of: " + asOfInput.value);
+        const date = $("[data-as-of-input]");
+        if (date && !date.value) {date.value=asOfInput.value;date.dispatchEvent(new Event("input",{bubbles:true}));}
+      }
+      const method = $("[data-method]",dialog).value.trim(), note = $("[data-note]",dialog).value.trim();
+      if (method) lines.push("method: "+method);
+      if (note) lines.push("note: "+note);
       lines.push("type: " + typeSelect.value);
       points.forEach(function (p) { lines.push(p[0] + ", " + p[1]); });
       lines.push("~~~");
@@ -3064,6 +3118,12 @@
       toast("已插入图表", "图表数据会随正文一起公开，请确认没有敏感字段。", "success");
     };
     $("[data-chart-tool]").onclick = function () {
+      if (articleKey!==state.current) {
+        generation++;
+        articleKey=state.current;
+        for(const input of dialog.querySelectorAll("input:not([type=number]),textarea")) input.value="";
+        table([]);
+      }
       if (els.asOfInput.value && !asOfInput.value) asOfInput.value = els.asOfInput.value;
       status.textContent = "";
       dialog.showModal();
@@ -3209,6 +3269,7 @@
     });
     $("[data-import-en]").onclick = function () { $("[data-en-file]").click(); };
     $("[data-en-file]").onchange = function () { importTranslation(this.files[0]); this.value = ""; };
+    document.addEventListener("studio-open-article", e=>openPost(e.detail));
     publishButton.onclick = publish;
     $("[data-dismiss-publish]").onclick = function () { checkId++; banner.hidden = true; };
     $("[data-open-publish]").onclick = function () { panel.showModal(); };

@@ -90,19 +90,19 @@ class RepoDocsV42Tests(unittest.TestCase):
         cls.readme = README_PATH.read_text(encoding="utf-8")
         cls.handoff = HANDOFF_PATH.read_text(encoding="utf-8")
 
-    def test_readme_top_heading_is_v43(self) -> None:
+    def test_readme_top_heading_is_v441(self) -> None:
         lineno, heading = first_version_heading(self.readme)
         self.assertTrue(heading, "README.md 顶部 20 行内找不到版本标题")
-        self.assertLessEqual(lineno, 10, f"README.md 的 V4.3 标题应位于顶部，实际在第 {lineno} 行")
-        self.assertRegex(heading, r"V4\.3", f"README.md 顶部版本应为 V4.3，实际：{heading}")
-        self.assertIn(V43_KEYWORD, heading, f"README.md 顶部标题应含「{V43_KEYWORD}」：{heading}")
+        self.assertLessEqual(lineno, 10, f"README.md 的 V4.4.1 标题应位于顶部，实际在第 {lineno} 行")
+        self.assertRegex(heading, r"V4\.4\.1", f"README.md 顶部版本应为 V4.4.1，实际：{heading}")
+        self.assertIn("创作体验完善版", heading, f"README.md 顶部标题应含「创作体验完善版」：{heading}")
 
-    def test_handoff_top_heading_is_v43(self) -> None:
+    def test_handoff_top_heading_is_v441(self) -> None:
         lineno, heading = first_version_heading(self.handoff)
         self.assertTrue(heading, "HANDOFF.md 顶部 20 行内找不到版本标题")
-        self.assertLessEqual(lineno, 10, f"HANDOFF.md 的 V4.3 标题应位于顶部，实际在第 {lineno} 行")
-        self.assertRegex(heading, r"V4\.3", f"HANDOFF.md 顶部版本应为 V4.3，实际：{heading}")
-        self.assertIn(V43_KEYWORD, heading, f"HANDOFF.md 顶部标题应含「{V43_KEYWORD}」：{heading}")
+        self.assertLessEqual(lineno, 10, f"HANDOFF.md 的 V4.4.1 标题应位于顶部，实际在第 {lineno} 行")
+        self.assertRegex(heading, r"V4\.4\.1", f"HANDOFF.md 顶部版本应为 V4.4.1，实际：{heading}")
+        self.assertIn("创作体验完善版", heading, f"HANDOFF.md 顶部标题应含「创作体验完善版」：{heading}")
 
     def test_v42_section_records_v41_baseline(self) -> None:
         readme_section = section_text(self.readme, r"^## V4\.2\b")

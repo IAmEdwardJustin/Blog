@@ -38,9 +38,7 @@ from pathlib import Path
 from tests.support import remove_tree
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-GLADE_SOURCE = Path(
-    "C:/Users/q1778/OneDrive/文档/ChatGPT/古典乐/The Glade 林间空地/超技华彩版/The Glade 超技华彩版.html"
-)
+GLADE_SOURCE = Path(os.environ.get("EDWARD_GLADE_TEST_FILE", ""))
 GLADE_SOURCE_SHA256 = "ff0aa4ea82f5c5e09039e68320e9cf4fb79765accf5e0182927d3cfa8ceaef77"
 GLADE_EXPECTED_MAX_BYTES = 19_106_232  # 18.22 MiB，最大音频 asset-01.mp3
 GLADE_EXPECTED_TOTAL_BYTES = 28_965_601

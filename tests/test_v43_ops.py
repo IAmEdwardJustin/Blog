@@ -210,6 +210,12 @@ class FakeInteractive:
     def _state_dir(base, wid) -> Path:
         return Path(base) / ".studio-state" / "creation" / "interactive" / wid
 
+    def update_metadata(self, base, wid, metadata):
+        for field in ("title", "summary", "cover", "post", "category"):
+            if field in metadata:
+                self.works[wid][field] = metadata[field]
+        return dict(self.works[wid])
+
     def get_work(self, base, wid):
         record = self.works.get(wid)
         if record is None:
@@ -775,6 +781,7 @@ class RollbackWorkTests(FakeModulesBase):
         # Resource rollback happened before metadata rollback.
         self.assertEqual(self.inter.calls.index(("rollback", "glade-demo", 1, True)), 0)
         self.assertEqual(self.reg.records["glade-demo"]["interactive"]["version"], 1)
+        self.assertEqual(self.inter.works["glade-demo"]["title"], "林间空地（初版）")
         self.assertEqual(self.reg.records["glade-demo"]["title"], "林间空地（初版）")
         self.assertEqual(self.reg.public, ["glade-demo"])
 

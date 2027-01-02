@@ -773,6 +773,12 @@ def publish_work(base, work_id, *, confirm=False, public_assets=None) -> dict:
             else copy.deepcopy(fresh_work)
         )
         record["id"] = wid
+        if record.get("post"):
+            import build
+            import creation_drafts
+            rows = creation_drafts._existing_post_files(base_path, build)
+            if not any(p["slug"] == record["post"] and not p["draft"] for p in rows):
+                raise CreationError("手记已改名、下架或仍为草稿，请重新选择或取消关联。", code="missing-note")
         registry.save_work(base_path, record)
         saved_private = True
         reg = registry.publish_work(base_path, wid, confirm=True)
@@ -911,8 +917,14 @@ def rollback_work(base, work_id, version_id, *, confirm=False) -> dict:
 
     resource_result = None
     if target_kind == "interactive" and target_inter_version > 0:
-        resource_result = inter.rollback(base_path, wid, target_inter_version, confirm=True)
+        previous_meta = inter.get_work(base_path, wid)["work"]
+        if version_record.get("public") is False:
+            resource_result = inter.remove_public(base_path, wid)
+        else:
+            resource_result = inter.rollback(base_path, wid, target_inter_version, confirm=True)
     try:
+        if resource_result is not None:
+            inter.update_metadata(base_path, wid, target_work)
         reg = registry.rollback_work(base_path, wid, vid, confirm=True)
     except Exception as exc:
         revert: dict = {"resources_reverted": False, "errors": []}
@@ -922,6 +934,7 @@ def rollback_work(base, work_id, version_id, *, confirm=False) -> dict:
                     inter.rollback(base_path, wid, prev_inter_version, confirm=True)
                 else:
                     inter.remove_public(base_path, wid)
+                inter.update_metadata(base_path, wid, previous_meta)
                 revert["resources_reverted"] = True
             except Exception as inner:  # noqa: BLE001
                 revert["errors"].append(str(inner))

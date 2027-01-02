@@ -71,9 +71,10 @@
       <div class="sidebar-new">
         <button class="new-post-btn" type="button" data-new-post>
           <span class="new-post-icon"><svg class="icon"><use href="#i-plus"/></svg></span>
-          <span>写一篇新文章</span>
+          <span>新建文章</span>
           <kbd>N</kbd>
         </button>
+        <button type="button" class="new-post-btn" data-create-work>＋ 新建交互作品</button>
         <div class="library-links">
           <button type="button" data-library><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M2 8h16M7 8v9"/></svg>文章管理</button>
           <button type="button" data-import title="导入 Word、Markdown 或 TXT">↑ 导入文章</button>
@@ -146,7 +147,7 @@
 
         <div class="topbar-actions">
           <span class="save-state" data-save-state><i></i><span data-save-label>就绪</span></span>
-          <button class="ghost-btn platform-open" type="button" data-platform-open title="创作平台：草稿、素材、作品集、导入与备份">创作中心</button>
+          <button type="button" class="ghost-btn platform-open" data-platform-open title="创作平台：草稿、素材、作品集、导入与备份">创作中心</button>
           <button class="icon-btn" type="button" data-studio-fullscreen aria-label="全屏" title="全屏 / 退出全屏" aria-pressed="false">
             <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
           </button>
@@ -577,17 +578,18 @@
   </dialog>
   <dialog id="chart-tool" aria-label="数据图表">
     <header><small>EDWARD’S NOTES　 /　 STUDIO</small><button type="button" data-chart-close aria-label="关闭">×</button></header>
-    <p class="chart-hint">选择本机 CSV（只在浏览器内读取，不上传、不写入仓库），挑出要公开的列，生成内联 SVG 图表。原始文件留在本机，公开的只有下面这些数据点。</p>
+    <p class="chart-hint">选择本机 CSV（Excel 由本机后台读取首张工作表，CSV 在浏览器读取，不上传、不写入仓库），挑出要公开的列，生成内联 SVG 图表。原始文件留在本机，公开的只有下面这些数据点。</p>
     <div class="chart-grid">
-      <label>CSV 文件 <input type="file" data-chart-file accept=".csv,.tsv,.txt"></label>
-      <label>标签列 <select data-chart-x aria-label="标签列"></select></label>
+      <label>CSV / Excel <input type="file" data-chart-file accept=".csv,.tsv,.txt,.xlsx"></label>
+      <label>粘贴表格<textarea data-grid rows="2" placeholder="含表头，复制 Excel 单元格"></textarea></label><label>统计口径<input data-method maxlength="100"></label><label>说明<input data-note maxlength="120"></label><label>标签列 <select data-chart-x aria-label="标签列"></select></label>
       <label>数值列 <select data-chart-y aria-label="数值列"></select></label>
       <label>图表类型 <select data-chart-type aria-label="图表类型"><option value="line">折线图</option><option value="bar">柱状图</option></select></label>
       <label>标题 <input type="text" data-chart-title maxlength="80" placeholder="例如：沪深300 收盘"></label>
       <label>单位 <input type="text" data-chart-unit maxlength="20" placeholder="点 / % / 亿元"></label>
       <label>来源 <input type="text" data-chart-source maxlength="80" placeholder="中证指数有限公司"></label>
+      <label>来源链接（可选）<input type="url" data-chart-url maxlength="220"></label>
       <label>数据截止 <input type="date" data-chart-asof></label>
-      <label>最多数据点 <input type="number" data-chart-limit min="2" max="200" value="60"></label>
+      <label>最多数据点 <input type="number" data-chart-limit min="2" max="200" value="200"></label>
     </div>
     <div class="chart-preview" data-chart-preview></div>
     <output data-chart-status aria-live="polite"></output>

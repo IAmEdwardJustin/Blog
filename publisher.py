@@ -154,6 +154,23 @@ def files_for(post):
     if post.cover:
         images.handle_starttag("img", [("src", build.resolve_cover(post.cover, "../"))])
     paths = [article]
+    if post.cover and post.cover.startswith("static/portfolio/"):
+        import media_library
+        from creation_common import sha256_file
+        name = post.cover
+        file = BASE / name
+        if not (file.resolve()==file and file.parent==BASE/"static/portfolio" and file.is_file()
+                and file.suffix.lower() in {".png",".jpg",".jpeg",".webp"}):
+            raise PublishError("请重新选择有效的素材库封面")
+        if git("ls-files","--",name):
+            if git("diff","--name-only","HEAD","--",name):
+                raise PublishError("共享封面已修改，请先核对引用")
+        else:
+            digest = sha256_file(file)
+            if not any(p.get("path")==name and p.get("sha256")==digest
+                       for p in (a.get("public") or {} for a in media_library.list_assets(BASE))):
+                raise PublishError("封面尚未确认公开或内容已改变")
+            paths.append(name)
     for name in sorted(images.paths):
         file = BASE / name
         if (file.resolve().parent != BASE / "static/images" or file.is_symlink()
@@ -198,6 +215,18 @@ def _page_rows(post):
         rows.append({"label": "中文栏目 · " + section_zh, "path": "/sections/" + post.section})
         rows.append({"label": "英文栏目 · " + section_en, "path": "/en/sections/" + post.section})
     return [{"url": site + row["path"], **row} for row in rows]
+
+
+def audit_build(output):
+    from tools.check_public_assets import audit, load_draft_titles
+    report = audit(output, draft_titles=load_draft_titles(BASE / "posts"))
+    if not report["ok"]:
+        raise PublishError("公开资产审计失败，请核对私稿、素材或敏感信息后重试")
+
+
+def article_manifest(post):
+    from creation_common import sha256_file
+    return {name: sha256_file(BASE/name) for name in files_for(post)}
 
 
 def impact(slug):

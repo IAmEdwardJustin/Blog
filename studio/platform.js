@@ -1138,7 +1138,7 @@
       h("div", { class: "pf-head-title" },
         h("small", { class: "pf-kicker" }, "EDWARD'S NOTES / CREATION PLATFORM"),
         h("h2", { id: "platform-hub-title", class: "pf-title" }, "创作中心"),
-        h("p", { class: "pf-sub" }, "私有草稿、素材与作品只存本机；公开、发布、删除与回滚都需逐项确认；不自动推送或部署。")
+        h("p", { class: "pf-sub" }, "导入 → 编辑与关联 → 预览检查 → 本地发布 → 发布与迁移核对上线。私有草稿、素材与作品只存本机，不自动推送或部署。")
       ),
       h("div", { class: "pf-head-actions" }, refreshBtn, closeBtn)
     );
@@ -1990,6 +1990,13 @@
     if (!answer.confirmed) return;
     if (ui.editor && ui.editor.status) setStatusNode(ui.editor.status, "正在发布草稿…", "loading");
     var data = await api("draft.publish", { id: id, confirm: true });
+    const workId=localStorage.getItem("note-work:"+id);
+    if(workId && data.post_slug && confirm("保存手记关联到原作品？作品仍需单独检查发布。")){
+      try {
+        await api("interactive.update",{id:workId,metadata:{post:data.post_slug}});
+        localStorage.removeItem("note-work:"+id);
+      } catch(e){notify("文章已本地发布，关联失败 · "+errorText(e),"error");}
+    }
     state.draftResult = data;
     renderDraftPublishResult(data);
     notify("草稿已发布为文章：" + toText(data.post_slug || data.path || ""), "success");
@@ -2764,6 +2771,7 @@
       message: "将生成或更新派生版本（derivative），原始源件始终保留、可回退。图片会去 EXIF、最长边 2000、JPEG q82 或 WebP；音频 / 视频依赖 ffmpeg，PDF / EPUB 不支持压缩；缺少依赖时会跳过并说明原因。",
       details: [
         { label: "素材", value: assetTitle(asset) },
+        { label: "引用范围", value: assetRefs(asset).map(refText).filter(Boolean).join("、") || "未发现引用" },
         { label: "类型", value: assetKindLabel(asset.kind) },
         { label: "原件", value: formatBytes(asset.size) }
       ],
@@ -2813,6 +2821,7 @@
       radios: { name: "variant", legend: "公开版本", options: options },
       details: [
         { label: "素材", value: assetTitle(asset) },
+        { label: "引用范围", value: assetRefs(asset).map(refText).filter(Boolean).join("、") || "未发现引用" },
         { label: "类型", value: assetKindLabel(asset.kind) },
         { label: "公开位置", value: "static/portfolio/" }
       ],
@@ -2841,6 +2850,7 @@
       message: "将删除 static/portfolio/ 下的公开副本，私有源件与派生版本保留。若该素材仍被文章或作品引用，后端会拒绝并保持公开状态。",
       details: [
         { label: "素材", value: assetTitle(asset) },
+        { label: "引用范围", value: assetRefs(asset).map(refText).filter(Boolean).join("、") || "未发现引用" },
         { label: "公开副本", value: toText(publicInfo.path || "（未记录路径）") },
         { label: "公开版本", value: publicInfo.variant === "derivative" ? "派生版本" : "原始文件" }
       ],
@@ -2863,6 +2873,7 @@
       message: "将删除素材库中的私有源件与派生版本；此操作不可恢复。已公开或仍被引用的素材需要先取消公开 / 解除引用，否则后端会拒绝删除。",
       details: [
         { label: "素材", value: assetTitle(asset) },
+        { label: "引用范围", value: assetRefs(asset).map(refText).filter(Boolean).join("、") || "未发现引用" },
         { label: "类型", value: assetKindLabel(asset.kind) },
         { label: "大小", value: formatBytes(asset.size) },
         { label: "状态", value: asset.public ? "当前已公开" : "未公开" }
@@ -3058,7 +3069,7 @@
       field("分类", iwCategory),
       field("日期", iwDate, "留空则由后端按今天处理。"),
       field("许可", iwLicense),
-      field("封面", iwCover),
+      field("封面", iwCover), coverPicker(iwCover),
       field("标签", iwTags),
       field("制作说明 / 致谢", iwCredits),
       iwInfo
@@ -3449,6 +3460,10 @@
       state.interactive.releases = state.interactive.detail.releases;
     }
     state.interactive.checked = {};
+    const live = state.interactive.releases.find(r=>r.published);
+    if (live) for (const a of state.interactive.detail.assets) {
+      if (a.sha256 && live.files.some(f=>f.path===a.path && f.sha256===a.sha256)) state.interactive.checked[a.path]=true;
+    }
     if (!opts.keepResult) state.interactive.publishResult = null;
     state.interactive.preflightError = "";
     renderInteractiveDetail();
@@ -3534,7 +3549,7 @@
     if (pub.entry_url) card.appendChild(kv("入口地址", pub.entry_url));
     if (files.length) card.appendChild(kv("公开文件", files.length + " 个 · " + formatBytes(pub.total_bytes !== undefined ? pub.total_bytes : payload.total_bytes)));
     if (pub.published_at || payload.published_at) card.appendChild(kv("发布时间", formatTime(pub.published_at || payload.published_at)));
-    card.appendChild(h("p", { class: "pf-result-note", text: "只写入本机 static/interactive/ 与 works.json；不会自动 git commit / push / 部署。资源选择已重置，如需再次发布请重新勾选。" }));
+    card.appendChild(h("p", { class: "pf-result-note", text: "只写入本机 static/interactive/ 与 works.json；不会自动 git commit / push / 部署。已预选内容未变的公开文件。" }));
     return card;
   }
 
@@ -3567,18 +3582,20 @@
     /* ---- 预览 ---- */
     var frame = h("iframe", {
       class: "pf-iw-frame",
-      title: "交互作品预览：" + workTitle(work),
+      title: "交互作品预览：" + workTitle(work) + " · 沙箱",
       attrs: {
         "data-pf-live-frame": "",
         "data-pf-iw-frame": "",
         sandbox: "allow-scripts",
-        allow: "autoplay",
+        allow: "autoplay 'none'",
         referrerpolicy: "no-referrer",
         src: previewSrc,
         loading: "lazy"
       }
     });
     var previewActions = h("div", { class: "pf-card-actions" },
+      actionButton("手机 / 桌面","work-width",()=>{frame.style.maxWidth=frame.style.maxWidth?"":"390px";}),
+      releaseTools(id),
       actionButton("↻ 刷新预检", "interactive-preflight", async function () { await refreshInteractivePreflight(id); }, { className: "pf-btn-sm" }),
       isPublic ? actionButton("下架…", "interactive-unpublish", async function () { await unpublishInteractiveFlow(id, work); }, { className: "pf-btn-sm pf-btn-danger" }) : null
     );
@@ -3586,7 +3603,7 @@
       h("div", { class: "pf-card-head" },
         h("div", null,
           h("div", { class: "pf-card-title-row" }, h("h3", { class: "pf-card-title" }, workTitle(work)), isPublic ? badge("已公开", "ok") : badge("未公开", "muted"), badge("入口 " + entry, "muted")),
-          h("p", { class: "pf-card-hint" }, "预览地址（同源）：" + previewSrc)
+          h("p", { class: "pf-card-hint" }, "预览加载中 · 如加载失败，请刷新预检")
         ),
         previewActions
       ),
@@ -3595,6 +3612,9 @@
     );
 
     /* ---- 预检 + 资源勾选 ---- */
+    const loadState=previewCard.querySelector(".pf-card-hint");
+    frame.onload=()=>{loadState.textContent="沙箱已加载 · 请检查画面、播放与交互";};
+    frame.onerror=()=>{loadState.textContent="预览失败 · 点击刷新预检重试";};
     var preflightCard = h("section", { class: "pf-card pf-iw-preflight-card" });
     preflightCard.appendChild(h("div", { class: "pf-card-head" },
       h("div", null,
@@ -3706,7 +3726,7 @@
         field("英文简介", m.summaryEn, null, "pf-span-2"),
         field("分类", m.category),
         field("日期", m.date),
-        field("封面", m.cover),
+        articlePicker(m,work), field("封面", m.cover), coverPicker(m.cover),
         field("许可", m.license),
         field("标签", m.tags, "用逗号分隔。", "pf-span-2"),
         field("制作说明 / 致谢", m.credits, null, "pf-span-2"),
@@ -3759,9 +3779,17 @@
       releaseList
     );
 
-    box.appendChild(previewCard);
-    box.appendChild(preflightCard);
-    box.appendChild(metaCard);
+    const guide=h("div",{class:"pf-card pf-form-actions"},
+      h("strong",{},isPublic?"已本地发布 · 更新后请再次确认":"已导入 · 下一步编辑资料"),
+      actionButton("1 编辑与关联","step-edit",()=>metaCard.scrollIntoView()),
+      actionButton("2 预览","step-preview",()=>previewCard.scrollIntoView()),
+      actionButton("3 检查与发布","step-check",()=>preflightCard.scrollIntoView()));
+    metaForm.addEventListener("input",e=>{
+      if(e.target.type==="search")return;
+      guide.firstChild.textContent="资料有修改 · 请先保存";
+      preflightCard.querySelector('[data-pf-action="interactive-publish"]').disabled=true;
+    });
+    box.append(guide,metaCard,previewCard,preflightCard);
     box.appendChild(versionsCard);
   }
 
@@ -3799,6 +3827,7 @@
       summary_en: m.summaryEn.value.trim(),
       category: m.category.value || "interactive",
       cover: m.cover.value.trim(),
+      post: m.post.value,
       license: m.license.value.trim(),
       date: m.date.value,
       tags: parseTags(m.tags.value),
@@ -3846,11 +3875,11 @@
       { label: "作品", value: workTitle(work) + "（" + id + "）" },
       { label: "将公开", value: selected.length + " 个文件 · 合计 " + formatBytes(totalBytes) },
       { label: "入口（必含）", value: entryPath === "" ? "（入口自身）" + toText((work.interactive && work.interactive.entry) || "index.html") : entryPath },
+      { label:"封面",value:work.cover||"无" }, {label:"手记",value:work.post||"无"},
       { label: "公开目录", value: "static/interactive/" + id + "/" },
       { label: "预检状态", value: counts.errors + " 错误 / " + counts.warnings + " 警告 / " + counts.infos + " 提示" }
     ];
-    selected.slice(0, 14).forEach(function (path) { details.push({ label: "公开文件", value: (path === "" ? "（入口自身）" : path) + " · " + formatBytes(byPath[path] && byPath[path].size) }); });
-    if (selected.length > 14) details.push({ label: "…", value: "另有 " + (selected.length - 14) + " 个文件未在此列出" });
+    selected.forEach(function (path) { details.push({ label: "公开文件", value: (path === "" ? "（入口自身）" : path) + " · " + formatBytes(byPath[path] && byPath[path].size) }); });
     var note = "请再次核对：只有上面列出的资源会被复制到公开目录。发布不会自动 git commit / push / 部署。";
     if (counts.errors > 0 || report.ok === false) note = "注意：预检报告仍有 " + counts.errors + " 个错误。后端可能拒绝发布；建议先修复问题。 " + note;
     var answer = await askConfirm({
@@ -4201,7 +4230,7 @@
         field("系列", f.series, "可选；专题 / 系列名称。"),
         field("系列序号", f.seriesOrder, "可选；数字越小越靠前。"),
         field("日期", f.date),
-        field("封面", f.cover),
+        field("封面", f.cover), coverPicker(f.cover),
         field("许可", f.license),
         field("下载列表", f.downloads, "每行一条：显示名称 | 文件路径（可只写路径）。", "pf-span-2"),
         field("相关作品", f.related, "相关作品 ID，用逗号分隔。", "pf-span-2"),
@@ -4518,7 +4547,8 @@
       scheduleType: scheduleType, scheduleTarget: scheduleTarget, scheduleDue: scheduleDue, scheduleStatus: scheduleStatus, scheduleList: scheduleList, scheduleNote: scheduleNote
     };
 
-    return h("div", { class: "pf-publish-grid" },
+    ui.queue=h("div",{class:"pf-card pf-span-2"});
+    return h("div", { class: "pf-publish-grid" },ui.queue,
       checkCard,
       exportCard,
       h("div", { class: "pf-span-2" }, backupCard),
@@ -4969,7 +4999,23 @@
 
   /* ---- 加载发布与迁移 ---- */
 
+  async function refreshQueue(){
+    ui.queue.replaceChildren(h("h3",{class:"pf-card-title"},"已本地发布 · 待上线"));
+    try{
+      const q=await api("release.queue");
+      if(q.pending) ui.queue.append("上次推送未完成",releaseTools(q.pending));
+      for(const p of q.articles) ui.queue.append(actionButton("文章 · "+p.title+" → 核对发布","queue-post",()=>{
+        if(state.draftDirty) return notify("请先保存私稿","warn");
+        requestCloseHub();
+        document.dispatchEvent(new CustomEvent("studio-open-article",{detail:p.slug}));
+      }));
+      for(const w of q.works) ui.queue.append(actionButton("作品 · "+w.title+" → 核对发布","queue-work",()=>openInteractiveWork(w.id)));
+      if(!q.pending&&!q.articles.length&&!q.works.length) ui.queue.append("暂无待上线文章或交互作品");
+    } catch(e){ui.queue.append(errorText(e));}
+  }
+
   async function loadPublish() {
+    refreshQueue();
     setPanelStatus("publish", "正在读取备份、排期与可检查目标…", "loading");
     try {
       await ensureDashboard(true);
@@ -5002,9 +5048,155 @@
    * 初始化与对外接口
    * ===================================================================== */
 
+  window.readLocalSheet = async file => api("sheet.read", {data_base64: await readFile(file,"base64",()=>{})});
+
+  function coverPicker(input) {
+    const file = h("input",{type:"file",accept:"image/png,image/jpeg,image/webp",hidden:true});
+    const select = h("select",{class:"pf-input",attrs:{"aria-label":"素材库封面"}});
+    const choose = async asset => {
+      let path = asset.public && asset.public.path;
+      if (!path) {
+        if (!confirm("将原图复制到本机公开目录，可能含拍摄信息。确认公开 " + asset.original_name + "？")) return;
+        const result = await api("media.select_public",{id:asset.id,variant:"original",confirm:true});
+        path = result.public_path || result.asset.public.path;
+      }
+      input.value = path;
+      input.dispatchEvent(new Event("input",{bubbles:true}));
+    };
+    file.onchange = async () => {
+      try {
+        const f = file.files[0];
+        if (!f) return;
+        const data = await api("media.add",{filename:f.name,data_base64:await readFile(f,"base64",()=>{})});
+        await choose(data.asset);
+      } catch(e){ notify(errorText(e),"error"); }
+      finally { file.value=""; }
+    };
+    select.hidden=true;
+    return h("div",{class:"pf-form-actions"},file,
+      actionButton("本机图片","pick-local",()=>file.click()),
+      actionButton("素材库","pick-library",async()=>{
+        const assets=(await api("media.list")).assets.filter(a=>/\.(png|jpe?g|webp)$/i.test(a.original_name));
+        select.replaceChildren(new Option(assets.length?"选择图片":"暂无图片",""));
+        assets.forEach((a,i)=>select.add(new Option(a.title || a.original_name,String(i))));
+        select.hidden=false;
+        select.onchange=()=>{ if(select.value!=="") choose(assets[+select.value]).catch(e=>notify(errorText(e),"error")); };
+      }),select);
+  }
+
+  function articlePicker(m,work) {
+    const search = h("input",{type:"search",class:"pf-input",placeholder:"搜索已本地发布的文章"});
+    m.post = h("select",{class:"pf-input",attrs:{"aria-label":"创作手记"}});
+    m.post.add(new Option("不关联",""));
+    if(work.post) m.post.add(new Option(work.post,work.post,true,true));
+    api("dashboard").then(data=>{
+      const selected=m.post.value;
+      m.post.replaceChildren(new Option("不关联",""));
+      data.articles.forEach(p=>m.post.add(new Option(p.title,p.slug)));
+      if(selected && !data.articles.some(p=>p.slug===selected)) m.post.add(new Option("原关联已失效，请重新选择",selected));
+      m.post.value=selected;
+      search.oninput=()=>Array.from(m.post.options).forEach(o=>o.hidden=!!o.value&&!o.text.toLowerCase().includes(search.value.toLowerCase()));
+    }).catch(e=>notify(errorText(e),"error"));
+    return h("div",{class:"pf-field"},field("关联创作手记",search),m.post,
+      actionButton("生成私有手记","note-new",async()=>{
+        if(state.draftDirty || !confirm("使用已保存的作品资料创建手记？先保存当前改动。手记本地发布后再更新作品。")) return;
+        const result=await api("draft.save",{draft:{kind:"article",title:work.title+" · 创作手记",
+          section:["music","photography","code","economics"].includes(work.category)?work.category:"essays",
+          cover:work.cover||"",content:"## 创作缘起\n\n\n## 作品与体验\n\n\n## 版本记录\n"}});
+        localStorage.setItem("note-work:"+draftId(result.draft),work.id);
+        await setActiveTab("profile");
+        await refreshProfile();
+        await loadDraft(draftId(result.draft),{focusEditor:true});
+      }));
+  }
+
+  function releaseTools(id) {
+    const status=h("p",{class:"pf-status",attrs:{"aria-live":"polite"}});
+    const link=h("a",{href:"#",target:"_blank",rel:"noopener",hidden:true,text:"打开线上作品 ↗"});
+    const run=async()=>{
+      try {
+        status.textContent="核对本地发布文件…";
+        const result=await api("release.plan",{id});
+        const plan=result.plan;
+        let request;
+        if(result.pending){
+          if(!confirm("仅重试已确认的提交 "+result.pending.revision+"？"))return;
+          request={id,confirm:true,revision:result.pending.revision,target:result.pending.target};
+        } else {
+          const w=plan.work;
+          status.textContent=plan.withdraw?"已本地下架 · 待同步":"已本地发布 · 待上线";
+          if(!confirm([plan.withdraw?"确认同步下架？":"确认上线？","提交并推送至 "+plan.target.site+" / main？",w.title,"手记 · "+(w.post||"无"),"封面 · "+(w.cover||"无"),...plan.files.map(f=>(plan.deleted.includes(f)?"删除 ":"核对 ")+f)].join("\n")))return;
+          request={id,confirm:true,plan};
+        }
+        status.textContent="构建并推送中…";
+        const {revision}=await api("release.send",request);
+        localStorage.setItem("release:"+id,revision);
+        await check(revision);
+      } catch(e){status.textContent="未确认上线 · "+errorText(e)+" · 可重新核对或重试";}
+    };
+    async function check(revision){
+      status.textContent="已推送 · 部署中 "+revision.slice(0,8);
+      const result=await api("release.status",{revision});
+      link.href=result.site+"/works/"+encodeURIComponent(id)+".html";
+      link.hidden=!result.live;
+      status.textContent=result.live?"已上线": "尚未确认部署 · 稍后查进度";
+    }
+    return h("div",{class:"pf-form-actions"},
+      actionButton("待上线清单 / 重试","work-send",run),
+      actionButton("查进度","work-status",()=>{const rev=localStorage.getItem("release:"+id);if(rev)return check(rev);status.textContent="本浏览器暂无推送记录";}),status,link);
+  }
+
+  function dailyTools(){
+    document.querySelector("[data-create-work]").onclick=async e=>{
+      document.querySelector('[data-sidebar-toggle][aria-expanded="true"]')?.click();
+      openHub(e.currentTarget);
+      await setActiveTab("imports");
+      const file=hub.querySelector('[data-pf-field="import-interactive-file"]');
+      file.scrollIntoView({block:"center"});
+      file.focus();
+    };
+    const cover=document.querySelector("[data-cover-input]");
+    if(!cover)return;
+    cover.parentNode.after(coverPicker(cover));
+    const slug=document.querySelector("[data-slug-input]");
+    const list=h("select",{class:"pf-input",attrs:{"aria-label":"关联作品或上期文章"}});
+    const picker=h("div",{class:"pf-form-actions"},
+      actionButton("关联作品","link-work",async()=>{
+        const current=slug.value.trim();
+        const data=await api("interactive.list");
+        list.replaceChildren(new Option("选择交互作品",""));
+        data.works.map(interactiveWorkOf).forEach(w=>list.add(new Option(w.title,w.id)));
+        list.onchange=async()=>{
+          if(!list.value) return;
+          try {
+            const w=(await api("interactive.get",{id:list.value})).work;
+            const unlink=w.post===current;
+            if(!current || current!==slug.value || !(await api("dashboard")).articles.some(p=>p.slug===current)) throw Error("请先保存为非草稿文章");
+            if(!confirm((unlink?"取消关联":"关联至当前文章，替换此前关联")+" · "+w.title+"？仅保存作品资料。")) return;
+            await api("interactive.update",{id:w.id,metadata:{post:unlink?"":current}});
+            openHub();
+            await openInteractiveWork(w.id);
+          } catch(e){notify(errorText(e),"error");}
+        };
+      }),
+      actionButton("选择上期","previous-research",async()=>{
+        const articles=(await api("dashboard")).articles.filter(p=>p.section==="economics"&&p.slug!==slug.value);
+        list.replaceChildren(new Option("上期研究",""));
+        articles.forEach(p=>list.add(new Option(p.title,p.slug)));
+        list.onchange=()=>{
+          if(!list.value)return;
+          const editor=document.querySelector("[data-editor]");
+          editor.setRangeText("\n[上期研究](../posts/"+encodeURIComponent(list.value)+".html)\n\n## 上期判断与本期验证\n\n",editor.selectionStart,editor.selectionEnd,"end");
+          editor.dispatchEvent(new Event("input",{bubbles:true}));
+        };
+      }),list);
+    slug.parentNode.after(picker);
+  }
+
   function init() {
     if (initialized) return;
     initialized = true;
+    dailyTools();
     buildConfirmDialog();
     buildDraftPreviewDialog();
     buildMediaPreviewDialog();

@@ -124,18 +124,18 @@ class RepoDocsV43Tests(unittest.TestCase):
         cls.readme = README_PATH.read_text(encoding="utf-8")
         cls.handoff = HANDOFF_PATH.read_text(encoding="utf-8")
 
-    def test_readme_top_heading_is_v43(self) -> None:
+    def test_readme_top_heading_is_v441(self) -> None:
         lineno, heading = first_version_heading(self.readme)
         self.assertTrue(heading, "README.md 顶部 20 行内找不到版本标题")
-        self.assertLessEqual(lineno, 10, f"README.md 的 V4.3 标题应位于顶部，实际在第 {lineno} 行")
-        self.assertEqual(heading, "## V4.3 · 创作平台定型版", f"README.md 顶部标题应为约定的 V4.3 标题：{heading}")
+        self.assertLessEqual(lineno, 10, f"README.md 的 V4.4.1 标题应位于顶部，实际在第 {lineno} 行")
+        self.assertEqual(heading, "## V4.4.1 · 创作体验完善版", f"README.md 顶部标题应为约定的 V4.4.1 标题：{heading}")
 
-    def test_handoff_top_heading_is_v43(self) -> None:
+    def test_handoff_top_heading_is_v441(self) -> None:
         lineno, heading = first_version_heading(self.handoff)
         self.assertTrue(heading, "HANDOFF.md 顶部 20 行内找不到版本标题")
-        self.assertLessEqual(lineno, 10, f"HANDOFF.md 的 V4.3 标题应位于顶部，实际在第 {lineno} 行")
-        self.assertRegex(heading, r"^## V4\.3 · 创作平台定型版", f"HANDOFF.md 顶部应为 V4.3 创作平台定型版：{heading}")
-        self.assertIn(V43_KEYWORD, heading)
+        self.assertLessEqual(lineno, 10, f"HANDOFF.md 的 V4.4.1 标题应位于顶部，实际在第 {lineno} 行")
+        self.assertRegex(heading, r"^## V4\.4\.1 · 创作体验完善版", f"HANDOFF.md 顶部应为 V4.4.1 创作体验完善版：{heading}")
+        self.assertIn("创作体验完善版", heading)
 
     def test_v43_section_describes_the_round(self) -> None:
         readme_section = section_text(self.readme, r"^## V4\.3\b")
@@ -226,10 +226,10 @@ class DailyCreationGuideTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.text = GUIDE_PATH.read_text(encoding="utf-8")
 
-    def test_guide_is_substantial_and_titled_v43(self) -> None:
+    def test_guide_is_substantial_and_titled_v441(self) -> None:
         self.assertGreater(len(self.text), 3000, "docs/DAILY_CREATION_GUIDE.md 内容过短，不像完整指南")
         heading = next((line for line in self.text.splitlines() if line.startswith("# ")), "")
-        self.assertIn("V4.3", heading, f"日常创作指南标题应标明 V4.3：{heading}")
+        self.assertIn("V4.4.1", heading, f"日常创作指南标题应标明 V4.4.1：{heading}")
         self.assertIn("日常创作指南", heading)
 
     def test_guide_covers_all_creation_center_tabs(self) -> None:

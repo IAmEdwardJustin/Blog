@@ -973,6 +973,17 @@ def _check_section_rules(data: dict, issues: list[dict]) -> None:
             shown = "未填写" if raw_order in (None, "") else _short(raw_order, 20)
             issues.append(_issue("warn", "missing-series-order", f"文章属于系列「{_short(series, 30)}」，但 series_order 不是 1–9999 的正整数（当前：{shown}）；排序时会排到系列末尾。", field="series_order"))
 
+    if section == "economics":
+        content = _text(data.get("content"))
+        for number, spec in enumerate(re.findall(r"(?ms)^~~~chart[ \t]*\n(.*?)^~~~[ \t]*$", content),1):
+            missing = [label for key,label in (("source","来源"),("as_of","截止日期"),("method","口径"),("unit","单位"))
+                       if not re.search(r"(?mi)^ *"+key+r" *: *\S",spec)]
+            if missing:
+                issues.append(_issue("warn","chart-context",f"图表 {number} 建议核对："+"、".join(missing),field="content"))
+        if "~~~backtest" in content and not re.search("样本外|out.of.sample",content,re.I):
+            issues.append(_issue("warn","out-of-sample","请说明样本外验证情况及回测局限",field="content"))
+        if re.search(r"synthetic|模拟数据",content,re.I) and not re.search("合成示例|仅供演示|illustrative",content,re.I):
+            issues.append(_issue("warn","synthetic-label","如为合成数据，请清楚标注示例性质",field="content"))
     sources = data.get("sources")
     if isinstance(sources, str):
         sources = [line for line in sources.splitlines() if line.strip()]

@@ -1,5 +1,15 @@
 # Edward's Notes
 
+## V4.4.1 · 创作体验完善版
+
+本地分支 `feature/creation-441`，基于 `56d2f02`，未合并、未部署。日常步骤见[创作指南](docs/DAILY_CREATION_GUIDE.md)。构建仍只依赖 Markdown，后台读取 Excel 另用 `python -m pip install -r requirements-studio.txt`。无需 Excel 时可以直接粘贴表格。
+
+- 写作台可选上期研究、交互作品和素材库图片。创作中心支持私有手记、作品资料更新和按哈希预选已公开资源。栏目直接显示作品，点击开始后才加载沙箱。
+- 发布与迁移列出已保存的非草稿文章和交互作品改动。每次只处理一个目标，核对文件后确认。作品登记混合修改会停止，关联文章需先上线。历史 V4.3 的“仅本地发布”仍适用于导入、排期和本地发布按钮。
+- 维护入口包括 studio/platform.js、studio/studio.js、sheet_import.py、platform_ops.py、publisher.py、work_release.py、build.py 和 portfolio.py。只在合成仓库验证推送失败与重试，生产部署未验证。真实作品验收默认关闭。
+- 本地验收覆盖 Edge 桌面与 375px、预览断网重试、表格校验、双语作品卡、私有手记和全屏。隔离 Git 接收端实测新增、更新、下架与范围隔离。浏览器断网和推送失败均使用合成数据。构建 76 页、2470 处本地引用、160 个公开文件审计通过。测试入口为 `python -m unittest discover -s tests -t . -v`，专项为 `python -m unittest tests.test_creation441`。
+- 版本冻结后只处理影响日常创作的问题。以下为历史记录。
+
 ## V4.3 · 创作平台定型版
 
 ### V4.3.1 · 稳定性修复

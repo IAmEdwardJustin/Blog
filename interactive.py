@@ -279,6 +279,7 @@ JS_EXTENSIONS = {".js", ".mjs"}
 
 #: 元数据可编辑字段（update_metadata / import 的 metadata 参数）。
 EDITABLE_METADATA = {
+    "post",
     "title", "title_en", "subtitle", "subtitle_en", "summary", "summary_en",
     "description", "description_en", "category", "tags", "tags_en",
     "series", "series_order", "date", "cover", "license", "credits",
@@ -1744,6 +1745,7 @@ def preflight(base, work_id) -> dict:
             {
                 "path": rel,
                 "size": size,
+                "sha256": sha256_file(work_dir / rel),
                 "kind": _kind_for(rel),
                 "entry": rel == entry,
                 "required": rel in required,

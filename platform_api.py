@@ -117,6 +117,7 @@ def _dashboard(base: Path) -> dict[str, Any]:
         "drafts": drafts,
         "pending_translation": pending_translation,
         "recent": recent,
+        "articles": [{"slug": p.slug, "title": p.title or p.title_en, "section": p.section} for p in published_posts],
         "published": published_works,
         "works": works,
         "assets": assets[:50],
@@ -209,6 +210,14 @@ def _dispatch(base: Path, action: str, data: dict[str, Any]) -> dict[str, Any]:
             },
             "schedule_note": "本地排期只在本机 Studio 运行时执行；关机或退出期间不会执行，下次启动会补发本地发布；不会推送或部署生产站点。",
         }
+    if action == "sheet.read":
+        from sheet_import import sheet
+        try:
+            return {"ok": True, "rows": sheet(data.get("data_base64", ""))}
+        except ImportError as exc:
+            raise PlatformApiError(422, "请安装 requirements-studio.txt 中的 Excel 依赖") from exc
+        except Exception as exc:
+            raise PlatformApiError(422, str(exc) if type(exc) is ValueError else "工作簿损坏或不支持，请粘贴表格") from exc
     if action == "dashboard":
         return _dashboard(base)
     if action == "templates":
