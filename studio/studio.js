@@ -2099,6 +2099,7 @@
 
   const books=initBooks({api,formatError,collectPayload,loadPosts,openPost,state,toast});
   initConsole({api,formatError,state,openPost,closeSidebar});
+  setupPaper({api,formatError,collectPayload,insertBlock,els,state,toast});
   setupWorkbench({api,state,formatError,toast,collectPayload,savePost,
     apply(pair){
       editions=pair;

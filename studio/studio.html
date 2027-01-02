@@ -8,6 +8,7 @@
   <link rel="icon" href="/static/images/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/studio/studio.css">
   <link rel="stylesheet" href="/studio/manager.css">
+  <link rel="stylesheet" href="/studio/paper.css">
   <script>
     (function () {
       try {
@@ -268,6 +269,8 @@
         </div>
 
         <div class="writing-tools">
+          <button type="button" data-graph>函数绘图</button>
+          <button type="button" data-paper>数学试卷</button>
           <button type="button" data-parallel>双语 · 查找替换</button>
           <button type="button" data-diff>发布对比</button>
           <button type="button" data-export-book>导出 EPUB</button>
@@ -491,6 +494,8 @@
       <details><summary>查看普通草稿 · 只读</summary><p></p></details>
     </fieldset>
   </dialog>
+  <script src="/static/plot.js" defer></script>
+  <script src="/studio/paper.js" defer></script>
   <script src="/studio/workbench.js" defer></script>
   <script src="/studio/books.js" defer></script>
   <script src="/studio/desk.js" defer></script>

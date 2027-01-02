@@ -777,6 +777,14 @@ class StudioHandler(BaseHTTPRequestHandler):
                     self._json(200, {"verified": management.verify_pages(data)})
                     return
                 # 以下三个接口只读：不写文件、不提交、不推送，因此不占用发布锁。
+                if path == "/api/manage/exam":
+                    try:
+                        with site_builder.language(data.get("language")=="en"):
+                            body,count=site_builder.exam_body(data.get("text"),data.get("solutions") is True)
+                    except site_builder.BuildError as exc:
+                        raise ApiError(400,str(exc)) from exc
+                    self._json(200,dict(html=body,count=count))
+                    return
                 if path == "/api/manage/compare":
                     self._json(200,workbench.compare(data))
                     return

@@ -4054,3 +4054,22 @@ img[role=button]{cursor:zoom-in}
 .study summary::marker{color:var(--accent);font-size:14px}
 .study details a:hover{background:var(--paper-raised)}
 @media(max-width:620px){.reader-actions .open-notes{padding-inline:12px}.notebook button{min-height:42px}.study time{display:inline-block;min-width:46px}.bound-volume .prose h2{font-size:1.32em}}
+
+.function-plot{width:100%;max-width:840px;margin:18px auto;color:#25332b;background:#fcfaf4;border:1px solid #79745545;border-radius:14px;padding:clamp(10px,2vw,20px);box-sizing:border-box;line-height:1.5;break-inside:avoid}
+.function-plot .plot-controls,.function-plot .plot-key,.function-plot label:not([hidden]),.function-plot .plot-edit{display:flex;align-items:center;gap:9px;flex-wrap:wrap;font:14px/1.5 var(--sans)}
+.function-plot strong{margin-right:auto;font:20px var(--serif);color:#25332b}
+.function-plot button{padding:7px 12px;border:1px solid #d7d6c9;border-radius:8px;background:#f2eee4;color:#25332b;cursor:pointer;font-size:14px}
+.function-plot button:hover{background:#28564a;color:white}
+.function-plot canvas{display:block;width:100%;height:auto;margin:12px 0;touch-action:none;cursor:crosshair}
+.function-plot .plot-key span{display:inline-block;font:14px var(--mono);overflow-wrap:anywhere}
+.function-plot .plot-key span:before{content:"";display:inline-block;vertical-align:middle;width:18px;border-top:3px solid;margin-right:6px}
+.function-plot input[type=range]{flex:1;accent-color:#a4432d;padding:0;cursor:pointer}
+.function-plot label{margin-top:12px}
+.function-plot output{color:#455046;font:13px/1.6 var(--mono);display:block;margin-top:8px;overflow-wrap:anywhere}
+.function-plot label output{margin:0;min-width:44px}
+.function-plot .plot-edit{margin-top:14px}
+.function-plot textarea{flex:1;min-width:150px;max-width:100%;border:1px solid #cdc7ba;background:white;color:#25332b;font:14px/1.5 var(--mono);border-radius:8px;padding:10px}
+@media(max-width:550px){.function-plot .plot-controls{gap:5px}.function-plot .plot-controls button{padding:8px}.function-plot strong{font-size:16px}}
+@media print{.function-plot :is(button,.plot-edit,input,.plot-value){display:none}}
+.solution-toggle{color:inherit;background:transparent;border:1px solid currentColor;border-radius:20px;padding:6px 16px;cursor:pointer;font:14px var(--sans)}
+@media print{.solution-toggle{display:none}}

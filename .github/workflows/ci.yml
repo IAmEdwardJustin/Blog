@@ -42,6 +42,8 @@ jobs:
           for file in \
             static/main.js \
             static/i18n.js \
+            static/plot.js \
+            studio/paper.js \
             static/formula.js \
             studio/studio.js \
             studio/i18n.js \
@@ -55,6 +57,8 @@ jobs:
             node --check "$file"
             echo "ok $file"
           done
+
+      - run: node tests/plot.cjs
 
       - name: 双语文案完整性
         run: node tools/check_i18n.js

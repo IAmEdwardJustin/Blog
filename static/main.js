@@ -7,6 +7,26 @@ var i18n = window.JournalI18n || { dict: {}, t: function (key) { return key; }, 
 
   var root = document.documentElement;
 
+  var answers = Array.from(document.querySelectorAll(".prose details.solution"));
+  if (answers.length > 1) {
+    var toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "solution-toggle";
+    function syncAnswers() {
+      var open = answers.every(function (item) { return item.open; });
+      toggle.textContent = root.lang === "en" ? (open ? "Hide all solutions" : "Show all solutions") :
+        (open ? "收起全部解答" : "展开全部解答");
+    }
+    toggle.onclick = function () {
+      var show = answers.some(function (item) { return !item.open; });
+      answers.forEach(function (item) { item.open = show; });
+      syncAnswers();
+    };
+    answers.forEach(function (item) { item.addEventListener("toggle", syncAnswers); });
+    answers[0].closest(".prose").prepend(toggle);
+    syncAnswers();
+  }
+
   // Keep cached pages current even when no build runs at New Year.
   function updateCopyrightYear() {
     var year = document.querySelector("[data-copyright-year]");

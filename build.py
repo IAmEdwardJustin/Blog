@@ -1170,6 +1170,8 @@ def base_mapping(
         "SEO": metadata(route,page_title,description,og_type,post=post) if not preview and body_class!="page-error" else "",
         "STYLE_FILE": "style.css" if preview else versioned_asset(STATIC_DIR / "style.css"),
         "I18N_FILE": "i18n.js" if preview else versioned_asset(STATIC_DIR / "i18n.js"),
+        "PLOT_SCRIPT": (f'<script defer src="{asset_root(root)}static/{("plot.js" if preview else versioned_asset(STATIC_DIR / "plot.js"))}"></script>'
+                        if 'class="language-plot"' in content else ""),
         "FORMULA_SCRIPT": (f'<script defer src="{asset_root(root)}static/formula.js"></script>'
                            if 'class="formula' in content else ""),
         "SCRIPT_FILE": "main.js" if preview else versioned_asset(STATIC_DIR / "main.js"),
@@ -1276,6 +1278,8 @@ def render_sections(posts: list[Post], key: str = "", search_file: str = "") -> 
             "photography":(ui("摄影画廊","Photo gallery"),ui("按相册浏览 · 点击照片放大","Browse albums · Select a photograph to enlarge")),
             "math":(ui("数学手记","Mathematical notes"),ui("定义、证明与竞赛题解","Definitions, proofs and problems"))}[key]
         pieces=[]
+        if key=="math":
+            pieces.append('<pre><code class="language-plot">range: -6 6 -3.5 3.5\na: 1\na*sin(x)\ncos(x)</code></pre>')
         for post in groups[key]:
             root_prefix=asset_root(root)
             rendered=markdown_to_html(post.content,root_prefix)[0]
@@ -1493,6 +1497,47 @@ def render_post_page(
     return apply_tokens(read_template("base.html"), mapping, "base.html")
 
 
+def exam_body(text: str, solutions: bool) -> tuple[str, int]:
+    """Remove whole solution blocks before Markdown processes references."""
+    if not isinstance(text,str) or not text.strip() or len(text.encode())>2*1024**2:
+        raise BuildError("请填写当前语言的正文（2 MB 以内）")
+    result=[]
+    opened=False
+    count=0
+    fence=None
+    for line in text.splitlines():
+        marker=line.strip()
+        if fence:
+            if marker in ("[solution]", "[/solution]"):
+                raise BuildError("解答标记不能位于代码围栏内")
+            if marker==fence:
+                fence=None
+        elif match:=re.match(r"^(~{3,}|\x60{3,})",marker):
+            fence=match[1]
+        if marker in ("[solution]","[/solution]"):
+            if (marker=="[solution]")==opened:
+                raise BuildError("解答标记不能嵌套，且必须成对出现")
+            opened=not opened
+            if opened:
+                count+=1
+            if solutions:
+                result.extend(["",marker,""])
+            elif opened:
+                result.extend(["","[answer-space]",""])
+        elif re.search(r"\[\s*/?\s*solution\s*\]",line,re.I):
+            raise BuildError("请将 [solution] 和 [/solution] 各自独立放在一行")
+        elif not opened or solutions:
+            result.append(line)
+    if opened:
+        raise BuildError("缺少 [/solution]，已停止导出")
+    body=markdown_to_html("\n".join(result),"/")[0]
+    if solutions and body.count('<details class="solution">')!=count:
+        raise BuildError("解答区没有正确生成，请核对代码围栏与标记")
+    if not solutions:
+        body=body.replace("<p>[answer-space]</p>",'<div class="answer-space"></div>')
+    return body,count
+
+
 def render_preview(payload: dict[str, object], theme: str = "light") -> str:
     post = post_from_payload(payload)
     with language(payload.get("language") == "en"):
@@ -1603,7 +1648,7 @@ def build_site(include_drafts: bool = False) -> BuildResult:
         shutil.copytree(STATIC_DIR, static_target)
         # 指纹副本用于一年期不可变缓存；原始文件名保留，兼容旧页面与 Studio 预览。
         immutable_paths: list[str] = []
-        for name in ("style.css", "main.js", "i18n.js"):
+        for name in ("style.css", "main.js", "i18n.js", "plot.js"):
             asset = static_target / name
             if not asset.is_file():
                 raise BuildError(f"缺少静态资源：static/{name}")
