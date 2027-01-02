@@ -527,6 +527,10 @@ _BACKTEST_KEYS = (
     "fees",
     "slippage",
     "oos",
+    "oos_start",
+    "oos_end",
+    "param_freeze",
+    "test_evidence",
     "out_of_sample",
     "title",
     "source",
@@ -702,6 +706,243 @@ def _paired_returns(
     return list(zip(strategy_returns, bench_returns)), ""
 
 
+# ---- 日期频率与样本外验证口径（只提示、不阻断） --------------------------------
+
+# periods → (频率中文名, 口径说明)。只对常见年化期数做频率一致性提示；其它取值不猜测。
+_PERIOD_FREQUENCIES: dict[int, tuple[str, str]] = {
+    252: ("日频", "交易日口径"),
+    250: ("日频", "交易日口径"),
+    244: ("日频", "交易日口径"),
+    52: ("周频", "每周一期"),
+    12: ("月频", "每月一期"),
+    4: ("季频", "每季一期"),
+}
+_FREQ_LABELS = {
+    "daily": "日频",
+    "weekly": "周频",
+    "monthly": "月频",
+    "quarterly": "季频",
+    "annual": "年频",
+    "irregular": "不规律",
+}
+
+
+def _iso_to_date(value: str) -> date:
+    return date(int(value[0:4]), int(value[5:7]), int(value[8:10]))
+
+
+def _date_gaps(dates: list[str]) -> list[tuple[int, int]]:
+    """相邻日期的 ``(间隔天数, 月份差)``；dates 必须严格递增。"""
+
+    gaps: list[tuple[int, int]] = []
+    for previous, current in zip(dates, dates[1:]):
+        before, after = _iso_to_date(previous), _iso_to_date(current)
+        months = (after.year - before.year) * 12 + (after.month - before.month)
+        gaps.append(((after - before).days, months))
+    return gaps
+
+
+def _infer_frequency(dates: list[str]) -> tuple[str, str]:
+    """按相邻间隔推断数据频率，返回 ``(频率代码, 中文说明)``；只用于提示，不阻断渲染。
+
+    口径：连续自然日或交易日（间隔 1–5 天，含周末/节假日）视为日频；相邻月份差均为 1
+    且间隔 28–32 天视为月频（月末最后一个交易日可能落在 26–31 日）；间隔恒为 7 天为周频；
+    月份差 3 且间隔 88–93 天为季频；年份差 1 且间隔 364–366 天为年频；其余视为不规律。
+    """
+
+    gaps = _date_gaps(dates)
+    if not gaps:
+        return "unknown", "点数不足，无法判断频率"
+    days = [gap[0] for gap in gaps]
+    months = [gap[1] for gap in gaps]
+    if all(day == 1 for day in days):
+        return "daily", "日频（相邻间隔均为 1 天）"
+    if all(1 <= day <= 5 for day in days):
+        return "daily", "日频（按交易日口径，相邻间隔 1–5 天，含周末/节假日）"
+    if all(28 <= day <= 32 for day in days) and all(month == 1 for month in months):
+        return "monthly", "月频（相邻月份差均为 1，间隔 28–32 天）"
+    if all(day == 7 for day in days):
+        return "weekly", "周频（相邻间隔均为 7 天）"
+    if all(88 <= day <= 93 for day in days) and all(month == 3 for month in months):
+        return "quarterly", "季频（相邻月份差均为 3，间隔 88–93 天）"
+    if all(364 <= day <= 366 for day in days) and all(month == 12 for month in months):
+        return "annual", "年频（相邻年份差均为 1，间隔 364–366 天）"
+    unique = "、".join(str(day) for day in sorted(set(days))[:8])
+    if len(set(days)) > 8:
+        unique += "…"
+    return "irregular", f"间隔不规律（间隔天数：{unique}）"
+
+
+def _gap_warning(dates: list[str], label: str) -> str:
+    """相邻日期间隔不一致时的非阻断警告。"""
+
+    gaps = _date_gaps(dates)
+    days = [gap[0] for gap in gaps]
+    unique = sorted(set(days))
+    listing = "、".join(str(day) for day in unique[:8]) + ("…" if len(unique) > 8 else "")
+    return (
+        f"日期间隔提示：{label} 相邻日期间隔不一致（间隔天数：{listing}；最短 {min(days)} 天、"
+        f"最长 {max(days)} 天），可能存在缺失交易日或数据不连续；指标仍按现有净值点计算，"
+        "不阻断渲染，请核对数据完整性。"
+    )
+
+
+def _frequency_warning(dates: list[str], label: str, periods: int, detail: str) -> str:
+    """``periods`` 与数据频率不一致时的非阻断警告。"""
+
+    expected = _PERIOD_FREQUENCIES[periods]
+    return (
+        f"频率口径提示：{label} 日期为{detail}，但 periods: {periods} 通常对应{expected[0]}"
+        f"（{expected[1]}）；年化收益与年化波动率会按每年 {periods} 期折算，请确认 periods "
+        "是否应与数据频率一致（日频交易日 252、周频 52、月频 12、季频 4）。"
+    )
+
+
+def _oos_report(
+    meta: dict[str, str],
+    eq_dates: list[str] | None,
+    oos_flag: str | None,
+    total_points: int,
+) -> dict[str, Any]:
+    """汇总样本外验证的提供情况，并只按 ``equity`` 日期核对实际区间与点数。
+
+    兼容旧写法 ``oos:``（单一采样外起始日）；新写法为 ``oos_start`` / ``oos_end`` /
+    ``param_freeze`` / ``test_evidence``。只有区间、参数冻结日期与测试证据齐备，且区间内
+    至少 2 个净值点时，``status`` 才是 ``verified``；只给起始日时明确写「未构成样本外验证」。
+    """
+
+    def optional_date(key: str) -> str | None:
+        raw = meta.get(key, "").strip()
+        if not raw:
+            return None
+        return _normalize_date(raw, key)
+
+    legacy = _normalize_date(meta["oos"], "oos") if "oos" in meta else None
+    start = optional_date("oos_start")
+    end = optional_date("oos_end")
+    freeze = optional_date("param_freeze")
+    evidence = meta.get("test_evidence", "").strip()
+
+    if legacy is not None and start is not None and legacy != start:
+        raise ResearchError(
+            f"oos 与 oos_start 不一致：{legacy} ≠ {start}；请只保留一个样本外起始日"
+        )
+    if start is None:
+        start = legacy
+    if end is not None and start is None:
+        raise ResearchError(
+            f"提供了 oos_end（{end}）但缺少 oos_start（样本外起始日）：请同时写明样本外起始日"
+        )
+    if start is not None and end is not None and start > end:
+        raise ResearchError(f"样本外区间不合法：oos_start {start} 晚于 oos_end {end}")
+
+    in_range: list[str] = []
+    if start is not None and end is not None and eq_dates:
+        in_range = [when for when in eq_dates if start <= when <= end]
+
+    if start is None:
+        range_text = "未提供"
+    elif end is None:
+        range_text = f"未提供结束日（oos_end），无法确定实际样本外区间（仅起始日 {start}）"
+    elif not eq_dates:
+        range_text = f"无法核对：equity 为内联序列，没有日期（请求区间 {start} 至 {end}）"
+    elif not in_range:
+        range_text = f"请求区间 {start} 至 {end} 内没有净值点（0 个）"
+    else:
+        share = len(in_range) * 100.0 / total_points if total_points else 0.0
+        range_text = (
+            f"{in_range[0]} 至 {in_range[-1]}（{len(in_range)} 个净值点，"
+            f"占全部 {total_points} 个点的 {share:.0f}%）"
+        )
+        if in_range[0] != start or in_range[-1] != end:
+            range_text += f"；请求区间 {start} 至 {end}"
+
+    freeze_text = freeze or "未提供"
+    evidence_text = evidence or "未提供"
+
+    missing: list[str] = []
+    if start is None:
+        missing.append("起始日 oos_start")
+    if end is None:
+        missing.append("结束日 oos_end")
+    if freeze is None:
+        missing.append("参数冻结日期 param_freeze")
+    if not evidence:
+        missing.append("测试证据 test_evidence")
+    has_any = any([start, end, freeze, evidence])
+    if oos_flag == "否":
+        flag_prefix = "out_of_sample 标记为「否」；"
+    elif oos_flag:
+        flag_prefix = f"out_of_sample 标记为「{oos_flag}」；"
+    else:
+        flag_prefix = ""
+
+    verified = False
+    if not has_any:
+        if oos_flag is None:
+            status, status_text = "missing", "未提供"
+        elif oos_flag == "否":
+            status = "declared"
+            status_text = "否（声明为非样本外验证；未提供区间、参数冻结日期与测试证据）"
+        else:
+            status = "declared"
+            status_text = (
+                f"{flag_prefix}未提供样本外区间、参数冻结日期与测试证据，未构成样本外验证"
+            )
+    elif start is not None and end is None and freeze is None and not evidence:
+        # 只有单一 oos / oos_start 起始日：旧写法可用，但绝不能据此称「已验证」。
+        status = "start_only"
+        status_text = (
+            f"{flag_prefix}仅提供起始日（{start}），未构成样本外验证（缺少：{'、'.join(missing)}）"
+        )
+    elif missing:
+        status = "partial"
+        status_text = (
+            f"{flag_prefix}已提供部分样本外信息，但缺少{'、'.join(missing)}，"
+            "未构成完整样本外验证"
+        )
+    elif oos_flag == "否":
+        status = "contradictory"
+        status_text = (
+            f"{flag_prefix}但已提供样本外区间、参数冻结日期与测试证据，标记与数据矛盾，"
+            "未构成样本外验证"
+        )
+    elif not eq_dates:
+        status = "insufficient"
+        status_text = (
+            f"{flag_prefix}已提供样本外区间、参数冻结日期与测试证据，但 equity 没有日期，"
+            "无法核对实际样本外区间与点数，未构成有效验证"
+        )
+    elif len(in_range) < 2:
+        status = "insufficient"
+        status_text = (
+            f"{flag_prefix}已提供样本外区间、参数冻结日期与测试证据，但区间内只有 "
+            f"{len(in_range)} 个净值点（至少需要 2 个），未构成有效验证"
+        )
+    else:
+        status = "verified"
+        verified = True
+        status_text = (
+            f"{flag_prefix}已构成样本外验证：区间、参数冻结日期与测试证据齐备，"
+            f"区间内 {len(in_range)} 个净值点"
+        )
+
+    return {
+        "status": status,
+        "verified": verified,
+        "status_text": status_text,
+        "range_text": range_text,
+        "freeze_text": freeze_text,
+        "evidence_text": evidence_text,
+        "start": start,
+        "end": end,
+        "freeze": freeze,
+        "evidence": evidence,
+        "points": len(in_range),
+        "missing": missing,
+    }
+
+
 def backtest_report(spec: str) -> str:
     """把 ``~~~backtest`` 规格渲染成 ``<section class="backtest-report">`` HTML。
 
@@ -709,6 +950,13 @@ def backtest_report(spec: str) -> str:
     data-value="…">``，``data-value`` 为原始小数（未计算时为空串），便于测试与前端复用。
     缺少可选数据（基准 / 费用 / 滑点 / 样本外）显示「未提供」；缺少必要数据时显示
     「数据不足，未计算」或「不可计算（原因）」，不会编造数字。
+
+    V4.2 起额外输出：日期与频率口径（相邻间隔不规律、periods 与数据频率不一致时只提示
+    不阻断）、基准对齐提示，以及样本外验证明细（``oos_start`` / ``oos_end`` /
+    ``param_freeze`` / ``test_evidence``，兼容旧 ``oos`` 起始日）。样本外实际区间按
+    ``equity`` 日期落在 ``[oos_start, oos_end]`` 内的点计算；只有区间、参数冻结日期与
+    测试证据齐备且区间内至少 2 个点时才标为 ``verified``，仅给起始日时明确写「仅提供
+    起始日，未构成样本外验证」。
     """
 
     meta, equity, benchmark = _parse_backtest(spec)
@@ -742,9 +990,6 @@ def backtest_report(spec: str) -> str:
         if slippage < 0:
             raise ResearchError("slippage 不能为负数")
 
-    oos_date: str | None = None
-    if "oos" in meta:
-        oos_date = _normalize_date(meta["oos"], "oos")
     oos_flag: str | None = None
     if "out_of_sample" in meta:
         raw_flag = meta["out_of_sample"].strip()
@@ -761,6 +1006,90 @@ def backtest_report(spec: str) -> str:
     # ---- 指标计算 ----
     perf = _performance(equity["values"], periods)
     bm_perf = _performance(benchmark["values"], periods) if benchmark is not None else None
+    oos = _oos_report(meta, equity["dates"], oos_flag, len(equity["values"]))
+
+    # ---- 日期口径、频率一致性与基准对齐提示（只提示，不阻断） ----
+    warnings: list[tuple[str, str]] = []
+    date_bits: list[str] = []
+    checked_frequencies: set[str] = set()
+
+    def check_dates(series: dict[str, Any], label: str) -> None:
+        dates = series["dates"]
+        if not dates:
+            date_bits.append(f"{label} 为内联序列，没有日期，无法检查间隔与频率")
+            return
+        freq, detail = _infer_frequency(dates)
+        span = f"{dates[0]} 至 {dates[-1]}"
+        if freq == "irregular":
+            days = [gap[0] for gap in _date_gaps(dates)]
+            date_bits.append(
+                f"{label} {span}，共 {len(dates)} 个点；间隔不规律（{min(days)}–{max(days)} 天不等）"
+            )
+            warnings.append(("gaps", _gap_warning(dates, label)))
+        else:
+            date_bits.append(f"{label} {span}，共 {len(dates)} 个点；{detail}")
+        expected = _PERIOD_FREQUENCIES.get(periods)
+        if (
+            expected is not None
+            and freq in _FREQ_LABELS
+            and freq != "irregular"
+            and expected[0] != _FREQ_LABELS[freq]
+            and freq not in checked_frequencies
+        ):
+            checked_frequencies.add(freq)
+            warnings.append(("frequency", _frequency_warning(dates, label, periods, detail)))
+
+    check_dates(equity, "equity")
+    if benchmark is not None:
+        check_dates(benchmark, "benchmark")
+    if benchmark is not None:
+        eq_dates = equity["dates"]
+        bm_dates = benchmark["dates"]
+        if eq_dates and bm_dates:
+            if eq_dates == bm_dates:
+                date_bits.append("benchmark 日期与 equity 完全一致（逐日对齐）")
+            else:
+                first_diff = ""
+                for index in range(min(len(eq_dates), len(bm_dates))):
+                    if eq_dates[index] != bm_dates[index]:
+                        first_diff = f"首个不同位置为第 {index + 1} 个点：equity {eq_dates[index]}、benchmark {bm_dates[index]}；"
+                        break
+                if not first_diff:
+                    first_diff = f"equity {len(eq_dates)} 个点、benchmark {len(bm_dates)} 个点，点数不同；"
+                date_bits.append("benchmark 日期与 equity 不一致，无法逐日配对")
+                warnings.append(
+                    (
+                        "benchmark-alignment",
+                        f"基准对齐提示：benchmark 与 equity 的日期序列不一致（{first_diff}"
+                        "Beta 未计算）；基准累计收益与超额收益仍按各自序列计算。",
+                    )
+                )
+        elif eq_dates and not bm_dates:
+            date_bits.append("benchmark 为内联序列（无日期），与带日期的 equity 按点数对齐")
+    if not equity["dates"]:
+        warnings.append(
+            (
+                "missing-dates",
+                "日期缺失提示：equity 为内联序列，没有日期；无法检查日期间隔、频率口径与样本外区间，"
+                "年化仅按 periods 与步数折算。建议改用「日期, 净值」逐行写法。",
+            )
+        )
+    elif benchmark is not None and not benchmark["dates"]:
+        warnings.append(
+            (
+                "missing-dates",
+                "日期缺失提示：benchmark 为内联序列，没有日期；与带日期的 equity 配对时按点数对齐"
+                "（点数须一致），请确认点数与日期顺序一致。",
+            )
+        )
+    if oos["freeze"] and oos["start"] and oos["freeze"] > oos["start"]:
+        warnings.append(
+            (
+                "param-freeze",
+                f"参数冻结提示：参数冻结日期（{oos['freeze']}）晚于样本外起始日（{oos['start']}），"
+                "参数可能使用了样本外信息，请核对冻结时间是否早于样本外区间。",
+            )
+        )
 
     sharpe: float | None = None
     sharpe_text = ""
@@ -864,23 +1193,30 @@ def backtest_report(spec: str) -> str:
     if fees is not None or slippage is not None:
         cost_text += "（仅作参数标注，未从净值中扣除）"
 
-    if oos_flag and oos_date:
-        oos_text = f"{oos_flag}（样本外起点 {oos_date}）"
-    elif oos_flag:
-        oos_text = oos_flag
-    elif oos_date:
-        oos_text = f"有，样本外起点 {oos_date}"
-    else:
-        oos_text = "未提供"
-
     rf_text = f" {_pct(rf)}（年化）" if rf_given else "未提供，按 0.00% 计"
+    if periods == 252:
+        period_text = (
+            f"年化交易日 {periods}（每年按 {periods} 个交易日折算；月频请写 12、周频 52、季频 4）"
+        )
+    else:
+        period_text = (
+            f"年化期数 {periods}（每年按 {periods} 期折算；日频交易日通常 252、月频 12、"
+            "周频 52、季频 4）"
+        )
     method_text = (
-        "累计收益 = 末值 / 初值 − 1；年化收益 = (末值 / 初值)^(年化交易日 / 步数) − 1；"
-        "年化波动率 = 日收益率样本标准差（ddof=1）× √年化交易日；"
-        "最大回撤 = max(1 − 净值 / 历史峰值)，以正数显示；"
-        "夏普比率 = (年化收益 − 无风险利率) / 年化波动率；"
-        "Beta = 策略与基准日收益率的协方差 / 基准日收益率的方差。"
-        f"年化交易日 {periods}；无风险利率{rf_text}。"
+        "累计收益 = 末值 / 初值 − 1；年化收益 = (末值 / 初值)^(年化期数 / 步数) − 1，"
+        "步数 = 净值点数 − 1；年化波动率 = 单期收益率样本标准差（ddof=1）× √年化期数；"
+        "最大回撤 = max(1 − 净值 / 历史峰值)，峰值含当前点，以正数显示；"
+        "夏普比率 = (年化收益 − 年化无风险利率) / 年化波动率；"
+        "基准累计收益 = 基准末值 / 基准初值 − 1（按基准自身区间与点数计算）；"
+        "超额收益 = 策略累计收益 − 基准累计收益；"
+        "Beta = 策略与基准单期收益率的协方差 / 基准单期收益率的方差（至少 3 个配对收益，"
+        "基准方差为 0 时不可计算）。"
+        "基准对齐：两边都带日期时要求日期序列完全一致才逐日配对；否则按点数对齐（点数须一致）。"
+        "样本外口径：实际样本外区间取 equity 日期落在 [oos_start, oos_end] 内的首末日期与点数；"
+        "仅当区间、参数冻结日期与测试证据齐备且区间内至少 2 个净值点时，样本外状态才标为 "
+        "verified，否则按实际提供情况标注，不视为完成验证。"
+        f"{period_text}；无风险利率{rf_text}。"
     )
 
     # ---- 输出 ----
@@ -903,8 +1239,26 @@ def backtest_report(spec: str) -> str:
         f"<span>{_esc(cost_text)}</span></p>"
     )
     parts.append(
+        '<p class="backtest-note backtest-date-check"><strong>日期与频率口径</strong>'
+        f"<span>{_esc('；'.join(date_bits))}</span></p>"
+    )
+    if warnings:
+        parts.append(
+            '<p class="backtest-note backtest-warnings"><strong>数据校验提示</strong>'
+            + "".join(
+                f'<span class="backtest-warning" data-warning="{kind}">{_esc(text)}</span>'
+                for kind, text in warnings
+            )
+            + "</p>"
+        )
+    parts.append(
         '<p class="backtest-note backtest-oos"><strong>样本外验证</strong>'
-        f"<span>{_esc(oos_text)}</span></p>"
+        f'<span class="backtest-oos-status" data-oos-status="{oos["status"]}" '
+        f'data-oos-verified="{"true" if oos["verified"] else "false"}">'
+        f'{_esc(oos["status_text"])}</span>'
+        f'<span class="backtest-oos-range">样本外区间（按 equity 日期核对）：{_esc(oos["range_text"])}</span>'
+        f'<span class="backtest-oos-freeze">参数冻结日期：{_esc(oos["freeze_text"])}</span>'
+        f'<span class="backtest-oos-evidence">测试证据：{_esc(oos["evidence_text"])}</span></p>'
     )
     parts.append(
         '<p class="backtest-note backtest-method"><strong>计算方法</strong>'

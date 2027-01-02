@@ -1514,9 +1514,12 @@ class ResearchUiTests(unittest.TestCase):
         ):
             with self.subTest(pattern=label):
                 self.assertIsNone(re.search(pattern, source), f"research.js 不应出现 {label}")
-        # 允许的接口只有本机相对路径。
+        # 允许的接口只有本机相对路径：研究快照库与 V4.2 的只读图表预览。
         urls = set(re.findall(r'"(/[A-Za-z0-9_./-]+)"', source))
-        self.assertEqual({u for u in urls if u.startswith("/api/")}, {"/api/manage/research"})
+        self.assertEqual(
+            {u for u in urls if u.startswith("/api/")},
+            {"/api/manage/research", "/api/manage/chart-preview"},
+        )
         # 用户文本只能通过 textContent / value / setAttribute 写入。
         self.assertNotIn("document.cookie", source)
         self.assertNotIn("window.open", source)

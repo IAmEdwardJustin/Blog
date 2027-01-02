@@ -1859,3 +1859,69 @@ var i18n = window.JournalI18n || { dict: {}, t: function (key) { return key; }, 
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(syncScrollers).catch(() => {});
   syncScrollers();
 })();
+
+/* =========================================================================
+   V4.2 阅读细节：作品入口的可访问名称、紧凑阅读标记与预计阅读提示
+   只增强构建层已渲染的 DOM；缺少节点时直接跳过，不改动任何正文内容。
+   ========================================================================= */
+
+;(() => {
+  const article = document.querySelector("article[data-article]");
+  if (article) {
+    /* 紧凑阅读：无脚本时由 data-reading-mode 属性直接生效；这里再补一个 body 级钩子，
+       供样式/后续脚本复用。小说与随笔的 READING_MODE 为空，不会命中。 */
+    if (article.getAttribute("data-reading-mode") === "compact") {
+      article.classList.add("is-compact-reading");
+      document.body.classList.add("compact-reading");
+    }
+    /* 预计阅读：给「N 分钟阅读」补上完整提示（中英文取自字典），悬停与读屏都能读到。 */
+    const minutes = (article.getAttribute("data-minutes") || "").trim();
+    const readingTime = article.querySelector("[data-reading-time]");
+    if (readingTime && minutes) {
+      const label = i18n.t("reading.estimate") + " " + minutes + " " + i18n.t("reading.minutes");
+      readingTime.setAttribute("title", label);
+      readingTime.setAttribute("aria-label", label);
+    }
+    /* 核心结论 / 图表目录：构建层已用 aria-labelledby 关联标题；缺失时才用字典补名称。 */
+    const keyPoints = article.querySelector(".key-points");
+    if (keyPoints && !keyPoints.hasAttribute("aria-labelledby") && !keyPoints.hasAttribute("aria-label")) {
+      keyPoints.setAttribute("aria-label", i18n.t("reading.keyPoints"));
+    }
+    const chartToc = article.querySelector(".chart-toc");
+    if (chartToc && !chartToc.hasAttribute("aria-labelledby") && !chartToc.hasAttribute("aria-label")) {
+      chartToc.setAttribute("aria-label", i18n.t("reading.chartToc") + " · " + i18n.t("reading.dataNotes"));
+    }
+  }
+
+  /* 书架作品卡片：给「作品详情」「下载 EPUB」补上作品名，读屏时不必回看上下文。 */
+  const shelf = document.querySelector("#bookshelf");
+  if (shelf) {
+    shelf.querySelectorAll(".folio").forEach((folio) => {
+      const heading = folio.querySelector(".folio-info h3");
+      const title = heading ? heading.textContent.replace(/\s+/g, " ").trim() : "";
+      if (!title) return;
+      const detail = folio.querySelector(".folio-detail");
+      if (detail) detail.setAttribute("aria-label", i18n.t("work.details") + " · " + title);
+      const epub = folio.querySelector(".folio-epub");
+      if (epub) {
+        epub.setAttribute("aria-label", i18n.t("work.epub") + " · " + title);
+        epub.setAttribute("type", "application/epub+zip");
+      }
+    });
+  }
+
+  /* 作品页：下载 EPUB 按钮补上作品名与 MIME 类型；无剧透梗概加悬停说明。 */
+  const work = document.querySelector(".work-page");
+  if (work) {
+    const titleNode = work.querySelector(".work-title");
+    const title = titleNode ? titleNode.textContent.replace(/\s+/g, " ").trim() : "";
+    if (title) {
+      work.querySelectorAll(".work-actions a[download]").forEach((link) => {
+        link.setAttribute("aria-label", i18n.t("work.epub") + " · " + title);
+        link.setAttribute("type", "application/epub+zip");
+      });
+    }
+    const summary = work.querySelector(".work-summary, .work-description");
+    if (summary && !summary.hasAttribute("title")) summary.setAttribute("title", i18n.t("work.summary"));
+  }
+})();

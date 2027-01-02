@@ -92,7 +92,8 @@ HEADER_KEYS = (
 # 配置行：键必须是 ASCII 标识符，冒号可用半角或全角。数据行里的中文标签不会被误认成配置。
 _HEADER_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\s*[:：]\s*(.*)$")
 # 数据分隔符：半角逗号、制表符、全角逗号。数值本身不支持千分位逗号（逗号是分隔符）。
-_CELL_RE = re.compile(r"[,\t，]")
+# 数据行分隔符：半角逗号（RFC 4180 引号字段外）、制表符、全角逗号。
+_DELIMITERS = ",\t，"
 # series / right / axis 的列表分隔符。
 _LIST_RE = re.compile(r"[,，|｜]")
 
@@ -146,6 +147,73 @@ def _number(cell: str, where: str) -> float:
     if not math.isfinite(value):
         raise ChartError(f"图表数值不能是无穷大或 NaN：{text[:24]}（{where}）")
     return value
+
+
+def _parse_quoted(text: str, start: int) -> tuple[str, int] | None:
+    """从 ``text[start] == '"'`` 尝试解析一个完整引号字段（``""`` 表示字面引号）。
+
+    只有闭合引号后（跳过空格）紧跟分隔符或行尾才算合法；否则返回 ``None``，按普通文本
+    处理。这样旧写法里的字面引号（如标签 ``"引号" & <b>``）仍保持原样。
+    """
+
+    out: list[str] = []
+    index = start + 1
+    length = len(text)
+    while index < length:
+        char = text[index]
+        if char == '"':
+            if index + 1 < length and text[index + 1] == '"':
+                out.append('"')
+                index += 2
+                continue
+            index += 1
+            while index < length and text[index] == " ":
+                index += 1
+            if index >= length or text[index] in _DELIMITERS:
+                return "".join(out), index
+            return None
+        out.append(char)
+        index += 1
+    return None
+
+
+def _split_row(line: str) -> list[str]:
+    """拆图表数据行：兼容旧的字面逗号/制表符/全角逗号，也支持 RFC 4180 引号字段。
+
+    未加引号的单元格去首尾空白；引号字段保留字段内的逗号、制表符、全角逗号与转义引号，
+    这样 ``~~~chart`` 里的标签可以写成 ``"A, B"`` 而不被拆列。
+    """
+
+    text = str(line)
+    cells: list[str] = []
+    index = 0
+    length = len(text)
+    while True:
+        while index < length and text[index] == " ":
+            index += 1
+        if index < length and text[index] == '"':
+            parsed = _parse_quoted(text, index)
+            if parsed is not None:
+                value, index = parsed
+                cells.append(value)
+                if index >= length:
+                    break
+                index += 1
+                if index >= length:
+                    cells.append("")
+                    break
+                continue
+        end = index
+        while end < length and text[end] not in _DELIMITERS:
+            end += 1
+        cells.append(text[index:end].strip())
+        if end >= length:
+            break
+        index = end + 1
+        if index >= length:
+            cells.append("")
+            break
+    return cells
 
 
 def _series_names(raw: str) -> list[str]:
@@ -285,7 +353,7 @@ def parse(spec: str) -> dict[str, Any]:
             raise ChartError("K 线图不使用 series：每行请写「日期, 开, 高, 低, 收」")
         candles: list[dict[str, Any]] = []
         for lineno, line in raw_rows:
-            cells = [cell.strip() for cell in _CELL_RE.split(line)]
+            cells = _split_row(line)
             if len(cells) != 5 or not cells[0]:
                 raise ChartError(
                     f"K 线数据行应为「日期, 开, 高, 低, 收」：第 {lineno} 行「{line[:40]}」"
@@ -312,7 +380,7 @@ def parse(spec: str) -> dict[str, Any]:
     labels: list[str] = []
     columns: list[list[float]] = [[] for _ in range(expected)]
     for lineno, line in raw_rows:
-        cells = [cell.strip() for cell in _CELL_RE.split(line)]
+        cells = _split_row(line)
         if not cells[0]:
             raise ChartError(f"图表第 {lineno} 行缺少标签：「{line[:40]}」")
         if len(cells) != expected + 1:

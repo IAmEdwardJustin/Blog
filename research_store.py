@@ -84,7 +84,8 @@ _VERSION_FILE_RE = re.compile(r"^v([1-9][0-9]*)\.json$")
 _DATE_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
 _HEX_RE = re.compile(r"^[0-9a-f]{64}$")
 # 与 charts.py 一致：半角逗号、制表符、全角逗号都是单元格分隔符。
-_CELL_RE = re.compile(r"[,\t，]")
+# CSV 分隔符：半角逗号（RFC 4180）、制表符、全角逗号（旧版兼容）。
+_CSV_DELIMITERS = ",\t，"
 # Windows 保留设备名（con、nul、com1……）无法作为目录名，提前拒绝，保证快照可跨平台提交。
 _RESERVED_NAMES = frozenset(
     {"con", "prn", "aux", "nul"}
@@ -255,16 +256,150 @@ def _validate_collected_at(value: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-def _split_cells(line: str) -> list[str]:
-    """按逗号/制表符/全角逗号拆一行并去首尾空白（与 charts.py 的数据行规则一致）。"""
+def _parse_quoted(text: str, start: int) -> tuple[str, int] | None:
+    """从 ``text[start] == '"'`` 尝试解析一个完整的引号字段（RFC 4180 双引号转义）。
 
-    return [cell.strip() for cell in _CELL_RE.split(line)]
+    只有闭合引号后面（跳过空格）紧跟分隔符或行尾，才算合法的引号字段并返回
+    ``(字段值, 分隔符/行尾位置)``；否则返回 ``None``，按普通文本处理（兼容旧数据里
+    把引号当字面字符的写法，例如标签 ``"引号" & <b>``）。
+    """
+
+    out: list[str] = []
+    index = start + 1
+    length = len(text)
+    while index < length:
+        char = text[index]
+        if char == '"':
+            if index + 1 < length and text[index + 1] == '"':
+                out.append('"')
+                index += 2
+                continue
+            index += 1
+            while index < length and text[index] == " ":
+                index += 1
+            if index >= length or text[index] in _CSV_DELIMITERS or text[index] == "\n":
+                return "".join(out), index
+            return None
+        out.append(char)
+        index += 1
+    return None
+
+
+def _split_cells(line: str) -> list[str]:
+    """拆一行 CSV：支持 RFC 4180 引号字段，同时兼容旧的逗号/制表符/全角逗号与字面引号。
+
+    未加引号的单元格去首尾空白；引号字段保留内部逗号、制表符、全角逗号与转义后的双引号。
+    行尾的空格/制表符视为空白（旧快照的行尾空白写法等价），不产生额外空列。
+    """
+
+    text = str(line)
+    cells: list[str] = []
+    index = 0
+    length = len(text)
+    while True:
+        while index < length and text[index] == " ":
+            index += 1
+        if index < length and text[index] == '"':
+            parsed = _parse_quoted(text, index)
+            if parsed is not None:
+                value, index = parsed
+                cells.append(value)
+                if index >= length:
+                    break
+                if text[index] == "\t" and not text[index + 1:].strip(" \t"):
+                    break
+                index += 1
+                if index >= length:
+                    cells.append("")
+                    break
+                continue
+        end = index
+        while end < length and text[end] not in _CSV_DELIMITERS:
+            end += 1
+        cells.append(text[index:end].strip())
+        if end >= length:
+            break
+        if text[end] == "\t" and not text[end + 1:].strip(" \t"):
+            break
+        index = end + 1
+        if index >= length:
+            cells.append("")
+            break
+    return cells
+
+
+def _parse_csv_text(text: str) -> list[list[str]]:
+    """把 CSV 文本解析成行列表（RFC 4180 引号、``""`` 转义、字段内逗号/换行、BOM、CRLF）。
+
+    * 引号字段：以 ``"`` 开头、``""`` 表示字面引号、闭合引号后只能是分隔符/行尾/空白；
+      字段内可含逗号、制表符、全角逗号与换行（换行保留在单元格内）。
+    * 未加引号的字段去首尾空白，兼容旧版的逗号/制表符/全角逗号分隔与行尾空白。
+    * 空行（所有单元格都为空）忽略；末尾无换行也可解析。
+    """
+
+    text = str(text).lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+    rows: list[list[str]] = []
+    row: list[str] = []
+    field: list[str] = []
+    quoted = False
+    index = 0
+    length = len(text)
+
+    def end_field() -> None:
+        nonlocal field, quoted
+        value = "".join(field)
+        row.append(value if quoted else value.strip())
+        field = []
+        quoted = False
+
+    def end_row() -> None:
+        end_field()
+        if any(cell != "" for cell in row):
+            rows.append(list(row))
+        row.clear()
+
+    while index < length:
+        char = text[index]
+        if char == '"' and not quoted and not "".join(field).strip():
+            # 只在字段开头尝试引号字段；``"引号" & <b>`` 这类旧的字面引号写法因闭合引号后
+            # 不是分隔符而退回普通文本，保持与旧快照/旧图表标签的兼容。
+            parsed = _parse_quoted(text, index)
+            if parsed is not None:
+                value, index = parsed
+                field = list(value)
+                quoted = True
+                continue
+        if char == "\t":
+            # 行尾空白（空格/制表符）不算分隔符：旧快照允许行尾有空白。
+            look = index + 1
+            while look < length and text[look] in " \t":
+                look += 1
+            if look >= length or text[look] == "\n":
+                index = look
+                continue
+            end_field()
+            index += 1
+            continue
+        if char in ",，":
+            end_field()
+            index += 1
+            continue
+        if char == "\n":
+            end_row()
+            index += 1
+            continue
+        field.append(char)
+        index += 1
+    if quoted or field or row:
+        end_row()
+    return rows
 
 
 def _normalize_rows(data: Any) -> tuple[list[str], list[list[str]]]:
     """把 CSV 文本或行列表规范化成 ``(表头, 数据行)``。
 
-    * 文本：去 BOM、统一换行、丢弃空行，按逗号/制表符/全角逗号拆列；第一行是表头。
+    * 文本：去 BOM、统一换行、丢弃空行，按 RFC 4180 解析（引号、``""`` 转义、字段内逗号/
+      换行），并兼容旧的逗号/制表符/全角逗号分隔；第一行是表头。
     * 行列表：第一行是表头（数组或文本行）；也接受整表为对象列表（键作表头）。
     * 表头每列非空；每条数据行列数与表头一致；第一列（行键）非空且唯一；至少一行数据。
     """
@@ -277,11 +412,9 @@ def _normalize_rows(data: Any) -> tuple[list[str], list[list[str]]]:
                 f"数据过大：CSV 文本约 {raw_size} 字节，超过 {MAX_DATA_BYTES} 字节（2 MB）上限。"
                 "请精简数据或拆分成多份快照。"
             )
-        # 先去掉每行行尾空白（含行尾制表符），再做单元格拆分，避免行尾分隔符产生空列。
-        lines = [line.rstrip() for line in text.split("\n") if line.strip()]
-        if not lines:
+        table = _parse_csv_text(text)
+        if not table:
             raise StoreError("数据为空：请提供含表头的 CSV 文本（至少一行表头和一行数据）。")
-        table: list[list[str]] = [_split_cells(line) for line in lines]
     elif isinstance(data, (list, tuple)):
         if not data:
             raise StoreError("数据为空：请提供至少一行表头和一行数据。")
@@ -381,10 +514,31 @@ def _normalize_rows(data: Any) -> tuple[list[str], list[list[str]]]:
     return header, rows
 
 
-def _canonical_csv(columns: list[str], rows: list[list[str]]) -> str:
-    """规范化的 CSV 行文本：每行 ``", ".join(单元格)``，行间 ``\\n``，末尾无换行。"""
+def _csv_cell(cell: str) -> str:
+    """规范化 CSV 的单元格：含分隔符/引号/换行时按 RFC 4180 加引号并转义 ``"``。
+
+    普通单元格原样输出，因此旧快照（单元格不含这些字符）的规范文本与哈希完全不变。
+    """
+
+    if any(char in cell for char in ',"\n\r\t，'):
+        return '"' + cell.replace('"', '""') + '"'
+    return cell
+
+
+def _legacy_csv(columns: list[str], rows: list[list[str]]) -> str:
+    """V4.1 及以前的规范化文本（不做引号转义），仅用于校验/兼容旧快照文件。"""
 
     return "\n".join([", ".join(columns)] + [", ".join(row) for row in rows])
+
+
+def _canonical_csv(columns: list[str], rows: list[list[str]]) -> str:
+    """规范化的 CSV 行文本：每行 ``", ".join(单元格)``（特殊字符按 RFC 4180 加引号），
+    行间 ``\\n``，末尾无换行。普通单元格的输出与旧版完全一致。"""
+
+    return "\n".join(
+        [", ".join(_csv_cell(cell) for cell in columns)]
+        + [", ".join(_csv_cell(cell) for cell in row) for row in rows]
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -576,9 +730,12 @@ def _validate_record(record: Any, name: str, version: int, rel_name: str) -> dic
     if not isinstance(data, str):
         raise corrupt("data 缺失或不是文本")
     canonical = _canonical_csv(columns, rows)
-    if canonical != data:
+    legacy = _legacy_csv(columns, rows)
+    # 兼容旧快照：V4.1 的 data 是不加引号的 ", " 连接文本；普通单元格两种写法完全相同，
+    # 只有单元格含逗号/引号/换行时才会不同，此时任一规范文本与 data 一致即可。
+    if canonical != data and legacy != data:
         raise corrupt("data 与 rows 不一致，文件可能被手动修改")
-    if _sha256(canonical) != stored_hash:
+    if stored_hash not in {_sha256(canonical), _sha256(legacy)}:
         raise corrupt("数据哈希校验失败，文件可能被手动修改")
     if record.get("row_count") != len(rows):
         raise corrupt("row_count 与 rows 数量不一致")

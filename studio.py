@@ -36,6 +36,7 @@ import preflight
 import export_tools
 import research_store
 import media_meta
+import charts
 import workbench
 import books
 import launcher
@@ -942,6 +943,15 @@ class StudioHandler(BaseHTTPRequestHandler):
                     except research_store.StoreError as exc:
                         raise ApiError(400, str(exc)) from exc
                     self._json(200, result)
+                    return
+                if path == "/api/manage/chart-preview":
+                    spec = str(data.get("spec") or "")
+                    lang = "en" if str(data.get("lang") or "").startswith("en") else "zh"
+                    try:
+                        markup = charts.render(spec, lang=lang)
+                    except charts.ChartError as exc:
+                        raise ApiError(400, str(exc)) from exc
+                    self._json(200, {"ok": True, "html": markup})
                     return
                 if not publisher.LOCK.acquire(False):
                     raise ApiError(409, "正在同步，请等待本次操作完成。")

@@ -1,4 +1,4 @@
-<article class="post" data-article data-post="{{SLUG}}" data-minutes="{{READING_MINUTES}}">
+<article class="post" data-article data-post="{{SLUG}}" data-minutes="{{READING_MINUTES}}" data-reading-mode="{{READING_MODE}}">
   <header class="post-hero">
     <div class="post-kicker" data-reveal>
       {{PIN_BADGE}}
@@ -6,13 +6,14 @@
       <span class="kicker-rule" aria-hidden="true"></span>
       <time datetime="{{DATE_ISO}}">{{DATE_PRETTY}}</time>
       <span class="kicker-rule" aria-hidden="true"></span>
-      <span>{{READING_MINUTES}} 分钟阅读</span>
+      <span data-reading-time>{{READING_MINUTES}} 分钟阅读</span>
       {{AS_OF}}
       {{UPDATED}}
     </div>
     {{FALLBACK}}
     <h1 lang="{{TEXT_LANG}}" data-reveal>{{TITLE}}</h1>
     <p lang="{{TEXT_LANG}}" class="post-summary" data-reveal>{{SUMMARY}}</p>
+    {{KEY_POINTS}}
     <div class="reader-actions" hidden>
       <button type="button" data-start-reading></button>
       <button type="button" data-reader-open></button>
@@ -35,6 +36,7 @@
 
   <div class="post-layout">
     <div class="post-main">
+      {{CHART_TOC}}
       <div class="prose" lang="{{TEXT_LANG}}">
         {{CONTENT}}
       </div>

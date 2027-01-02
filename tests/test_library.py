@@ -481,6 +481,143 @@ class WorkPageTests(unittest.TestCase):
         self.assertIn('<span class="work-chapter-title">唯一一章</span>', out)
 
 
+class WorkPageEnglishTests(unittest.TestCase):
+    """V4.2：作品页英文标签（lang="en" / languages.en() 上下文）。"""
+
+    def setUp(self):
+        self.post = make_post(slug="chang-ye", title="长夜", content=CHAPTER_CONTENT)
+        self.work = full_work()
+
+    def test_english_labels_and_buttons(self):
+        out = library.work_page(self.work, [self.post], lang="en")
+        self.assertIn('<h1 class="work-title" lang="en">The Long Night</h1>', out)
+        self.assertNotIn("work-title-en", out, "英文页用 title_en 做主标题，不再重复第二行")
+        self.assertIn("By <strong>Edward</strong>", out)
+        self.assertNotIn("作者：", out)
+        for needle in (
+            "<dt>Genre</dt><dd>Novel</dd>",
+            "<dt>Status</dt><dd>Ongoing</dd>",
+            "<dt>Chapters</dt><dd>3 chapters</dd>",
+            "Start reading",
+            "Download EPUB",
+            ">Resume →</a>",
+            ">Chapters</h2>",
+            "3 chapters · in original order",
+            'class="button button--line work-download" href="static/works/chang-ye.epub" download>Download EPUB</a>',
+            'data-work-resume>Resume →</a>',
+        ):
+            self.assertIn(needle, out, f"英文作品页缺少 {needle}")
+        for leaked in ("体裁", "开始阅读", "下载 EPUB", "续读", "章节目录", "作者：", "共 3 章"):
+            self.assertNotIn(leaked, out, f"英文作品页不应残留中文标签 {leaked}")
+        self.assertNotIn("<script", out)
+        self.assertNotIn("javascript:", out)
+        self.assertIsNone(re.search(r"\son[a-z]+\s*=", out), "英文输出同样不能有内联事件属性")
+        # 结构与中文版一致：章节锚点 / 进度钩子 / data-work 不变。
+        self.assertIn('data-work-progress data-work-post="chang-ye"', out)
+        self.assertIn('data-work-lang="zh-CN"', out)
+        for anchor in ("_1", "_2", "_4"):
+            self.assertIn(f'href="posts/chang-ye.html#{anchor}"', out)
+
+    def test_english_falls_back_to_chinese_title_without_title_en(self):
+        out = library.work_page(full_work(title_en=""), [self.post], lang="en")
+        self.assertIn('<h1 class="work-title" lang="zh-CN">长夜</h1>', out)
+        self.assertNotIn("work-title-en", out)
+        self.assertIn("Start reading", out)
+        self.assertIn("<dt>Genre</dt><dd>Novel</dd>", out)
+
+    def test_english_prefers_subtitle_en_and_description_en(self):
+        out = library.work_page(
+            full_work(
+                subtitle_en="A novel about the way home",
+                description_en="A story written on a winter night.",
+            ),
+            [self.post],
+            lang="en",
+        )
+        self.assertIn('<p class="work-subtitle">A novel about the way home</p>', out)
+        self.assertIn('<p class="work-description">A story written on a winter night.</p>', out)
+        self.assertNotIn("写在冬夜里的故事", out)
+        self.assertNotIn("一部关于归途的长篇小说", out)
+        # 没有 description_en 时退回 description，不会丢简介。
+        fallback = library.work_page(self.work, [self.post], lang="en")
+        self.assertIn('<p class="work-description">写在冬夜里的故事。</p>', fallback)
+
+    def test_english_status_mapping_and_unknown_values(self):
+        for raw, expected in (("连载", "Ongoing"), ("连载中", "Ongoing"), ("完结", "Completed"), ("已完结", "Completed")):
+            with self.subTest(status=raw):
+                out = library.work_page(full_work(status=raw), [self.post], lang="en")
+                self.assertIn(f"<dt>Status</dt><dd>{expected}</dd>", out)
+        unknown = library.work_page(full_work(status="暂停"), [self.post], lang="en")
+        self.assertIn("<dt>Status</dt><dd>暂停</dd>", unknown, "未知状态原样保留（数据，不是标签）")
+        no_genre = library.work_page(full_work(kind="poetry"), [self.post], lang="en")
+        self.assertNotIn("Genre", no_genre, "未知体裁不渲染体裁一栏")
+        self.assertIn("<dt>Status</dt><dd>Ongoing</dd>", no_genre)
+
+    def test_english_singular_chapter_and_empty_notice(self):
+        one = make_post(slug="one", title="One", content="## Only Chapter\n\nBody\n")
+        out = library.work_page(
+            full_work(id="one", post="one", title_en="One Work", epub=None, cover=None), [one], lang="en"
+        )
+        self.assertIn("<dt>Chapters</dt><dd>1 chapter</dd>", out)
+        self.assertIn("1 chapter · in original order", out)
+        self.assertNotIn("1 chapters", out)
+        plain = make_post(slug="plain", title="Plain", content="没有二级标题。\n")
+        out = library.work_page(
+            full_work(id="plain", post="plain", title_en="Plain Work", epub=None, cover=None), [plain], lang="en"
+        )
+        self.assertIn("This work has no chapters to list yet.", out)
+        self.assertNotIn("章节目录", out)
+        self.assertNotIn("Chapters</dt>", out, "没有章节时不显示章节数量一栏")
+        self.assertNotIn("download", out)
+
+    def test_english_output_is_still_escaped(self):
+        evil_post = make_post(slug="evil", content="## A & B < C\n\n正文\n")
+        evil_work = {
+            "id": 'x" onmouseover="alert(1)',
+            "title": "<script>alert('t')</script>",
+            "title_en": 'A & "B" <i>',
+            "subtitle_en": "<b>subtitle</b>",
+            "description_en": '5 < 6 & "quoted"',
+            "author": "<em>someone</em>",
+            "post": "evil",
+            "kind": "essays",
+            "status": "<u>连载</u>",
+            "epub": "static/works/a.epub",
+        }
+        out = library.work_page(evil_work, [evil_post], lang="en")
+        self.assertNotIn("<script", out)
+        for tag in ("<em>", "<b>", "<u>", "<i>"):
+            self.assertNotIn(tag, out, f"英文作品页的动态字段 {tag} 必须被转义")
+        self.assertNotIn("alert('t')", out, "有 title_en 时英文页不输出中文标题")
+        self.assertIn("A &amp; &quot;B&quot; &lt;i&gt;", out)
+        self.assertIn("&lt;em&gt;someone&lt;/em&gt;", out)
+        self.assertIn("&lt;u&gt;连载&lt;/u&gt;", out)
+        self.assertIn('<span class="work-chapter-title">A &amp; B &lt; C</span>', out)
+        self.assertIn('data-work="x&quot; onmouseover=&quot;alert(1)"', out)
+        self.assertNotIn('data-work="x" onmouseover="', out)
+        # 属性值里的 onmouseover 文本已被转义成 &quot;，不会形成真实的事件属性。
+        self.assertIsNone(re.search(r'\son[a-z]+\s*=\s*"', out))
+        self.assertNotIn(" onmouseover=\"alert", out)
+        # 没有 title_en 时英文页回退中文标题，动态标题仍必须转义。
+        fallback = library.work_page(dict(evil_work, title_en=""), [evil_post], lang="en")
+        self.assertIn("&lt;script&gt;alert(&#x27;t&#x27;)&lt;/script&gt;", fallback)
+        self.assertNotIn("<script", fallback)
+        self.assertIsNone(re.search(r'\son[a-z]+\s*=\s*"', fallback))
+        self.assertNotIn(" onmouseover=\"alert", fallback)
+
+    def test_lang_defaults_to_chinese_and_follows_language_context(self):
+        zh = library.work_page(self.work, [self.post])
+        self.assertIn("开始阅读", zh)
+        self.assertNotIn("Start reading", zh)
+        self.assertIn("开始阅读", library.work_page(self.work, [self.post], lang="zh"))
+        with build.language(True):
+            auto = library.work_page(self.work, [self.post])
+            self.assertIn("Start reading", auto, "省略 lang 时跟随 languages.en() 上下文")
+            self.assertIn("开始阅读", library.work_page(self.work, [self.post], lang="zh"), "显式 lang='zh' 覆盖英文上下文")
+        self.assertIn("开始阅读", library.work_page(self.work, [self.post]), "退出英文上下文后恢复中文")
+        self.assertIn("Start reading", library.work_page(self.work, [self.post], lang="en"))
+
+
 class LibraryPageTests(unittest.TestCase):
     def test_container_shell_and_hooks(self):
         out = library.library_page()

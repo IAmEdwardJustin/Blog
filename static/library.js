@@ -1,9 +1,9 @@
 /*!
- * Edward's Notes · 书房 LibraryHub（V4.0）
+ * Edward's Notes · 书房 LibraryHub（V4.0，V4.2 增加本地导入恢复与英文运行时文案）
  *
  * 原生 JS，无依赖、无网络请求、无上传。读取 static/main.js 写入当前浏览器
  * localStorage 的阅读数据，在书房页（[data-library-root]）聚合展示，并支持
- * 搜索、按类型筛选、导出 Markdown / JSON 与二次确认清空；在作品页
+ * 搜索、按类型筛选、导出 Markdown / JSON、导入恢复（只读本机文件）与二次确认清空；在作品页
  * （[data-work-progress]）填充续读进度。所有动态文本都用 textContent 写入，
  * 不使用 innerHTML。
  *
@@ -15,6 +15,9 @@
  *   notes-remember                            → false 时隐藏全部阅读进度（默认 true）
  * 清空只删除 saved:* / notes-position:* / marginalia:notes-position:* / notes-last；
  * edward-theme、notes-type、notes-layout、notes-view、notes-remember、edward-comment-* 等一律保留。
+ * 导入恢复（V4.2）同样只写上面这几类书房键：文件由 <input type=file> + FileReader 在
+ * 浏览器本地读取，不上传、不执行其中的任何内容；默认只补充缺失项，已有键 / 同 id 或
+ * 同 quote+comment 的批注一律跳过并计数，绝不静默覆盖。
  *
  * 浏览器里挂载 window.LibraryHub；在 Node 里 require 后返回同一组纯函数。
  */
@@ -34,6 +37,12 @@
   var EXPORT_FILENAME_PREFIX = "edward-notes-library-";
   var GENERATOR = "Edward's Notes · LibraryHub";
   var EXPORT_VERSION = 1;
+
+  // 导入恢复（V4.2）：只接受本页「导出 JSON」生成的格式；上限 2 MB，超出直接拒绝。
+  var IMPORT_MAX_BYTES = 2 * 1024 * 1024;
+  var IMPORT_MODES = ["fill", "merge"];
+  var IMPORT_MODE_FILL = "fill";
+  var IMPORT_MODE_MERGE = "merge";
 
   /* ---------------------------------------------------------------------
      基础小工具
@@ -127,6 +136,56 @@
     if (lower === "en" || lower.indexOf("en-") === 0) return "English";
     if (lower === "zh" || lower.indexOf("zh-") === 0) return "中文";
     return value;
+  }
+
+  /* 运行时文案：默认中文（V4.0–V4.1 行为）；英文页面（<html lang="en"> 或预览面板的
+     data-library-lang="en"）切英文。纯函数 importJSON / parseImport 用 options.lang。 */
+  function translator(english) {
+    return function (zh, en) {
+      return english ? en : zh;
+    };
+  }
+
+  var zhT = translator(false);
+
+  function isEnglishCode(value) {
+    return /^en\b/i.test(String(value == null ? "" : value).trim());
+  }
+
+  function utf8ByteLength(text) {
+    var bytes = 0;
+    for (var i = 0; i < text.length; i += 1) {
+      var code = text.charCodeAt(i);
+      if (code < 0x80) bytes += 1;
+      else if (code < 0x800) bytes += 2;
+      else if (
+        code >= 0xd800 &&
+        code <= 0xdbff &&
+        i + 1 < text.length &&
+        text.charCodeAt(i + 1) >= 0xdc00 &&
+        text.charCodeAt(i + 1) <= 0xdfff
+      ) {
+        bytes += 4;
+        i += 1;
+      } else bytes += 3;
+    }
+    return bytes;
+  }
+
+  function formatMegabytes(bytes) {
+    var mb = bytes / (1024 * 1024);
+    return (Math.round(mb * 10) / 10).toFixed(1) + " MB";
+  }
+
+  // 短稳定哈希（FNV-1a 32 位）：只用于给缺少 id 的导入批注生成确定性的本地 id。
+  function shortHash(text) {
+    var hash = 2166136261;
+    var value = String(text == null ? "" : text);
+    for (var i = 0; i < value.length; i += 1) {
+      hash ^= value.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+    return (hash >>> 0).toString(16);
   }
 
   /* ---------------------------------------------------------------------
@@ -493,6 +552,7 @@
         title: titleOf(note.slug),
         url: urlOf(note.slug) + "#notebook",
         lang: note.lang,
+        noteId: note.id,
         quote: note.quote,
         comment: note.comment,
         lead: note.lead,
@@ -626,6 +686,9 @@
       out.last = Boolean(entry.last);
     } else if (entry.type === "note") {
       out.lang = entry.lang;
+      // 原始批注 id（数字时间戳或自定义字符串）：导入时据此恢复去重身份；旧导出没有该字段时
+      // 由 importNoteId 从复合 id「note:<slug>:<lang>:<id>」里还原。
+      out.noteId = entry.noteId || "";
       out.quote = entry.quote || "";
       out.comment = entry.comment || "";
       out.lead = entry.lead || "";
@@ -789,6 +852,581 @@
   }
 
   /* ---------------------------------------------------------------------
+     导入恢复（V4.2）：解析、校验、预览、去重与安全合并
+
+     只接受本页「导出 JSON」生成的格式：
+       {generator, version, exportedAt, counts, entries:[...]}
+     也兼容没有 generator / version、但带 entries 数组的极简导出；其它 JSON 一律拒绝。
+     合并只写书房键：saved:* / notes-position:* / marginalia:notes-position:* / notes-last。
+     默认（fill）只补充缺失项；merge 模式也只把「新的」摘录 / 批注追加进已有的
+     marginalia 数组。已存在的收藏 / 进度 / 批注内容永不改写；同 id 但内容不同、
+     或同键不同值的条目计入「冲突」并跳过。全程不发起网络请求、不执行文件里的内容。
+     --------------------------------------------------------------------- */
+
+  function normalizeImportMode(mode) {
+    return mode === IMPORT_MODE_MERGE ? IMPORT_MODE_MERGE : IMPORT_MODE_FILL;
+  }
+
+  function isUsableImportText(value, maxLength) {
+    return (
+      typeof value === "string" &&
+      value.length > 0 &&
+      value.length <= maxLength &&
+      !/[\u0000-\u001f\u007f]/.test(value)
+    );
+  }
+
+  // 从导出条目里还原原始批注 id：优先 noteId；旧导出从复合 id 里剥离前缀与去重后缀。
+  function importNoteId(raw, slug, lang) {
+    var candidate = "";
+    if (typeof raw.noteId === "string" || typeof raw.noteId === "number") {
+      candidate = String(raw.noteId).trim();
+    } else if (typeof raw.id === "string" || typeof raw.id === "number") {
+      candidate = String(raw.id).trim();
+      var prefix = "note:" + slug + ":" + lang + ":";
+      if (candidate.indexOf(prefix) === 0) candidate = candidate.slice(prefix.length);
+      candidate = candidate.replace(/~\d+$/, "");
+    }
+    return candidate;
+  }
+
+  // 把文件里的一条 entry 规整成可导入项；不认识 / 缺关键字段的返回 null（计入 invalid）。
+  function normalizeImportEntry(raw) {
+    if (!isPlainObject(raw)) return null;
+    var type = raw.type;
+    var slug = typeof raw.slug === "string" ? raw.slug.trim() : "";
+    if (type === "saved") {
+      if (!isUsableSlug(slug)) return null;
+      return { type: "saved", slug: slug, key: SAVED_PREFIX + slug };
+    }
+    if (type === "progress") {
+      var lang = typeof raw.lang === "string" ? raw.lang.trim() : "";
+      if (!isUsableSlug(slug) || !isUsableSlug(lang)) return null;
+      var percent = toFiniteNumber(raw.percent, NaN);
+      if (!Number.isFinite(percent) || percent <= 0 || percent >= 100) return null;
+      var value = {
+        index: Math.trunc(toFiniteNumber(raw.index, 0)),
+        fraction: Math.min(1, Math.max(0, toFiniteNumber(raw.fraction, 0))),
+        percent: Math.min(99, Math.max(1, Math.round(percent)))
+      };
+      return {
+        type: "progress",
+        slug: slug,
+        lang: lang,
+        key: POSITION_PREFIX + slug + ":" + lang,
+        value: value,
+        last: raw.last === true
+      };
+    }
+    if (type === "note") {
+      var noteLang = typeof raw.lang === "string" ? raw.lang.trim() : "";
+      if (!isUsableSlug(slug) || !isUsableSlug(noteLang)) return null;
+      var quote = firstText(raw.quote, raw.text, raw.excerpt);
+      var comment = firstText(raw.comment, raw.note, raw.annotation);
+      if (!quote && !comment) return null;
+      var lead = firstText(raw.lead);
+      var noteId = importNoteId(raw, slug, noteLang);
+      if (!isUsableImportText(noteId, 200)) noteId = "";
+      if (!noteId) {
+        // 手写 / 极简导出没有 id：用内容生成确定性的本地 id，重复导入仍能按 quote+comment 去重。
+        noteId = "imp-" + shortHash(slug + "\u0000" + noteLang + "\u0000" + quote + "\u0000" + comment);
+      }
+      return {
+        type: "note",
+        slug: slug,
+        lang: noteLang,
+        key: MARGINALIA_PREFIX + slug + ":" + noteLang,
+        note: {
+          id: noteId,
+          quote: quote,
+          comment: comment,
+          lead: lead,
+          index: Math.trunc(toFiniteNumber(raw.index, 0)),
+          fraction: Math.min(1, Math.max(0, toFiniteNumber(raw.fraction, 0)))
+        }
+      };
+    }
+    return null;
+  }
+
+  /**
+   * 解析并校验导入文本（不读写 storage，纯函数）。
+   * options: {lang: "zh"|"en", maxBytes, bytes}。返回 {ok, errors, data}。
+   * data: {version, exportedAt, items, total, invalid, byType:{saved,notes,progress}, last}。
+   */
+  function parseImport(text, options) {
+    options = options || {};
+    var T = translator(options.lang === "en");
+    function fail(message) {
+      return { ok: false, errors: [message], data: null };
+    }
+
+    var maxBytes = toFiniteNumber(options.maxBytes, IMPORT_MAX_BYTES);
+    if (!(maxBytes > 0)) maxBytes = IMPORT_MAX_BYTES;
+
+    if (typeof text !== "string") {
+      return fail(T("无法读取文件内容，请重新选择书房导出的 JSON 文件。", "Could not read the file. Please choose the JSON file exported from the study again."));
+    }
+    var source = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+    if (!source.trim()) {
+      return fail(T("文件是空的，没有可导入的内容。", "The file is empty, so there is nothing to import."));
+    }
+    var reported = toFiniteNumber(options.bytes, NaN);
+    var size = utf8ByteLength(source);
+    if (Number.isFinite(reported) && reported > size) size = reported;
+    if (size > maxBytes) {
+      return fail(
+        T(
+          "文件太大（约 " + formatMegabytes(size) + "），超过 " + formatMegabytes(maxBytes) + " 的大小上限，已拒绝导入。请只导出需要的书房数据后再试。",
+          "The file is too large (about " + formatMegabytes(size) + "), over the " + formatMegabytes(maxBytes) + " limit, so it was rejected. Export only the study data you need and try again."
+        )
+      );
+    }
+
+    var root;
+    try {
+      root = JSON.parse(source);
+    } catch (error) {
+      return fail(T("文件不是合法的 JSON，无法读取。请确认选择的是书房导出的 .json 文件，且内容没有被改动。", "The file is not valid JSON. Please make sure it is a .json file exported from the study and that its contents were not changed."));
+    }
+    if (!isPlainObject(root)) {
+      return fail(T("文件内容不是书房导出格式：顶层应为 JSON 对象。", "This is not a study export: the top level should be a JSON object."));
+    }
+    if (root.generator !== undefined && root.generator !== null && root.generator !== GENERATOR) {
+      return fail(T("这不是书房导出的文件（generator 不匹配）。请选择由「导出 JSON」生成的文件。", "This file was not exported from the study (generator mismatch). Please choose a file created by “Export JSON”."));
+    }
+    if (!Array.isArray(root.entries)) {
+      return fail(T("文件缺少 entries 数组，不是书房导出格式。", "The file has no entries array, so it is not a study export."));
+    }
+
+    var version = root.version;
+    if (version === undefined) {
+      // 极简导出（只有 entries 数组）没有版本号，按当前版本处理。
+      version = EXPORT_VERSION;
+    } else if (typeof version !== "number" || !Number.isFinite(version) || Math.floor(version) !== version) {
+      return fail(T("无法识别的导出版本（version 字段应为整数），已拒绝导入。", "Unrecognised export version (the version field should be an integer); the import was rejected."));
+    } else if (version > EXPORT_VERSION) {
+      return fail(
+        T(
+          "这个文件来自更新版本的书房导出（version " + version + "），当前页面只支持 version " + EXPORT_VERSION + "，已拒绝导入。请更新页面后再试。",
+          "This file comes from a newer study export (version " + version + "), while this page only supports version " + EXPORT_VERSION + ". Update the page and try again."
+        )
+      );
+    } else if (version < EXPORT_VERSION) {
+      return fail(
+        T(
+          "这个文件来自旧版本的书房导出（version " + version + "），当前页面只支持 version " + EXPORT_VERSION + "，已拒绝导入。请在当前页面重新导出后再试。",
+          "This file comes from an older study export (version " + version + "), while this page only supports version " + EXPORT_VERSION + ". Export again from this page and try again."
+        )
+      );
+    }
+
+    var items = [];
+    var invalid = 0;
+    var byType = { saved: 0, notes: 0, progress: 0 };
+    var last = "";
+    for (var i = 0; i < root.entries.length; i += 1) {
+      var item = normalizeImportEntry(root.entries[i]);
+      if (!item) {
+        invalid += 1;
+        continue;
+      }
+      items.push(item);
+      if (item.type === "saved") byType.saved += 1;
+      else if (item.type === "progress") {
+        byType.progress += 1;
+        if (item.last && !last) last = item.key;
+      } else byType.notes += 1;
+    }
+    return {
+      ok: true,
+      errors: [],
+      data: {
+        version: version,
+        exportedAt: typeof root.exportedAt === "string" ? root.exportedAt : "",
+        items: items,
+        total: items.length,
+        invalid: invalid,
+        byType: byType,
+        last: last
+      }
+    };
+  }
+
+  function importNoteFields(raw) {
+    if (!isPlainObject(raw)) return { id: "", quote: "", comment: "" };
+    var id = "";
+    if (typeof raw.id === "string") id = raw.id.trim();
+    else if (typeof raw.id === "number" && Number.isFinite(raw.id)) id = String(raw.id);
+    return {
+      id: id,
+      quote: firstText(raw.quote, raw.text, raw.excerpt),
+      comment: firstText(raw.comment, raw.note, raw.annotation)
+    };
+  }
+
+  function sameImportedNote(a, b) {
+    return a.id === b.id && a.quote === b.quote && a.comment === b.comment;
+  }
+
+  // 两条批注是否指向同一条：同 id，或同 quote + comment（兼容旧数据 / 手写导出）。
+  function notesMatch(existingRaw, incoming) {
+    var existing = importNoteFields(existingRaw);
+    if (incoming.id && existing.id && incoming.id === existing.id) return true;
+    return (
+      Boolean(incoming.quote || incoming.comment) &&
+      existing.quote === incoming.quote &&
+      existing.comment === incoming.comment
+    );
+  }
+
+  /**
+   * 把一批待导入批注合并进某个 marginalia 键。
+   * existingRaw 为当前存储里的原始字符串（null 表示键不存在）；mode 为 "fill" | "merge"。
+   * 返回 {add:[...], duplicate, conflict, existing:[...], valid}。
+   * 已有数组里的元素原样保留；只有 add 里的新批注会被追加。同 id 不同内容计入 conflict。
+   */
+  function mergeNotes(existingRaw, incoming, mode) {
+    var list = Array.isArray(incoming) ? incoming : [];
+    var result = { add: [], duplicate: 0, conflict: 0, existing: [], valid: true };
+    var hasExisting = existingRaw !== null && existingRaw !== undefined;
+    var existing = [];
+    if (hasExisting) {
+      var parsed = parseStored(existingRaw);
+      if (Array.isArray(parsed)) existing = parsed;
+      else {
+        // 已有键不是数组：数据形态异常，一律不碰、不覆盖，全部计入冲突。
+        result.valid = false;
+        result.conflict = list.length;
+        return result;
+      }
+    }
+    result.existing = existing;
+    var fillOnly = mode !== IMPORT_MODE_MERGE;
+    for (var i = 0; i < list.length; i += 1) {
+      var note = list[i];
+      var matched = null;
+      var j;
+      for (j = 0; j < existing.length; j += 1) {
+        if (notesMatch(existing[j], note)) {
+          matched = existing[j];
+          break;
+        }
+      }
+      if (!matched) {
+        for (j = 0; j < result.add.length; j += 1) {
+          if (notesMatch(result.add[j], note)) {
+            matched = result.add[j];
+            break;
+          }
+        }
+      }
+      if (matched) {
+        if (sameImportedNote(importNoteFields(matched), note)) result.duplicate += 1;
+        else result.conflict += 1;
+        continue;
+      }
+      if (hasExisting && fillOnly) {
+        // 仅补充缺失项：这个批注键已存在，即使内容不同也不追加（计入冲突，不覆盖）。
+        result.conflict += 1;
+        continue;
+      }
+      result.add.push(note);
+    }
+    return result;
+  }
+
+  function samePositionValue(existingRaw, slug, lang, key, wanted) {
+    var current = normalizePosition(parseStored(existingRaw), slug, lang, key);
+    if (!current) return false;
+    return (
+      current.percent === wanted.percent &&
+      current.index === wanted.index &&
+      Math.abs(current.fraction - wanted.fraction) < 1e-9
+    );
+  }
+
+  /**
+   * 针对当前 storage 生成合并计划（不写入）。
+   * 返回 {mode, stats, ops, last}；stats.add + stats.skip === stats.total（不含 invalid）。
+   * stats.conflict 是 stats.skip 的子集；last.action ∈ add | duplicate | conflict | none。
+   */
+  function planImportItems(items, storage, options) {
+    options = options || {};
+    var mode = normalizeImportMode(options.mode);
+    var last = typeof options.last === "string" ? options.last : "";
+    var list = Array.isArray(items) ? items : [];
+    var stats = {
+      total: list.length,
+      add: 0,
+      skip: 0,
+      conflict: 0,
+      addByType: { saved: 0, notes: 0, progress: 0 },
+      skipByType: { saved: 0, notes: 0, progress: 0 },
+      conflictByType: { saved: 0, notes: 0, progress: 0 }
+    };
+    var ops = [];
+    var noteGroups = {};
+    var noteOrder = [];
+
+    function mark(type, outcome) {
+      if (outcome === "add") {
+        stats.add += 1;
+        stats.addByType[type] += 1;
+        return;
+      }
+      stats.skip += 1;
+      stats.skipByType[type] += 1;
+      if (outcome === "conflict") {
+        stats.conflict += 1;
+        stats.conflictByType[type] += 1;
+      }
+    }
+
+    list.forEach(function (item) {
+      if (item.type === "note") {
+        if (!Object.prototype.hasOwnProperty.call(noteGroups, item.key)) {
+          noteGroups[item.key] = { key: item.key, notes: [] };
+          noteOrder.push(item.key);
+        }
+        noteGroups[item.key].notes.push(item.note);
+        return;
+      }
+      var existingRaw = readItem(storage, item.key);
+      if (existingRaw === null || existingRaw === undefined) {
+        if (item.type === "saved") {
+          ops.push({ kind: "saved", key: item.key, value: "true", add: 1, skip: 0, conflict: 0 });
+        } else {
+          ops.push({ kind: "progress", key: item.key, value: JSON.stringify(item.value), add: 1, skip: 0, conflict: 0 });
+        }
+        mark(item.type, "add");
+        return;
+      }
+      var same = false;
+      if (item.type === "saved") same = Boolean(parseStored(existingRaw));
+      else same = samePositionValue(existingRaw, item.slug, item.lang, item.key, item.value);
+      mark(item.type, same ? "duplicate" : "conflict");
+    });
+
+    noteOrder.forEach(function (key) {
+      var group = noteGroups[key];
+      var merged = mergeNotes(readItem(storage, key), group.notes, mode);
+      stats.add += merged.add.length;
+      stats.addByType.notes += merged.add.length;
+      stats.skip += merged.duplicate + merged.conflict;
+      stats.skipByType.notes += merged.duplicate + merged.conflict;
+      stats.conflict += merged.conflict;
+      stats.conflictByType.notes += merged.conflict;
+      if (merged.add.length) {
+        ops.push({
+          kind: "notes",
+          key: key,
+          notes: group.notes,
+          mode: mode,
+          add: merged.add.length,
+          skip: merged.duplicate + merged.conflict,
+          conflict: merged.conflict
+        });
+      }
+    });
+
+    var lastPlan = { present: Boolean(last), action: "none", key: last };
+    if (last) {
+      var currentLast = readItem(storage, LAST_KEY);
+      if (currentLast === null || currentLast === undefined) {
+        lastPlan.action = "add";
+        ops.push({ kind: "last", key: LAST_KEY, value: JSON.stringify(last), add: 0, skip: 0, conflict: 0 });
+      } else if (parseStored(currentLast) === last) {
+        lastPlan.action = "duplicate";
+      } else {
+        lastPlan.action = "conflict";
+      }
+    }
+    return { mode: mode, stats: stats, ops: ops, last: lastPlan };
+  }
+
+  /**
+   * 解析 + 校验 + 预览（不写入 storage）。返回 {ok, errors, preview}。
+   * preview: {lang, mode, version, exportedAt, total, byType, add, skip, conflict, invalid,
+   *           addByType, skipByType, conflictByType, last:{present,action}, items, lastKey}。
+   * 校验失败时 preview 为 null，storage 不会被改动。
+   */
+  function previewImport(text, storage, options) {
+    options = options || {};
+    var parsed = parseImport(text, options);
+    if (!parsed.ok) return { ok: false, errors: parsed.errors, preview: null, applied: null };
+    var data = parsed.data;
+    var plan = planImportItems(data.items, storage, { mode: options.mode, last: data.last });
+    var stats = plan.stats;
+    var preview = {
+      lang: options.lang === "en" ? "en" : "zh",
+      mode: plan.mode,
+      version: data.version,
+      exportedAt: data.exportedAt,
+      total: stats.total,
+      byType: { saved: data.byType.saved, notes: data.byType.notes, progress: data.byType.progress },
+      add: stats.add,
+      skip: stats.skip,
+      conflict: stats.conflict,
+      invalid: data.invalid,
+      addByType: stats.addByType,
+      skipByType: stats.skipByType,
+      conflictByType: stats.conflictByType,
+      last: { present: plan.last.present, action: plan.last.action },
+      items: data.items,
+      lastKey: data.last
+    };
+    return { ok: true, errors: [], preview: preview, applied: null };
+  }
+
+  /**
+   * 按预览写入 storage（只写书房键）。写入前会按当前 storage 重新核对一遍，
+   * 已存在的键 / 批注不覆盖；任何一次写入抛错都会回滚本次写入的新键。
+   * 返回 {ok, errors, applied}；applied: {added, skipped, conflicts, invalid,
+   * addByType:{saved,notes,progress}, keys, last, changed, rolledBack}。
+   */
+  function applyImport(preview, storage) {
+    var english = Boolean(preview && preview.lang === "en");
+    var T = translator(english);
+    var result = {
+      ok: false,
+      errors: [],
+      applied: {
+        added: 0,
+        skipped: 0,
+        conflicts: 0,
+        invalid: 0,
+        addByType: { saved: 0, notes: 0, progress: 0 },
+        keys: [],
+        last: "none",
+        changed: false,
+        rolledBack: false
+      }
+    };
+    if (!preview || !Array.isArray(preview.items)) {
+      result.errors.push(T("没有可导入的预览数据，请重新选择文件。", "No import preview is available. Please choose the file again."));
+      return result;
+    }
+    if (!storage) {
+      result.errors.push(T("当前浏览器无法使用本机存储（可能处于隐私模式），没有写入任何数据。", "Local storage is unavailable in this browser (private mode?), so nothing was written."));
+      return result;
+    }
+    var applied = result.applied;
+    applied.invalid = toFiniteNumber(preview.invalid, 0);
+    var mode = normalizeImportMode(preview.mode);
+    var plan = planImportItems(preview.items, storage, {
+      mode: mode,
+      last: typeof preview.lastKey === "string" ? preview.lastKey : ""
+    });
+    applied.last = plan.last.action === "add" ? "none" : plan.last.action;
+    // 计划里已经判定为跳过 / 冲突的条目不会出现在 ops 中，这里先计入；
+    // 下面执行 ops 时再按「写入前的实际状态」修正（正常情况下修正量为 0）。
+    applied.skipped = plan.stats.skip;
+    applied.conflicts = plan.stats.conflict;
+    // 记录每次写入前的旧值：回滚时把「已有键」恢复成旧值，而不是把旧数据删掉。
+    var written = [];
+
+    function write(key, value) {
+      var previous = readItem(storage, key);
+      if (typeof storage.setItem === "function") storage.setItem(key, value);
+      else storage[key] = value;
+      written.push({ key: key, previous: previous });
+    }
+
+    try {
+      plan.ops.forEach(function (op) {
+        if (op.kind === "notes") {
+          var merged = mergeNotes(readItem(storage, op.key), op.notes, mode);
+          applied.skipped += merged.duplicate + merged.conflict - (op.skip || 0);
+          applied.conflicts += merged.conflict - (op.conflict || 0);
+          if (!merged.add.length) return;
+          write(op.key, JSON.stringify(merged.existing.concat(merged.add)));
+          applied.added += merged.add.length;
+          applied.addByType.notes += merged.add.length;
+          applied.keys.push(op.key);
+          return;
+        }
+        var existing = readItem(storage, op.key);
+        if (existing !== null && existing !== undefined) {
+          // 预览之后本机数据又变了：不覆盖，按跳过 / 冲突处理。
+          applied.skipped += 1;
+          if (op.kind === "saved") {
+            if (!parseStored(existing)) applied.conflicts += 1;
+          } else if (op.kind === "progress") {
+            applied.conflicts += 1;
+          } else if (op.kind === "last") {
+            if (parseStored(existing) !== parseStored(op.value)) applied.conflicts += 1;
+          }
+          return;
+        }
+        write(op.key, op.value);
+        if (op.kind === "saved") {
+          applied.added += 1;
+          applied.addByType.saved += 1;
+        } else if (op.kind === "progress") {
+          applied.added += 1;
+          applied.addByType.progress += 1;
+        } else if (op.kind === "last") {
+          applied.last = "added";
+        }
+        applied.keys.push(op.key);
+      });
+    } catch (error) {
+      // 写入失败（配额不足 / 隐私模式）：回滚本次写入的新键，原有数据保持不动。
+      written.forEach(function (entry) {
+        try {
+          if (entry.previous === null || entry.previous === undefined) {
+            if (typeof storage.removeItem === "function") storage.removeItem(entry.key);
+            else delete storage[entry.key];
+          } else if (typeof storage.setItem === "function") {
+            storage.setItem(entry.key, entry.previous);
+          } else {
+            storage[entry.key] = entry.previous;
+          }
+        } catch (ignored) {
+          /* 单个键回滚失败不影响其它键。 */
+        }
+      });
+      result.applied = {
+        added: 0,
+        skipped: 0,
+        conflicts: 0,
+        invalid: applied.invalid,
+        addByType: { saved: 0, notes: 0, progress: 0 },
+        keys: [],
+        last: "none",
+        changed: false,
+        rolledBack: true
+      };
+      result.errors.push(T("写入本机存储失败（可能空间不足或处于隐私模式），已回滚，原有数据没有变化。", "Writing to local storage failed (quota or private mode). Changes were rolled back and existing data is unchanged."));
+      return result;
+    }
+    applied.changed = applied.added > 0 || applied.last === "added";
+    result.ok = true;
+    return result;
+  }
+
+  /**
+   * 一步完成导入：校验 → 预览 → 写入。纯函数（只读写传入的 storage），不碰 DOM / 网络。
+   * 返回 {ok, errors, preview, applied}；任何校验失败都不会改动 storage（applied 为 null）。
+   * options: {mode: "fill"|"merge"（默认 fill）, lang: "zh"|"en", bytes, maxBytes}。
+   */
+  function importJSON(text, storage, options) {
+    options = options || {};
+    var prepared = previewImport(text, storage, options);
+    if (!prepared.ok) {
+      return { ok: false, errors: prepared.errors, preview: null, applied: null };
+    }
+    var outcome = applyImport(prepared.preview, storage);
+    return {
+      ok: outcome.ok,
+      errors: outcome.errors,
+      preview: prepared.preview,
+      applied: outcome.applied
+    };
+  }
+
+  /* ---------------------------------------------------------------------
      清空本机书房数据（只动书房相关键）
      --------------------------------------------------------------------- */
 
@@ -849,7 +1487,8 @@
     return link;
   }
 
-  function renderCard(entry, doc) {
+  function renderCard(entry, doc, t) {
+    var T = typeof t === "function" ? t : zhT;
     var card = makeEl(doc, "article", "library-card library-card--" + entry.type);
     card.setAttribute("data-entry-type", entry.type);
     card.setAttribute("data-slug", entry.slug);
@@ -861,15 +1500,15 @@
     var head = makeEl(doc, "header", "library-card-head");
     var badges = makeEl(doc, "div", "library-badges");
     if (entry.type === "saved") {
-      badges.appendChild(makeEl(doc, "span", "library-badge", "收藏"));
+      badges.appendChild(makeEl(doc, "span", "library-badge", T("收藏", "Saved")));
     } else if (entry.type === "progress") {
-      badges.appendChild(makeEl(doc, "span", "library-badge", "阅读进度"));
+      badges.appendChild(makeEl(doc, "span", "library-badge", T("阅读进度", "Reading progress")));
       if (entry.last) {
-        badges.appendChild(makeEl(doc, "span", "library-badge library-badge--soft", "最近阅读"));
+        badges.appendChild(makeEl(doc, "span", "library-badge library-badge--soft", T("最近阅读", "Last read")));
       }
     } else {
-      if (entry.hasQuote) badges.appendChild(makeEl(doc, "span", "library-badge library-badge--quote", "摘录"));
-      if (entry.hasComment) badges.appendChild(makeEl(doc, "span", "library-badge library-badge--note", "批注"));
+      if (entry.hasQuote) badges.appendChild(makeEl(doc, "span", "library-badge library-badge--quote", T("摘录", "Excerpt")));
+      if (entry.hasComment) badges.appendChild(makeEl(doc, "span", "library-badge library-badge--note", T("批注", "Note")));
     }
     head.appendChild(badges);
     var heading = makeEl(doc, "h3", "library-card-title");
@@ -886,7 +1525,7 @@
         });
         savedFoot.appendChild(tagBox);
       }
-      savedFoot.appendChild(makeLink(doc, entry.url, "阅读原文 →"));
+      savedFoot.appendChild(makeLink(doc, entry.url, T("阅读原文 →", "Read post →")));
       card.appendChild(savedFoot);
       return card;
     }
@@ -897,15 +1536,17 @@
       bar.setAttribute("aria-valuemin", "0");
       bar.setAttribute("aria-valuemax", "100");
       bar.setAttribute("aria-valuenow", String(entry.percent));
-      bar.setAttribute("aria-label", "阅读进度");
+      bar.setAttribute("aria-label", T("阅读进度", "Reading progress"));
       var fill = makeEl(doc, "span", "library-progress-fill");
       fill.style.width = entry.percent + "%";
       bar.appendChild(fill);
       card.appendChild(bar);
 
       var progressFoot = makeEl(doc, "footer", "library-card-foot");
-      progressFoot.appendChild(makeEl(doc, "span", "library-card-meta", "已读 " + entry.percent + "%"));
-      progressFoot.appendChild(makeLink(doc, entry.url, "继续阅读 →"));
+      progressFoot.appendChild(
+        makeEl(doc, "span", "library-card-meta", T("已读 " + entry.percent + "%", entry.percent + "% read"))
+      );
+      progressFoot.appendChild(makeLink(doc, entry.url, T("继续阅读 →", "Continue reading →")));
       card.appendChild(progressFoot);
       return card;
     }
@@ -918,23 +1559,23 @@
     }
     if (entry.comment) {
       var comment = makeEl(doc, "div", "library-comment");
-      comment.appendChild(makeEl(doc, "span", "library-comment-label", "批注"));
+      comment.appendChild(makeEl(doc, "span", "library-comment-label", T("批注", "Note")));
       comment.appendChild(makeEl(doc, "p", "library-comment-text", entry.comment));
       card.appendChild(comment);
     }
     var noteFoot = makeEl(doc, "footer", "library-card-foot");
     var lang = langLabel(entry.lang);
     if (lang) noteFoot.appendChild(makeEl(doc, "span", "library-card-meta", lang));
-    noteFoot.appendChild(makeLink(doc, entry.url, "回到原文 →"));
+    noteFoot.appendChild(makeLink(doc, entry.url, T("回到原文 →", "Back to post →")));
     card.appendChild(noteFoot);
     return card;
   }
 
-  function renderList(listEl, entries, doc) {
+  function renderList(listEl, entries, doc, t) {
     if (typeof listEl.replaceChildren === "function") listEl.replaceChildren();
     else listEl.textContent = "";
     entries.forEach(function (entry) {
-      listEl.appendChild(renderCard(entry, doc));
+      listEl.appendChild(renderCard(entry, doc, t));
     });
   }
 
@@ -979,6 +1620,26 @@
    * 挂载书房页。hub 为 [data-library-root] 元素；doc / win 便于测试注入。
    * 返回 { refresh } 以便外部在数据变化后手动刷新。
    */
+  // 书房页语言：优先预览面板上的 data-library-lang（library.py 按 lang 输出），
+  // 其次 <html lang>；默认中文。
+  function hubEnglish(hub, doc) {
+    var attr = "";
+    try {
+      var panel = typeof hub.querySelector === "function" ? hub.querySelector("[data-library-import-panel]") : null;
+      if (panel && typeof panel.getAttribute === "function") attr = panel.getAttribute("data-library-lang") || "";
+    } catch (error) {
+      attr = "";
+    }
+    if (!attr) {
+      try {
+        attr = (doc && doc.documentElement && doc.documentElement.lang) || "";
+      } catch (error) {
+        attr = "";
+      }
+    }
+    return isEnglishCode(attr);
+  }
+
   function mountHub(hub, doc, win) {
     if (!hub || !doc || typeof hub.querySelector !== "function") return null;
     var listEl = hub.querySelector("[data-library-list]");
@@ -1001,6 +1662,8 @@
     var root = normalizeRoot(hub.getAttribute("data-library-root") || "");
     var storage = getStorage(win);
     var state = { filter: "all", query: "" };
+    var english = hubEnglish(hub, doc);
+    var T = translator(english);
 
     function setStatus(message) {
       if (statusEl) statusEl.textContent = message || "";
@@ -1028,24 +1691,26 @@
         button.setAttribute("aria-pressed", active ? "true" : "false");
       });
 
-      renderList(listEl, visible, doc);
+      renderList(listEl, visible, doc, T);
       listEl.hidden = visible.length === 0;
       if (emptyEl) {
         var isEmpty = visible.length === 0;
         emptyEl.hidden = !isEmpty;
         if (isEmpty) {
           if (totalCounts.all === 0) {
-            if (emptyTitleEl) emptyTitleEl.textContent = "书房还是空的";
+            if (emptyTitleEl) emptyTitleEl.textContent = T("书房还是空的", "The study is empty");
             if (emptyHintEl) {
-              emptyHintEl.textContent =
-                "去文章页收藏一篇，或在阅读时选中一段话做摘录、写一条批注，它们会出现在这里。";
+              emptyHintEl.textContent = T(
+                "去文章页收藏一篇，或在阅读时选中一段话做摘录、写一条批注，它们会出现在这里。",
+                "Save a post from any article, or select a passage while reading to add an excerpt or a note. They will show up here."
+              );
             }
           } else {
-            if (emptyTitleEl) emptyTitleEl.textContent = "没有找到匹配的内容";
+            if (emptyTitleEl) emptyTitleEl.textContent = T("没有找到匹配的内容", "Nothing matched your search");
             if (emptyHintEl) {
               emptyHintEl.textContent = state.query.trim()
-                ? "换个关键词试试，或切回「全部」看看。"
-                : "这一类暂时还是空的，切回「全部」看看别的。";
+                ? T("换个关键词试试，或切回「全部」看看。", "Try another keyword, or switch back to “All”.")
+                : T("这一类暂时还是空的，切回「全部」看看别的。", "Nothing in this category yet. Switch back to “All” to see the rest.");
             }
           }
         }
@@ -1056,7 +1721,7 @@
     function exportEntries(kind) {
       var entries = currentEntries();
       if (!entries.length) {
-        setStatus("书房里还没有可以导出的内容。");
+        setStatus(T("书房里还没有可以导出的内容。", "There is nothing in the study to export yet."));
         return;
       }
       var now = new Date();
@@ -1070,7 +1735,11 @@
           toJSON(entries, { now: now }),
           "application/json"
         );
-        setStatus(ok ? "已导出 JSON，共 " + entries.length + " 条。" : "浏览器不支持直接下载，请换一个浏览器再试。");
+        setStatus(
+          ok
+            ? T("已导出 JSON，共 " + entries.length + " 条。", "Exported JSON with " + entries.length + " entries.")
+            : T("浏览器不支持直接下载，请换一个浏览器再试。", "This browser cannot download files directly. Please try another browser.")
+        );
       } else {
         ok = downloadFile(
           doc,
@@ -1079,7 +1748,11 @@
           toMarkdown(entries, { now: now }),
           "text/markdown"
         );
-        setStatus(ok ? "已导出 Markdown，共 " + entries.length + " 条。" : "浏览器不支持直接下载，请换一个浏览器再试。");
+        setStatus(
+          ok
+            ? T("已导出 Markdown，共 " + entries.length + " 条。", "Exported Markdown with " + entries.length + " entries.")
+            : T("浏览器不支持直接下载，请换一个浏览器再试。", "This browser cannot download files directly. Please try another browser.")
+        );
       }
     }
 
@@ -1101,9 +1774,12 @@
       armed = true;
       if (!clearEl) return;
       clearEl.classList.add("is-armed");
-      clearEl.textContent = "再点一次确认清空";
+      clearEl.textContent = T("再点一次确认清空", "Click again to clear");
       setStatus(
-        "将清除本机的收藏、摘录、批注与阅读进度；主题、阅读偏好与评论凭证不受影响。再点一次按钮即可清空。"
+        T(
+          "将清除本机的收藏、摘录、批注与阅读进度；主题、阅读偏好与评论凭证不受影响。再点一次按钮即可清空。",
+          "This will clear saved posts, excerpts, notes and reading progress on this device. Theme, reading preferences and comment tokens are left untouched. Click the button again to clear."
+        )
       );
       if (win && typeof win.setTimeout === "function") {
         armTimer = win.setTimeout(disarmClear, 8000);
@@ -1145,13 +1821,237 @@
         var removed = clearLocal(storage);
         setStatus(
           removed > 0
-            ? "已清空本机阅读数据，共移除 " + removed + " 项；主题与阅读偏好保持不变。"
-            : "本机没有需要清空的阅读数据。"
+            ? T(
+                "已清空本机阅读数据，共移除 " + removed + " 项；主题与阅读偏好保持不变。",
+                "Cleared local reading data: " + removed + " items removed. Theme and reading preferences are unchanged."
+              )
+            : T("本机没有需要清空的阅读数据。", "There is no local reading data to clear.")
         );
         refresh();
       });
       clearEl.addEventListener("blur", function () {
         if (armed) disarmClear();
+      });
+    }
+
+    /* ---- 导入恢复（V4.2）：本机文件 → 预览 → 确认写入 ---------------------- */
+    var importBtn = hub.querySelector("[data-library-import]");
+    var importInput = hub.querySelector("[data-library-import-input]");
+    var importPanel = hub.querySelector("[data-library-import-panel]");
+    var importFileEl = hub.querySelector("[data-library-import-file]");
+    var importConfirmEl = hub.querySelector("[data-library-import-confirm]");
+    var importCancelEl = hub.querySelector("[data-library-import-cancel]");
+    var importModeEls = toArray(hub.querySelectorAll("[data-library-import-mode]"));
+    var importCountEls = {};
+    toArray(hub.querySelectorAll("[data-library-import-count]")).forEach(function (node) {
+      var key = node.getAttribute("data-library-import-count");
+      if (key) importCountEls[key] = node;
+    });
+    var pendingImport = null;
+
+    function importLang() {
+      return english ? "en" : "zh";
+    }
+
+    function hideImportPanel() {
+      if (importPanel) importPanel.hidden = true;
+    }
+
+    function renderImportPreview(preview, fileName) {
+      if (!importPanel || !preview) return;
+      var values = {
+        total: preview.total,
+        saved: preview.byType.saved,
+        notes: preview.byType.notes,
+        progress: preview.byType.progress,
+        add: preview.add,
+        skip: preview.skip,
+        conflict: preview.conflict
+      };
+      Object.keys(values).forEach(function (key) {
+        if (importCountEls[key]) importCountEls[key].textContent = String(values[key]);
+      });
+      if (importFileEl) importFileEl.textContent = fileName ? T("文件：", "File: ") + fileName : "";
+      importModeEls.forEach(function (radio) {
+        radio.checked = (radio.value === "merge" ? "merge" : "fill") === preview.mode;
+      });
+      importPanel.hidden = false;
+    }
+
+    function importSummaryMessage(applied) {
+      var text = T(
+        "已导入：新增 " + applied.added + " 条，跳过 " + applied.skipped + " 条",
+        "Imported: " + applied.added + " added, " + applied.skipped + " skipped"
+      );
+      if (applied.conflicts) {
+        text += T("（其中冲突 " + applied.conflicts + " 条）", " (" + applied.conflicts + " conflicts)");
+      }
+      if (applied.invalid) {
+        text += T("；无效条目 " + applied.invalid + " 条未导入", "; " + applied.invalid + " invalid entries ignored");
+      }
+      if (applied.last === "added") {
+        text += T("；最近阅读标记已更新", "; last-read marker updated");
+      } else if (applied.last === "conflict") {
+        text += T("；最近阅读标记保持原样（冲突未覆盖）", "; last-read marker kept as it was (conflict, not overwritten)");
+      }
+      text += T("。", ".");
+      return text;
+    }
+
+    function handleImportText(text, name, size) {
+      var prepared = previewImport(text, storage, { lang: importLang(), bytes: size });
+      if (!prepared.ok) {
+        pendingImport = null;
+        hideImportPanel();
+        setStatus(prepared.errors.join(" "));
+        return;
+      }
+      pendingImport = { text: text, name: name || "", size: size };
+      renderImportPreview(prepared.preview, pendingImport.name);
+      setStatus(
+        T(
+          "已读取文件，尚未写入任何数据。核对预览后点「确认导入」。",
+          "The file has been read and nothing has been written yet. Check the preview, then choose “Confirm import”."
+        )
+      );
+    }
+
+    if (importBtn && importInput) {
+      importBtn.addEventListener("click", function () {
+        pendingImport = null;
+        hideImportPanel();
+        try {
+          importInput.click();
+        } catch (error) {
+          setStatus(
+            T(
+              "当前浏览器无法打开文件选择框，请换一个浏览器再试。",
+              "This browser could not open the file picker. Please try another browser."
+            )
+          );
+        }
+      });
+      importInput.addEventListener("change", function () {
+        var file = importInput.files && importInput.files.length ? importInput.files[0] : null;
+        if (!file) return;
+        var name = typeof file.name === "string" ? file.name : "";
+        var size = typeof file.size === "number" ? file.size : NaN;
+        // 先按文件大小粗筛；读取后 parseImport 还会按 UTF-8 字节数再校验一次。
+        if (Number.isFinite(size) && size > IMPORT_MAX_BYTES) {
+          pendingImport = null;
+          hideImportPanel();
+          setStatus(
+            T(
+              "文件太大（约 " + formatMegabytes(size) + "），超过 " + formatMegabytes(IMPORT_MAX_BYTES) + " 的大小上限，已拒绝导入。本机数据没有变化。",
+              "The file is too large (about " + formatMegabytes(size) + "), over the " + formatMegabytes(IMPORT_MAX_BYTES) + " limit, so it was rejected. Nothing changed."
+            )
+          );
+          try {
+            importInput.value = "";
+          } catch (error) {
+            /* 忽略 */
+          }
+          return;
+        }
+        var Reader = (win && win.FileReader) || (typeof FileReader !== "undefined" ? FileReader : null);
+        if (!Reader) {
+          pendingImport = null;
+          hideImportPanel();
+          setStatus(
+            T(
+              "当前浏览器不支持读取本地文件，请换一个浏览器再试。",
+              "This browser cannot read local files. Please try another browser."
+            )
+          );
+          return;
+        }
+        try {
+          var reader = new Reader();
+          reader.onload = function () {
+            handleImportText(typeof reader.result === "string" ? reader.result : "", name, size);
+          };
+          reader.onerror = function () {
+            pendingImport = null;
+            hideImportPanel();
+            setStatus(
+              T(
+                "读取文件失败，本机数据没有变化。请确认文件没有被其它程序占用后重试。",
+                "Reading the file failed. Nothing changed. Make sure no other program is using the file and try again."
+              )
+            );
+          };
+          reader.readAsText(file, "utf-8");
+        } catch (error) {
+          pendingImport = null;
+          hideImportPanel();
+          setStatus(T("读取文件失败，本机数据没有变化。", "Reading the file failed. Nothing changed."));
+        }
+        // 允许连续选择同一个文件。
+        try {
+          importInput.value = "";
+        } catch (error) {
+          /* 忽略 */
+        }
+      });
+    } else if (importBtn) {
+      importBtn.addEventListener("click", function () {
+        setStatus(
+          T("这个页面缺少文件选择控件，无法导入。", "This page has no file input, so importing is unavailable.")
+        );
+      });
+    }
+
+    importModeEls.forEach(function (radio) {
+      radio.addEventListener("change", function () {
+        if (!radio.checked || !pendingImport) return;
+        var mode = radio.value === "merge" ? "merge" : "fill";
+        var prepared = previewImport(pendingImport.text, storage, {
+          lang: importLang(),
+          mode: mode,
+          bytes: pendingImport.size
+        });
+        if (!prepared.ok) {
+          pendingImport = null;
+          hideImportPanel();
+          setStatus(prepared.errors.join(" "));
+          return;
+        }
+        renderImportPreview(prepared.preview, pendingImport.name);
+        setStatus(T("已切换合并方式，尚未写入任何数据。", "Merge mode changed; nothing has been written yet."));
+      });
+    });
+
+    if (importConfirmEl) {
+      importConfirmEl.addEventListener("click", function () {
+        if (!pendingImport) {
+          hideImportPanel();
+          return;
+        }
+        var mode = "fill";
+        importModeEls.forEach(function (radio) {
+          if (radio.checked) mode = radio.value === "merge" ? "merge" : "fill";
+        });
+        var outcome = importJSON(pendingImport.text, storage, {
+          lang: importLang(),
+          mode: mode,
+          bytes: pendingImport.size
+        });
+        if (!outcome.ok) {
+          setStatus(outcome.errors.join(" "));
+          return;
+        }
+        pendingImport = null;
+        hideImportPanel();
+        setStatus(importSummaryMessage(outcome.applied));
+        refresh();
+      });
+    }
+
+    if (importCancelEl) {
+      importCancelEl.addEventListener("click", function () {
+        pendingImport = null;
+        hideImportPanel();
+        setStatus(T("已取消导入，本机数据没有变化。", "Import cancelled. Nothing changed."));
       });
     }
 
@@ -1198,6 +2098,12 @@
     var hooks = toArray(doc.querySelectorAll("[data-work-progress]"));
     if (!hooks.length) return 0;
     var snapshot = readStore(getStorage(win));
+    var english = false;
+    try {
+      english = isEnglishCode((doc.documentElement && doc.documentElement.lang) || "");
+    } catch (error) {
+      english = false;
+    }
     var filled = 0;
     hooks.forEach(function (hook) {
       var slug = hook.getAttribute("data-work-post") || "";
@@ -1209,7 +2115,11 @@
       }
       var label = hook.querySelector("[data-work-progress-label]");
       var fill = hook.querySelector("[data-work-progress-fill]");
-      if (label) label.textContent = "上次读到 " + progress.percent + "%";
+      if (label) {
+        label.textContent = english
+          ? "Last read " + progress.percent + "%"
+          : "上次读到 " + progress.percent + "%";
+      }
       if (fill && fill.style) fill.style.width = progress.percent + "%";
       hook.hidden = false;
       filled += 1;
@@ -1229,7 +2139,7 @@
   }
 
   var api = {
-    version: "1.0",
+    version: "1.2",
     keys: {
       savedPrefix: SAVED_PREFIX,
       positionPrefix: POSITION_PREFIX,
@@ -1244,6 +2154,15 @@
     search: search,
     toMarkdown: toMarkdown,
     toJSON: toJSON,
+    importMaxBytes: IMPORT_MAX_BYTES,
+    importModes: IMPORT_MODES.slice(),
+    parseImport: parseImport,
+    normalizeImportEntry: normalizeImportEntry,
+    planImportItems: planImportItems,
+    mergeNotes: mergeNotes,
+    previewImport: previewImport,
+    applyImport: applyImport,
+    importJSON: importJSON,
     clearLocal: clearLocal,
     isLibraryKey: isLibraryKey,
     catalogFromDocument: catalogFromDocument,

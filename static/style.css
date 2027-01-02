@@ -4257,3 +4257,95 @@ img[role=button]{cursor:zoom-in}
   .study-bridge a,.page-backtop,.pager-link,.site-nav a{transition:none}
   .page-backtop:hover{transform:none}
 }
+
+/* ==========================================================================
+   V4.2 阅读细节：财经紧凑阅读、核心结论、图表目录与口径、书架作品入口
+   小说与随笔不命中 [data-reading-mode="compact"]，保持原有文学版式。
+   ========================================================================== */
+
+/* —— 紧凑阅读：只作用于 data-reading-mode="compact" 的文章 —— */
+.post[data-reading-mode="compact"] .post-hero{padding-top:clamp(1.9rem,4vw,3.2rem);padding-bottom:1.1rem}
+.post[data-reading-mode="compact"] .post-kicker{margin-bottom:1.1rem}
+.post[data-reading-mode="compact"] .post-hero h1{max-width:860px;font-size:clamp(1.95rem,3.6vw,3.05rem);line-height:1.3;letter-spacing:-.02em;text-wrap:balance}
+.post[data-reading-mode="compact"] .post-summary{max-width:720px;margin:.85rem auto 1.1rem;font-size:.96rem;line-height:1.82}
+.post[data-reading-mode="compact"] .prose h2{margin-top:2.1em}
+.post[data-reading-mode="compact"] .chart-figure{margin:1.9rem 0}
+
+/* —— 核心结论：标题下摘要卡片，结论逐条编号，打印/读屏都按列表处理 —— */
+.key-points{max-width:720px;margin:1.15rem auto 1.35rem;padding:17px 22px 16px;border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:12px;background:color-mix(in srgb,var(--accent) 5%,var(--paper-raised));color:var(--ink);text-align:left}
+.key-points h2{display:flex;align-items:center;gap:8px;margin:0 0 9px;color:var(--accent-deep);font:600 12px/1.5 var(--sans);letter-spacing:.12em;text-transform:uppercase}
+.key-points h2::before{content:"✳";font-size:12px;line-height:1;color:var(--accent);letter-spacing:0}
+.key-points ol{list-style:none;margin:0;padding:0;counter-reset:key-point;display:grid;gap:7px}
+.key-points li{position:relative;padding-left:2.1em;color:var(--ink);font:15px/1.78 var(--sans);overflow-wrap:anywhere;counter-increment:key-point}
+.key-points li::before{content:counter(key-point,decimal-leading-zero);position:absolute;left:0;top:.28em;color:var(--accent-deep);font:600 11px/1.6 var(--mono);letter-spacing:.02em}
+
+/* —— 图表目录与数据口径：正文上方的索引卡片，长口径在 390px 下自然换行 —— */
+.chart-toc{margin:0 0 1.9rem;padding:15px 20px 14px;border:1px solid var(--line);border-radius:14px;background:var(--paper-raised);color:var(--ink);text-align:left}
+.chart-toc h2{display:flex;align-items:center;gap:8px;margin:0 0 7px;color:var(--ink-soft);font:600 12px/1.5 var(--sans);letter-spacing:.12em;text-transform:uppercase}
+.chart-toc h2::before{content:"◆";font-size:8px;line-height:1;color:var(--accent);letter-spacing:0}
+.chart-toc ol{list-style:none;margin:0;padding:0;counter-reset:chart-toc;display:grid}
+.chart-toc li{position:relative;display:grid;gap:2px;padding:9px 0 9px 2.3em;border-top:1px solid var(--line);counter-increment:chart-toc}
+.chart-toc li:first-child{border-top:0;padding-top:4px}
+.chart-toc li:last-child{padding-bottom:0}
+.chart-toc li::before{content:counter(chart-toc,decimal-leading-zero);position:absolute;left:0;top:12px;color:var(--accent-deep);font:600 11px/1.6 var(--mono);letter-spacing:.02em}
+.chart-toc li:first-child::before{top:7px}
+.chart-toc strong{color:var(--ink);font:500 15px/1.55 var(--serif);overflow-wrap:anywhere}
+.chart-toc small{color:var(--ink-soft);font:12px/1.7 var(--sans);overflow-wrap:anywhere}
+[data-theme="dark"] .chart-toc small{color:var(--ink-soft)}
+[data-theme="dark"] .key-points{border-color:var(--line);border-left-color:var(--accent);background:color-mix(in srgb,var(--accent) 9%,var(--paper-raised))}
+
+/* —— 书架：作品详情 / 下载 EPUB 次级入口（与「开始阅读」主按钮同排可换行） —— */
+.folio-info :is(.folio-open,.folio-detail,.folio-epub,[data-book-resume]){vertical-align:middle}
+.folio-detail,.folio-epub{display:inline-flex;align-items:center;gap:.35em;min-height:40px;margin:4px 6px 4px 0;padding:9px 15px;border:1px solid var(--line-strong);border-radius:30px;background:transparent;color:var(--ink-soft);font:14px/1.2 var(--sans);text-decoration:none;transition:border-color .2s ease,color .2s ease,background-color .2s ease}
+.folio-detail:hover,.folio-detail:focus-visible{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 7%,transparent);color:var(--accent-deep)}
+.folio-epub{border-color:color-mix(in srgb,var(--accent) 48%,var(--line));background:color-mix(in srgb,var(--accent) 8%,var(--paper-raised));color:var(--accent-deep);font-weight:600}
+.folio-epub:hover,.folio-epub:focus-visible{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 15%,var(--paper-raised));color:var(--accent-deep)}
+.folio-detail:focus-visible,.folio-epub:focus-visible,.folio-open:focus-visible,.folio-cover:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:30px}
+.folio-toc a:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+
+/* —— 作品页：无剧透梗概（若构建层单独输出 .work-summary；.work-description 已由 library.css 负责） —— */
+.work-page .work-summary{max-width:40em;margin:0 0 1.15rem;color:var(--ink-soft);font:0.94rem/1.95 var(--sans);overflow-wrap:anywhere}
+
+/* —— 390px：紧凑标题与两个新卡片收紧内边距，口径文字不撑破版面 —— */
+@media(max-width:760px){
+  .post[data-reading-mode="compact"] .post-hero{padding:26px 0 10px}
+}
+@media(max-width:640px){
+  .key-points{margin:1rem auto 1.1rem;padding:14px 15px 13px;border-radius:11px}
+  .key-points h2{margin-bottom:8px;font-size:11.5px}
+  .key-points li{padding-left:1.85em;font-size:14px;line-height:1.75}
+  .chart-toc{margin-bottom:1.4rem;padding:13px 15px 12px;border-radius:12px}
+  .chart-toc h2{font-size:11.5px}
+  .chart-toc li{padding:8px 0 8px 2.1em}
+  .chart-toc li::before{top:10px}
+  .chart-toc li:first-child::before{top:6px}
+  .chart-toc strong{font-size:14px}
+  .chart-toc small{font-size:12px;line-height:1.65}
+  .post[data-reading-mode="compact"] .chart-figure{margin:1.5rem 0}
+}
+@media(max-width:620px){
+  .post[data-reading-mode="compact"] .post-hero h1{font-size:clamp(1.58rem,6.8vw,2rem);line-height:1.34;letter-spacing:-.01em}
+  .post[data-reading-mode="compact"] .post-summary{font-size:.94rem;line-height:1.8}
+}
+@media(max-width:540px){
+  .folio-detail,.folio-epub{min-height:38px;margin:3px 4px 3px 0;padding:8px 11px;font-size:12px}
+}
+
+/* —— 减少动效：新增入口的过渡直接关闭 —— */
+@media (prefers-reduced-motion: reduce) {
+  .folio-detail,.folio-epub{transition:none}
+}
+
+/* —— 打印：隐藏交互控件，保留结论/图表/来源/口径，避免分页切断 —— */
+@media print {
+  .folio-detail,.folio-epub,.folio-open,.folio-info [data-book-resume],.work-actions,.work-progress,.reader-actions,.reader-dock,.reader-dialog,.continue-strip{display:none!important}
+  .post[data-reading-mode="compact"] .post-hero{padding-top:0}
+  .post[data-reading-mode="compact"] .post-hero h1{font-size:24pt;line-height:1.28}
+  .key-points,.chart-toc,.chart-figure,.post-sources,.post-series,.post-changelog,.backtest-report,.data-snapshot,.review-card,.folio-cover,.folio-info{break-inside:avoid;page-break-inside:avoid}
+  .key-points li,.chart-toc li{break-inside:avoid;page-break-inside:avoid}
+  .prose h2,.prose h3,.prose h4{break-after:avoid;page-break-after:avoid}
+  /* 深色主题打印时，卡片与图表强制回到纸面配色（图表网格/文字用 currentColor）。 */
+  .key-points,.chart-toc,.chart-figure,.post-sources,.post-changelog,.backtest-report,.data-snapshot,.review-card{background:#fff!important;color:#111!important;border-color:#c9c4b8!important;box-shadow:none!important}
+  .key-points h2,.key-points li,.chart-toc h2,.chart-toc strong,.chart-toc small,.chart-figure figcaption,.chart-figure figcaption strong,.chart-legend,.post-sources h2,.post-sources a,.post-sources small,.post-sources li,.post-changelog-title,.post-changelog-list,.backtest-report h2,.backtest-report dt,.backtest-report dd,.data-snapshot h2,.review-card h2{color:#111!important}
+  .key-points li::before,.chart-toc li::before,.key-points h2::before,.chart-toc h2::before,.post-changelog-date{color:#444!important}
+}

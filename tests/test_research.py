@@ -719,22 +719,47 @@ class BacktestNotesTests(ResearchTestCase):
         self.assertIn("滑点 未提供", costs)
 
     def test_out_of_sample_variants(self):
+        # V4.2 起样本外口径收紧：单一 oos 起始日不再称「已验证」，只写「仅提供起始日，未构成样本外验证」；
+        # out_of_sample 只是作者自述标记，没有区间/冻结/证据时同样不构成验证。
         base = "equity: 1, 1.1, 1.21\nperiods: 2\n"
         cases = [
-            ("", "未提供"),
-            ("oos: 2026-06-30\n", "有，样本外起点 2026-06-30"),
-            ("out_of_sample: 是\n", "是"),
-            ("out_of_sample: 否\n", "否"),
-            ("out_of_sample: yes\n", "是"),
-            ("out_of_sample: no\n", "否"),
-            ("out_of_sample: 待定\n", "待定"),
-            ("oos: 2026-06-30\nout_of_sample: 是\n", "是（样本外起点 2026-06-30）"),
-            ("oos: 2026/6/30\n", "有，样本外起点 2026-06-30"),
+            ("", "missing", "未提供", False),
+            (
+                "oos: 2026-06-30\n",
+                "start_only",
+                "仅提供起始日（2026-06-30），未构成样本外验证",
+                False,
+            ),
+            ("out_of_sample: 是\n", "declared", "未构成样本外验证", False),
+            ("out_of_sample: 否\n", "declared", "否（声明为非样本外验证", False),
+            ("out_of_sample: yes\n", "declared", "out_of_sample 标记为「是」", False),
+            ("out_of_sample: no\n", "declared", "否（声明为非样本外验证", False),
+            ("out_of_sample: 待定\n", "declared", "out_of_sample 标记为「待定」", False),
+            (
+                "oos: 2026-06-30\nout_of_sample: 是\n",
+                "start_only",
+                "out_of_sample 标记为「是」；仅提供起始日（2026-06-30），未构成样本外验证",
+                False,
+            ),
+            (
+                "oos: 2026/6/30\n",
+                "start_only",
+                "仅提供起始日（2026-06-30），未构成样本外验证",
+                False,
+            ),
         ]
-        for extra, expected in cases:
+        for extra, status, expected, verified in cases:
             with self.subTest(extra=extra):
                 oos = note_of(research.backtest_report(base + extra), "backtest-oos")
-                self.assertIn(f"<span>{expected}</span>", oos)
+                self.assertIn(f'data-oos-status="{status}"', oos)
+                self.assertIn(f'data-oos-verified="{"true" if verified else "false"}"', oos)
+                self.assertIn(expected, oos)
+                self.assertIn("样本外区间（按 equity 日期核对）：", oos)
+                self.assertIn("参数冻结日期：", oos)
+                self.assertIn("测试证据：", oos)
+                # 单一 oos 起始日或仅自述标记时，绝不能出现「已验证」「已构成样本外验证」。
+                self.assertNotIn("已构成样本外验证", oos)
+                self.assertNotIn("已验证", oos)
 
     def test_title_source_as_of_method_note(self):
         spec = (

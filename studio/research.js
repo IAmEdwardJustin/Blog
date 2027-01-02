@@ -1,4 +1,4 @@
-/* Edward's Notes — 研究工具（V4.1 财经与量化研究工作台）。
+/* Edward's Notes — 研究工具（V4.2 财经与量化研究工作台）。
  *
  * 原生 JavaScript、无依赖、无构建步骤、不联网上传。加载后若页面存在写作工具栏
  * （[data-writing-tools] 或 .writing-tools），就在工具栏追加「研究工具」按钮；点开是
@@ -11,6 +11,13 @@
  * Studio 的 POST /api/manage/research（op: list / get / save / compare / export）读写
  * research/snapshots/ 下的本地 JSON 快照。数据只在本机浏览器内处理，文件选择用
  * FileReader 读取、不上传；插入的块文本会随正文公开，请勿粘贴持仓、客户信息等敏感数据。
+ *
+ * V4.2：图表页在块文本预览旁增加实时 SVG 预览——POST /api/manage/chart-preview
+ * {spec, lang} → {ok, html}；服务端 HTML 只写入 sandbox="" 的 iframe.srcdoc（不执行
+ * 脚本、不触碰主文档），输入去抖约 300ms，前端校验失败显示中文错误且不发请求，接口
+ * 缺失/出错时回退到块文本预览。CSV 解析支持 RFC 4180 引号字段（含字段内逗号/换行、
+ * "" 转义、BOM、CRLF）并兼容旧版逗号/制表符/全角逗号；回测表单新增 oos_start /
+ * oos_end / param_freeze / test_evidence 可选字段（旧 oos 仍兼容）。
  *
  * 与 Studio 的关系：不修改 studio.js。优先使用可选的桥 window.Studio（若 lead 在
  * studio.js 暴露了 {insertBlock, api, toast}）；没有桥时自带等价回退：
@@ -40,7 +47,7 @@
      * 常量与基础小工具
      * ------------------------------------------------------------------ */
 
-    var VERSION = "4.1.0";
+    var VERSION = "4.2.0";
     var BLOCK_KINDS = ["chart", "backtest", "review", "snapshot"];
     var CHART_TYPES = ["line", "bar", "area", "equity", "drawdown", "volume", "candlestick", "dual"];
     var CHART_TYPE_LABELS = {
@@ -63,6 +70,8 @@
       { name: "library", label: "数据快照库" }
     ];
     var RESEARCH_API = "/api/manage/research";
+    var CHART_PREVIEW_API = "/api/manage/chart-preview";
+    var CHART_PREVIEW_DEBOUNCE_MS = 300;
     var MAX_FILE_BYTES = 2 * 1024 * 1024;
     var SLUG_RE = /^[a-z0-9_-]{1,64}$/;
     var RESERVED_NAMES = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/;
@@ -188,27 +197,70 @@
     }
 
     /* ------------------------------------------------------------------ *
-     * CSV 解析（与 charts.py 数据行规则一致：逗号 / 制表符 / 全角逗号）
+     * CSV 解析（RFC 4180 引号字段；兼容旧版逗号 / 制表符 / 全角逗号）
      * ------------------------------------------------------------------ */
 
     /**
      * 把粘贴/读取的 CSV 文本解析成 {header, rows, width, error}。
-     * 空行忽略；每行去掉行尾空白后按 `,`、`\t`、`，` 拆列并去单元格首尾空白；
-     * 第一行是表头；短行补空串、长行把表头补成「列N」；没有内容时 error 为中文提示。
+     * 标准 RFC 4180：字段可用双引号包裹，字段内可含逗号、制表符、全角逗号与换行，
+     * 连续两个双引号 `""` 表示一个字面引号；支持 BOM 与 CRLF/CR/LF 换行。
+     * 兼容旧版简单 CSV（逗号/制表符/全角逗号分隔、未加引号、行尾空白）。
+     * 未加引号的单元格去首尾空白，引号字段保留字段内内容；空行忽略；第一行是表头；
+     * 短行补空串、长行把表头补成「列N」；没有内容时 error 为中文提示。
      */
     function parseCsv(text) {
       var source = String(text == null ? "" : text)
         .replace(/^\uFEFF/, "")
         .replace(/\r\n?/g, "\n");
-      var rawLines = source.split("\n");
-      var table = [];
-      for (var i = 0; i < rawLines.length; i++) {
-        var line = rawLines[i];
-        if (!line.trim()) continue;
-        var cells = line.replace(/\s+$/, "").split(/[,\t，]/);
-        for (var j = 0; j < cells.length; j++) cells[j] = cells[j].trim();
-        table.push(cells);
+      var records = [];
+      var row = [];
+      var field = "";
+      var quoted = false;
+      var i = 0;
+      var n = source.length;
+      function endField() {
+        row.push(quoted ? field : field.trim());
+        field = "";
+        quoted = false;
       }
+      function endRow() {
+        endField();
+        var blank = true;
+        for (var k = 0; k < row.length; k++) {
+          if (row[k] !== "") { blank = false; break; }
+        }
+        if (!blank) records.push(row);
+        row = [];
+      }
+      while (i < n) {
+        var ch = source.charAt(i);
+        if (ch === '"' && !quoted && field.trim() === "") {
+          // 只在字段开头尝试完整引号字段；``"引号" & <b>`` 这类旧的字面引号写法因闭合引号后
+          // 不是分隔符而退回普通文本，保持与旧 CSV / 旧图表标签的兼容。
+          var parsed = parseQuotedCell(source, i);
+          if (parsed) {
+            field = parsed.value;
+            quoted = true;
+            i = parsed.next;
+            continue;
+          }
+        }
+        if (ch === "\t") {
+          // 行尾空白（空格/制表符）不是分隔符：兼容旧 CSV 每行末尾的空格/制表符。
+          var look = i + 1;
+          while (look < n && (source.charAt(look) === " " || source.charAt(look) === "\t")) look += 1;
+          if (look >= n || source.charAt(look) === "\n") { i = look; continue; }
+          endField();
+          i += 1;
+          continue;
+        }
+        if (ch === "," || ch === "，") { endField(); i += 1; continue; }
+        if (ch === "\n") { endRow(); i += 1; continue; }
+        field += ch;
+        i += 1;
+      }
+      if (quoted || field !== "" || row.length) endRow();
+      var table = records;
       if (!table.length) {
         return { header: [], rows: [], width: 0, error: "还没有数据：请粘贴带表头的 CSV，或选择本机 CSV 文件。" };
       }
@@ -223,11 +275,76 @@
       return { header: header, rows: rows, width: width, error: "" };
     }
 
+    /**
+     * 尝试解析一个完整的引号单元格（``""`` → 字面引号）。闭合引号后（跳过空格）必须紧跟
+     * 分隔符或行尾才算引号字段，否则返回 null 按字面文本处理（兼容旧标签里的字面引号）。
+     */
+    function parseQuotedCell(text, start) {
+      var out = "";
+      var i = start + 1;
+      var n = text.length;
+      while (i < n) {
+        var ch = text.charAt(i);
+        if (ch === '"') {
+          if (text.charAt(i + 1) === '"') { out += '"'; i += 2; continue; }
+          i += 1;
+          while (i < n && text.charAt(i) === " ") i += 1;
+          if (
+            i >= n ||
+            text.charAt(i) === "," ||
+            text.charAt(i) === "\t" ||
+            text.charAt(i) === "，" ||
+            text.charAt(i) === "\n"
+          ) {
+            return { value: out, next: i };
+          }
+          return null;
+        }
+        out += ch;
+        i += 1;
+      }
+      return null;
+    }
+
+    /**
+     * 拆一行块数据（~~~chart 数据行 / 回测「日期, 净值」行）：兼容旧的逗号、制表符、全角
+     * 逗号分隔与字面引号，也支持 RFC 4180 引号单元格（字段内逗号不拆列）。
+     */
     function splitCells(line) {
-      return String(line == null ? "" : line)
-        .replace(/\s+$/, "")
-        .split(/[,\t，]/)
-        .map(function (cell) { return cell.trim(); });
+      var text = String(line == null ? "" : line).replace(/\s+$/, "");
+      var cells = [];
+      var i = 0;
+      var n = text.length;
+      while (true) {
+        while (i < n && text.charAt(i) === " ") i += 1;
+        if (i < n && text.charAt(i) === '"') {
+          var parsed = parseQuotedCell(text, i);
+          if (parsed) {
+            cells.push(parsed.value);
+            i = parsed.next;
+            if (i >= n) break;
+            i += 1;
+            if (i >= n) { cells.push(""); break; }
+            continue;
+          }
+        }
+        var end = i;
+        while (end < n && text.charAt(end) !== "," && text.charAt(end) !== "\t" && text.charAt(end) !== "，") end += 1;
+        cells.push(text.slice(i, end).trim());
+        if (end >= n) break;
+        i = end + 1;
+        if (i >= n) { cells.push(""); break; }
+      }
+      return cells;
+    }
+
+    /** 把单元格写回 CSV 文本（编辑现有块回填表单时用）：含分隔符/引号/换行/首尾空白时加引号。 */
+    function csvCellText(value) {
+      var text = String(value == null ? "" : value);
+      if (/[",\r\n\t，]/.test(text) || text !== text.trim()) {
+        return '"' + text.replace(/"/g, '""') + '"';
+      }
+      return text;
     }
 
     /* ------------------------------------------------------------------ *
@@ -461,7 +578,9 @@
             return copy;
           }));
         }
-        var data = csvRows.map(function (row) { return row.join(", "); }).join("\n");
+        var data = csvRows.map(function (row) {
+          return row.map(csvCellText).join(", ");
+        }).join("\n");
         var valueCols = [];
         if (!isCandle) {
           for (var col = 1; col < header.length; col++) valueCols.push(col);
@@ -504,6 +623,10 @@
           fees: m.fees || "",
           slippage: m.slippage || "",
           oos: m.oos || "",
+          oosStart: m.oos_start || "",
+          oosEnd: m.oos_end || "",
+          paramFreeze: m.param_freeze || "",
+          testEvidence: m.test_evidence || "",
           outOfSample: m.out_of_sample || ""
         };
       }
@@ -590,6 +713,15 @@
       function cellOf(row, index) {
         return index >= 0 && index < row.length ? row[index] : "";
       }
+      /** 图表块的一行以逗号分隔：标签含逗号/制表符/引号时按 RFC 4180 加引号，换行直接拒绝。 */
+      function quoteChartCell(text, where) {
+        var value = String(text == null ? "" : text);
+        if (/[\r\n]/.test(value)) {
+          throw new Error(where + "不能包含换行：~~~chart 的数据行每行一条，请把换行改成空格或删去。");
+        }
+        if (/[",\t，]/.test(value)) return '"' + value.replace(/"/g, '""') + '"';
+        return value;
+      }
 
       if (type === "candlestick") {
         if (width < 5) {
@@ -623,7 +755,9 @@
           if (low.value > Math.min(open.value, close.value)) {
             throw new Error(where + "（" + dateText + "）最低价不能高于开盘价或收盘价：" + low.text + "。");
           }
-          candleRows.push([dateText, open.text, high.text, low.text, close.text].join(", "));
+          candleRows.push(
+            [quoteChartCell(dateText, where + "日期"), open.text, high.text, low.text, close.text].join(", ")
+          );
         });
         var candleLines = ["~~~chart"].concat(chartMetaLines("candlestick", f, [], []), candleRows, ["~~~"]);
         return candleLines.join("\n");
@@ -653,6 +787,7 @@
           );
         }
         if (userSeries.length === 1) {
+          if (/[\r\n]/.test(userSeries[0])) throw new Error("序列名不能包含换行：请写成单行名称。");
           names = [userSeries[0]];
           emitSeries = true;
         } else {
@@ -668,10 +803,19 @@
           names = userSeries.slice();
         } else {
           names = autoSeriesNames(valueCols.map(function (index) { return header[index]; }), "序列");
+          names.forEach(function (name) {
+            if (/[,，|｜\r\n]/.test(name)) {
+              throw new Error(
+                "CSV 列名「" + clip(name, 24) + "」含有逗号、竖线或换行，无法自动作为序列名；" +
+                  "请在「序列名」里手动填写（用逗号分隔，名称本身不含逗号/竖线）。"
+              );
+            }
+          });
         }
         var seenNames = {};
         names.forEach(function (name) {
           if (!trim(name)) throw new Error("序列名不能为空：请用逗号分隔并为每个数值列写一个名称。");
+          if (/[\r\n]/.test(name)) throw new Error("序列名不能包含换行：请写成单行名称。");
           if (seenNames[name]) throw new Error("序列名重复：「" + clip(name, 24) + "」；请改成不同的名称。");
           seenNames[name] = true;
         });
@@ -702,7 +846,7 @@
         if (!label) {
           throw new Error(where + "缺少标签（第 " + (labelCol + 1) + " 列为空）；请检查标签列是否选对。");
         }
-        var parts = [label];
+        var parts = [quoteChartCell(label, where + "标签")];
         valueCols.forEach(function (column, position) {
           var columnName = header[column] || "第 " + (column + 1) + " 列";
           var parsedNumber = numberText(
@@ -870,10 +1014,40 @@
         if (slippage.value < 0) throw new Error("slippage 不能为负数：「" + slippage.text + "」。");
         lines.push("slippage: " + slippage.text);
       }
+      var oos = "";
       if (trim(f.oos)) {
-        var oos = normalizeDate(f.oos);
+        oos = normalizeDate(f.oos);
         if (!oos) throw new Error("oos（样本外起点）应为合法日期（YYYY-MM-DD）：「" + clip(f.oos) + "」。");
         lines.push("oos: " + oos);
+      }
+      var oosStart = "";
+      if (trim(f.oosStart)) {
+        oosStart = normalizeDate(f.oosStart);
+        if (!oosStart) throw new Error("oos_start（样本外起始日）应为合法日期（YYYY-MM-DD）：「" + clip(f.oosStart) + "」。");
+        if (oos && oos !== oosStart) {
+          throw new Error("oos 与 oos_start 不一致（" + oos + " ≠ " + oosStart + "）：请只保留一个样本外起始日。");
+        }
+        lines.push("oos_start: " + oosStart);
+      }
+      var oosEnd = "";
+      if (trim(f.oosEnd)) {
+        oosEnd = normalizeDate(f.oosEnd);
+        if (!oosEnd) throw new Error("oos_end（样本外结束日）应为合法日期（YYYY-MM-DD）：「" + clip(f.oosEnd) + "」。");
+        if (!oos && !oosStart) {
+          throw new Error("提供了 oos_end（样本外结束日）但缺少 oos_start（样本外起始日）：请同时填写样本外起始日。");
+        }
+        if ((oosStart || oos) > oosEnd) {
+          throw new Error("样本外区间不合法：oos_start " + (oosStart || oos) + " 晚于 oos_end " + oosEnd + "。");
+        }
+        lines.push("oos_end: " + oosEnd);
+      }
+      if (trim(f.paramFreeze)) {
+        var paramFreeze = normalizeDate(f.paramFreeze);
+        if (!paramFreeze) throw new Error("param_freeze（参数冻结日期）应为合法日期（YYYY-MM-DD）：「" + clip(f.paramFreeze) + "」。");
+        lines.push("param_freeze: " + paramFreeze);
+      }
+      if (trim(f.testEvidence)) {
+        lines.push("test_evidence: " + oneLine(f.testEvidence));
       }
       var flag = trim(f.outOfSample);
       if (flag) {
@@ -1155,6 +1329,10 @@
           fees: readValue("backtest.fees"),
           slippage: readValue("backtest.slippage"),
           oos: readValue("backtest.oos"),
+          oosStart: readValue("backtest.oosStart"),
+          oosEnd: readValue("backtest.oosEnd"),
+          paramFreeze: readValue("backtest.paramFreeze"),
+          testEvidence: readValue("backtest.testEvidence"),
           method: readValue("backtest.method"),
           source: readValue("backtest.source"),
           asOf: readValue("backtest.asOf"),
@@ -1223,6 +1401,121 @@
         if (preview.classList) preview.classList.add("is-error");
         if (note) note.textContent = "请按提示修正表单";
       }
+      if (kind === "chart") scheduleChartPreview();
+    }
+
+    /* ------------------------------------------------------------------ *
+     * 图表实时预览：POST /api/manage/chart-preview → sandbox="" 的 iframe.srcdoc
+     *
+     * 安全约束：服务端返回的 HTML 只写入 iframe 的 srcdoc 属性，iframe 固定 sandbox=""
+     * （不授予脚本执行或同源权限），脚本不会执行、也无法触碰主文档；绝不把返回的 HTML
+     * 写进主文档的 innerHTML/textContent。接口缺失或出错时回退到块文本预览。
+     * ------------------------------------------------------------------ */
+
+    function chartPreviewLang() {
+      var editor = getEditor();
+      var raw = editor && typeof editor.lang === "string" ? editor.lang : "";
+      if (!raw && doc && doc.documentElement) raw = String(doc.documentElement.lang || "");
+      return /^en\b/i.test(raw) ? "en" : "zh";
+    }
+
+    function chartPreviewError(error) {
+      if (error && error.network) return "无法连接 Local Studio，请确认 studio.py 仍在运行。";
+      var status = error && error.status;
+      if (status === 404 || status === 405 || status === 501) {
+        return "当前 Studio 后端尚未接入图表预览接口（" + CHART_PREVIEW_API + "）。";
+      }
+      return messageOf(error) || "图表预览请求失败。";
+    }
+
+    function showChartFallback(text) {
+      if (!ui || !ui.chartPreview) return;
+      var cp = ui.chartPreview;
+      cp.frame.srcdoc = "";
+      cp.frame.hidden = true;
+      cp.fallback.hidden = false;
+      cp.fallback.textContent = text;
+      if (cp.fallback.classList) cp.fallback.classList.add("is-error");
+      cp.status = "fallback";
+      cp.error = text;
+      cp.note.textContent = "已回退到块文本预览";
+    }
+
+    /** chartSpec 产出的是带 ~~~chart 围栏的完整块；预览接口按 charts.render(spec) 只接收块正文。 */
+    function chartPreviewSpec(blockText) {
+      var lines = String(blockText == null ? "" : blockText).replace(/\r\n?/g, "\n").split("\n");
+      if (lines.length >= 2 && lines[0].indexOf("~~~") === 0 && lines[lines.length - 1] === "~~~") {
+        return lines.slice(1, -1).join("\n");
+      }
+      return lines.join("\n");
+    }
+
+    function runChartPreview() {
+      if (!ui || !ui.chartPreview) return;
+      var cp = ui.chartPreview;
+      var spec;
+      try {
+        spec = chartPreviewSpec(chartSpec(readForm("chart")));
+      } catch (error) {
+        // 前端校验失败：显示中文错误，不发送预览请求。
+        cp.seq += 1;
+        cp.lastSpec = "";
+        cp.lastLang = "";
+        showChartFallback("无法生成图表预览：" + messageOf(error));
+        cp.status = "invalid";
+        cp.error = messageOf(error);
+        cp.note.textContent = "请先修正表单（未发送预览请求）";
+        return;
+      }
+      var lang = chartPreviewLang();
+      if (spec === cp.lastSpec && lang === cp.lastLang && cp.status === "ready") return;
+      var token = (cp.seq += 1);
+      cp.status = "loading";
+      cp.error = "";
+      if (cp.note.classList) cp.note.classList.remove("is-error");
+      cp.note.textContent = "正在生成预览…";
+      callApi(CHART_PREVIEW_API, { method: "POST", body: { spec: spec, lang: lang } }).then(
+        function (data) {
+          if (!ui || !ui.chartPreview || token !== cp.seq) return;
+          var html = data && typeof data.html === "string" ? data.html : "";
+          if (!data || data.ok !== true || !html) {
+            showChartFallback("图表预览接口返回了无法识别的数据，已回退到块文本预览。");
+            return;
+          }
+          // 只进沙箱 iframe 的 srcdoc；sandbox="" 在 addPreview 里固定设置，这里不解除。
+          cp.frame.srcdoc = html;
+          cp.frame.hidden = false;
+          cp.fallback.hidden = true;
+          cp.fallback.textContent = "";
+          if (cp.fallback.classList) cp.fallback.classList.remove("is-error");
+          cp.lastSpec = spec;
+          cp.lastLang = lang;
+          cp.status = "ready";
+          cp.error = "";
+          cp.note.textContent = "已生成 SVG 预览（沙箱 iframe，不执行脚本）";
+        },
+        function (error) {
+          if (!ui || !ui.chartPreview || token !== cp.seq) return;
+          cp.lastSpec = "";
+          cp.lastLang = "";
+          showChartFallback(
+            "实时预览暂不可用：" + chartPreviewError(error) + " 仍可查看上方块文本预览并插入正文。"
+          );
+        }
+      );
+    }
+
+    function scheduleChartPreview() {
+      if (!ui || !ui.chartPreview) return;
+      var cp = ui.chartPreview;
+      var timerFn = win && typeof win.setTimeout === "function" ? win.setTimeout : null;
+      var clearFn = win && typeof win.clearTimeout === "function" ? win.clearTimeout : null;
+      if (typeof timerFn !== "function") return;
+      if (cp.timer && typeof clearFn === "function") clearFn.call(win, cp.timer);
+      cp.timer = timerFn.call(win, function () {
+        cp.timer = 0;
+        runChartPreview();
+      }, CHART_PREVIEW_DEBOUNCE_MS);
     }
 
     /* ------------------------------------------------------------------ *
@@ -1430,6 +1723,10 @@
         setControlValue(controls["backtest.fees"], values.fees || "");
         setControlValue(controls["backtest.slippage"], values.slippage || "");
         setControlValue(controls["backtest.oos"], values.oos || "");
+        setControlValue(controls["backtest.oosStart"], values.oosStart || "");
+        setControlValue(controls["backtest.oosEnd"], values.oosEnd || "");
+        setControlValue(controls["backtest.paramFreeze"], values.paramFreeze || "");
+        setControlValue(controls["backtest.testEvidence"], values.testEvidence || "");
         setControlValue(controls["backtest.outOfSample"], values.outOfSample || "");
         refreshPreview("backtest");
         return;
@@ -2088,9 +2385,53 @@
       var pre = make("pre", "rt-preview");
       pre.setAttribute("data-rt-preview", kind);
       wrap.appendChild(pre);
-      panel.appendChild(wrap);
+      if (kind !== "chart") {
+        panel.appendChild(wrap);
+        ui.previews[kind] = pre;
+        ui.previewNotes[kind] = note;
+        return;
+      }
+      // 图表页：块文本预览与实时 SVG 预览并排。服务端 HTML 只进 sandbox="" 的 iframe.srcdoc。
+      var row = make("div", "rt-preview-row");
+      row.appendChild(wrap);
+      var live = make("div", "rt-preview-wrap rt-live-wrap");
+      var liveHead = make("div", "rt-preview-head");
+      liveHead.appendChild(make("span", "rt-preview-title", "实时图表预览（沙箱 iframe，不执行脚本）"));
+      var liveNote = make("span", "rt-preview-note", "");
+      liveNote.setAttribute("data-rt-chart-live-note", "");
+      liveHead.appendChild(liveNote);
+      live.appendChild(liveHead);
+      var frame = make("iframe", "rt-chart-frame");
+      frame.setAttribute("data-rt-chart-preview", "");
+      frame.setAttribute("sandbox", "");
+      frame.setAttribute("title", "图表实时预览（沙箱 iframe，不执行脚本）");
+      frame.setAttribute("referrerpolicy", "no-referrer");
+      frame.setAttribute("loading", "lazy");
+      frame.srcdoc = "";
+      frame.hidden = true;
+      live.appendChild(frame);
+      var fallback = make(
+        "p",
+        "rt-chart-fallback",
+        "填写有效数据后在此显示实时 SVG 预览（沙箱 iframe，不执行脚本）。"
+      );
+      fallback.setAttribute("data-rt-chart-fallback", "");
+      live.appendChild(fallback);
+      row.appendChild(live);
+      panel.appendChild(row);
       ui.previews[kind] = pre;
       ui.previewNotes[kind] = note;
+      ui.chartPreview = {
+        frame: frame,
+        note: liveNote,
+        fallback: fallback,
+        timer: 0,
+        seq: 0,
+        lastSpec: "",
+        lastLang: "",
+        status: "idle",
+        error: ""
+      };
     }
 
     function addActions(panel, kind) {
@@ -2245,6 +2586,19 @@
       addField(grid, "单边费率 fees", inputControl("text", "backtest.fees", "如 0.0003（仅标注，不另扣）"));
       addField(grid, "单边滑点 slippage", inputControl("text", "backtest.slippage", "如 0.0005（仅标注，不另扣）"));
       addField(grid, "样本外起点 oos", inputControl("text", "backtest.oos", "YYYY-MM-DD（可选）"));
+      addField(
+        grid,
+        "样本外起始日 oos_start",
+        inputControl("text", "backtest.oosStart", "YYYY-MM-DD（新写法，可选）"),
+        "与 oos_end、param_freeze、test_evidence 一起填写，报告才会写「已构成样本外验证」；只填 oos 起始日会明确写「未构成样本外验证」。"
+      );
+      addField(grid, "样本外结束日 oos_end", inputControl("text", "backtest.oosEnd", "YYYY-MM-DD（可选）"));
+      addField(grid, "参数冻结日期 param_freeze", inputControl("text", "backtest.paramFreeze", "YYYY-MM-DD（可选）"));
+      addField(
+        grid,
+        "测试证据 test_evidence",
+        inputControl("text", "backtest.testEvidence", "如：样本外区间未参与参数拟合（可选）")
+      );
       var flagSelect = selectControl("backtest.outOfSample", false);
       fillOptions(
         flagSelect,
@@ -2537,7 +2891,8 @@
         actions: {},
         previews: {},
         previewNotes: {},
-        chart: null
+        chart: null,
+        chartPreview: null
       };
       ui.actions["close"] = closeButton;
       ui.actions["cancel-edit"] = cancelEdit;
@@ -2706,7 +3061,10 @@
           libraryAvailable: state.library.available,
           libraryLoaded: state.library.loaded,
           snapshotCount: state.library.snapshots.length,
-          selected: state.library.selected ? { name: state.library.selected.name, version: state.library.selected.version } : null
+          selected: state.library.selected ? { name: state.library.selected.name, version: state.library.selected.version } : null,
+          chartPreview: ui && ui.chartPreview
+            ? { status: ui.chartPreview.status, error: ui.chartPreview.error }
+            : null
         };
       }
     };

@@ -90,3 +90,8 @@ jobs:
       # 泄漏时以退出码 1 阻断；旧图 EXIF GPS 与本机路径痕迹只警告，不阻断。
       - name: 公开产物隐私审计
         run: python tools/check_public_assets.py dist
+
+      # 构建后的 dist 契约与严格隐私边界审计：dist 不入库，单元测试阶段相关用例会 skip，
+      # 因此在这里真正运行。只读、不联网；V4.2 起让 dist 契约在 CI 实际生效。
+      - name: 构建产物契约与隐私边界测试
+        run: python -m unittest tests.test_v41_build_contract tests.test_v42_security -v

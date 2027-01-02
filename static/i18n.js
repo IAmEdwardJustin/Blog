@@ -142,7 +142,17 @@ window.JournalI18n = (function () {
     "outline.title": { zh: "本页目录", en: "On this page" },
     "outline.backTop": { zh: "回到顶部", en: "Back to top" },
     "chart.scroll": { zh: "图表，可横向滚动查看", en: "Chart, scroll horizontally to explore" },
-    "table.scroll": { zh: "表格，可横向滚动查看", en: "Table, scroll horizontally to explore" }
+    "table.scroll": { zh: "表格，可横向滚动查看", en: "Table, scroll horizontally to explore" },
+
+    /* V4.2 阅读细节：紧凑阅读、作品详情与 EPUB 入口 */
+    "reading.keyPoints": { zh: "核心结论", en: "Key takeaways" },
+    "reading.chartToc": { zh: "图表目录", en: "Chart index" },
+    "reading.dataNotes": { zh: "数据口径", en: "Data notes" },
+    "reading.estimate": { zh: "预计阅读", en: "Estimated reading" },
+    "reading.minutes": { zh: "分钟", en: "min" },
+    "work.details": { zh: "作品详情", en: "Details" },
+    "work.epub": { zh: "下载 EPUB", en: "Download EPUB" },
+    "work.summary": { zh: "无剧透梗概", en: "Spoiler-free summary" }
   };
 
   /* 语言取自 <html lang>，与页面渲染语言保持一致。 */

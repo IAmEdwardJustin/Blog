@@ -88,7 +88,7 @@ def run_node(node: str, args: list[str], *, stdin: str | None = None, timeout: i
 
 
 def studio_list_item(**overrides):
-    """构造一条与 /api/posts 列表项形状一致的文章数据。"""
+    """构造一条与 /api/posts 列表项形状一致的文章数据（V4.2 起带源文件内容摘要 version）。"""
 
     post = {
         "slug": "sample",
@@ -98,6 +98,28 @@ def studio_list_item(**overrides):
         "has_zh": True,
         "has_en": False,
         "draft": False,
+        "version": "v1",
+        "updated_at": UPDATED_AT,
+    }
+    post.update(overrides)
+    return post
+
+
+def studio_full_post(**overrides):
+    """构造一条完整文章（/api/posts/<slug> 或保存回包形状：带 content / content_en）。"""
+
+    post = {
+        "slug": "sample",
+        "title": "示例文章",
+        "summary": "中文摘要",
+        "content": "中文正文",
+        "title_en": "Sample Post",
+        "summary_en": "English summary",
+        "content_en": "English body.",
+        "has_zh": True,
+        "has_en": True,
+        "draft": False,
+        "version": "v1",
         "updated_at": UPDATED_AT,
     }
     post.update(overrides)
@@ -375,6 +397,46 @@ class AlbumMarkupTests(unittest.TestCase):
         self.assertIn("<dd>Nikon FM2</dd>", out)
         self.assertNotIn("30.5", out)
 
+    def test_english_labels_and_gps_still_dropped(self):
+        clean = {
+            "shot_date": "2025-10-01",
+            "camera": "Nikon FM2",
+            "lens": "50mm f/1.4",
+            "film": "Kodak Portra 400",
+            "caption": "Autumn light by the window.",
+        }
+        meta = dict(
+            clean,
+            gps="30.5728,104.0668",
+            location="成都 · 玉林路",
+            lat=30.5728,
+            lng=104.0668,
+            coordinates="30.5728N 104.0668E",
+            altitude=500,
+        )
+        out = media_meta.album_markup(meta, lang="en")
+        rows = re.findall(r"<dt>(.*?)</dt><dd>(.*?)</dd>", out)
+        self.assertEqual(
+            rows,
+            [
+                ("Shot", "2025-10-01"),
+                ("Camera", "Nikon FM2"),
+                ("Lens", "50mm f/1.4"),
+                ("Film", "Kodak Portra 400"),
+                ("Caption", "Autumn light by the window."),
+            ],
+        )
+        self.assertEqual(out, media_meta.album_markup(clean, lang="en"), "英文标签下 GPS / 位置字段同样必须完全忽略")
+        self.assertEqual(out, library.album_meta_markup(clean, lang="en"))
+        for leaked in ("30.5728", "104.0668", "成都", "玉林路", "gps", "location", "coordinates", "altitude", "拍摄时间", "相机"):
+            self.assertNotIn(leaked, out, f"英文摄影元数据不应输出 {leaked}")
+        # 默认（不传 lang）保持 V4.1 的中文标签；显式 lang="zh" 同理。
+        zh = media_meta.album_markup({"camera": "Nikon FM2"})
+        self.assertEqual(zh, '<dl class="album-meta"><div class="album-meta-row"><dt>相机</dt><dd>Nikon FM2</dd></div></dl>')
+        self.assertEqual(media_meta.album_markup({"camera": "Nikon FM2"}, lang="zh"), zh)
+        # 只有位置字段时，英文下也返回空串。
+        self.assertEqual(media_meta.album_markup({"gps": "30.5,104.0", "location": "成都"}, lang="en"), "")
+
 
 class MusicMarkupTests(unittest.TestCase):
     def test_info_rows_are_rendered_and_escaped(self):
@@ -463,6 +525,60 @@ class MusicMarkupTests(unittest.TestCase):
         self.assertEqual(info, '<dl class="music-meta"><div class="music-meta-row"><dt>作品</dt><dd>夜曲</dd></div></dl>')
         links = media_meta.music_markup({"score": "static/music/a.pdf"})
         self.assertEqual(links, library.music_links_markup({"score": "static/music/a.pdf"}))
+
+    def test_english_labels_for_info_and_links(self):
+        meta = {
+            "work": "Nocturne",
+            "artist": "Edward",
+            "album": "Nocturnes",
+            "year": "2026",
+            "score": "static/music/a.pdf",
+            "audio": "https://example.com/a.mp3",
+            "notes": "posts/nocturne.html",
+            "gps": "30.5728,104.0668",
+            "location": "成都",
+        }
+        out = media_meta.music_markup(meta, lang="en")
+        rows = re.findall(r'<div class="music-meta-row"><dt>(.*?)</dt><dd>(.*?)</dd></div>', out)
+        self.assertEqual(
+            rows,
+            [("Work", "Nocturne"), ("Artist", "Edward"), ("Album", "Nocturnes"), ("Year", "2026")],
+        )
+        self.assertIn('data-music-kind="score">Score</a>', out)
+        self.assertIn('data-music-kind="notes">Notes</a>', out)
+        self.assertIn('data-music-kind="audio" target="_blank" rel="noopener noreferrer">Recording</a>', out)
+        self.assertIn('aria-label="Related score and recording"', out)
+        for leaked in ("30.5728", "104.0668", "成都", "gps", "location", "作品", "艺术家", "专辑", "发行年份", "乐谱", "录音", "手记", "关联乐谱与录音"):
+            self.assertNotIn(leaked, out, f"英文音乐元数据不应输出 {leaked}")
+        # 站内相对链接部分与 library.music_links_markup(lang="en") 完全一致。
+        self.assertEqual(
+            media_meta.music_markup({"score": "static/music/a.pdf", "notes": "posts/nocturne.html"}, lang="en"),
+            library.music_links_markup({"score": "static/music/a.pdf", "notes": "posts/nocturne.html"}, lang="en"),
+        )
+        # 默认 / lang="zh" 保持中文旧行为。
+        zh = media_meta.music_markup({"work": "夜曲", "score": "static/music/a.pdf"})
+        self.assertIn("<dt>作品</dt><dd>夜曲</dd>", zh)
+        self.assertIn('data-music-kind="score">乐谱</a>', zh)
+        self.assertEqual(media_meta.music_markup({"work": "夜曲", "score": "static/music/a.pdf"}, lang="zh"), zh)
+        self.assertIn('data-music-kind="score">Score</a>', media_meta.music_markup({"score": "static/music/a.pdf"}, lang="en"))
+
+    def test_english_markup_still_escapes_and_rejects_dangerous_links(self):
+        out = media_meta.music_markup(
+            {"work": '"><script>alert(1)</script>', "audio": 'https://example.com/a"onmouseover="alert(1)', "score": "javascript:alert(1)"},
+            lang="en",
+        )
+        self.assertNotIn("<script", out)
+        self.assertNotIn('onmouseover="', out)
+        self.assertNotIn("javascript:", out)
+        self.assertIn("&lt;script&gt;", out)
+        self.assertNotIn('data-music-kind="score"', out)
+        for value in ("data:text/html,<script>alert(1)</script>", "//evil.example/x.pdf", "../secret.pdf", "static/../../secret.pdf"):
+            with self.subTest(value=value):
+                bad = media_meta.music_markup({"score": value, "work": "Nocturne"}, lang="en")
+                self.assertNotIn('data-music-kind="score"', bad)
+                self.assertNotIn("secret", bad)
+                self.assertNotIn("evil.example", bad)
+                self.assertIn("<dd>Nocturne</dd>", bad)
 
 
 # ---------------------------------------------------------------------------
@@ -748,16 +864,46 @@ function walk(node, out) { out.push(node); node.children.forEach((child) => walk
 
 const output = {};
 
-output.statuses = input.statusCases.map((item) => ({
-  status: T.translationStatus(item.post, item.syncAt === undefined ? null : item.syncAt),
-  detailZh: T.translationDetail(item.post, T.translationStatus(item.post, item.syncAt === undefined ? null : item.syncAt), false),
-  detailEn: T.translationDetail(item.post, T.translationStatus(item.post, item.syncAt === undefined ? null : item.syncAt), true),
-}));
+/* V4.2：statusCases 用 record 描述本机记录：null / "self"（由 recordPost 或 post 现场生成
+   V4.2 记录）/ 对象（原样传入）/ 数字（V4.1 旧时间戳，只应得到「待核对」）。 */
+function statusRecordFor(item) {
+  if (item.record === "self") {
+    return T.buildSyncRecord(item.recordPost || item.post, { now: "2027-01-02T04:00:00.000Z" });
+  }
+  return item.record === undefined ? null : item.record;
+}
+
+output.statuses = input.statusCases.map((item) => {
+  const record = statusRecordFor(item);
+  const status = T.translationStatus(item.post, record);
+  return {
+    status: status,
+    detailZh: T.translationDetail(item.post, status, false),
+    detailEn: T.translationDetail(item.post, status, true),
+  };
+});
 
 output.panels = input.panels.map((panel) => {
-  const sync = panel.sync || {};
-  const lookup = (slug) => (Object.prototype.hasOwnProperty.call(sync, slug) ? sync[slug] : null);
-  const rows = T.translationRows(panel.posts, { isEnglish: Boolean(panel.isEnglish), syncAt: lookup });
+  /* V4.2：records[slug] = "auto"（按当前列表项生成记录）| "auto-old"（旧 version 的记录）
+     | 记录对象；legacy[slug] = V4.1 旧时间戳（毫秒）。panel.syncAt 仍支持 V4.1 注入方式。 */
+  const records = panel.records || {};
+  const legacy = panel.legacy || {};
+  const findPost = (slug) => (panel.posts || []).find((post) => post && String(post.slug || "") === slug) || {};
+  const recordLookup = (slug) => {
+    const spec = records[slug];
+    if (spec === "auto") return T.buildSyncRecord(findPost(slug), { now: "2027-01-02T04:00:00.000Z" });
+    if (spec === "auto-old") {
+      const base = findPost(slug);
+      return T.buildSyncRecord(Object.assign({}, base, { version: "old-version-" + String(base.version || "") }), { now: "2027-01-02T04:00:00.000Z" });
+    }
+    return spec && typeof spec === "object" ? spec : null;
+  };
+  const legacyLookup = (slug) => (Object.prototype.hasOwnProperty.call(legacy, slug) ? legacy[slug] : null);
+  const options = { isEnglish: Boolean(panel.isEnglish), record: recordLookup, legacy: legacyLookup };
+  if (panel.syncAt) {
+    options.syncAt = (slug) => (Object.prototype.hasOwnProperty.call(panel.syncAt, slug) ? panel.syncAt[slug] : null);
+  }
+  const rows = T.translationRows(panel.posts, options);
   const counts = T.translationSummary(rows);
   const container = new FakeNode("div");
   const opened = [];
@@ -774,6 +920,7 @@ output.panels = input.panels.map((panel) => {
     rows: rows.map((row) => ({
       slug: row.slug, title: row.title, status: row.status, statusLabel: row.statusLabel,
       detail: row.detail, syncLabel: row.syncLabel, canConfirm: row.canConfirm,
+      legacy: Boolean(row.legacy), hasRecord: Boolean(row.hasRecord), syncAt: row.syncAt,
     })),
     counts,
     opened,
@@ -794,9 +941,12 @@ output.i18n = {
   en: sandbox.window.StudioI18n.t("translation.status.stale", true),
   bilingualZh: sandbox.window.StudioI18n.t("sidebar.bilingual", false),
   bilingualEn: sandbox.window.StudioI18n.t("sidebar.bilingual", true),
+  legacyZh: sandbox.window.StudioI18n.t("translation.syncLegacy", false),
+  legacyEn: sandbox.window.StudioI18n.t("translation.syncLegacy", true),
 };
 
 output.syncPrefix = T.TRANSLATION_SYNC_PREFIX;
+output.syncPrefixV2 = T.TRANSLATION_SYNC_V2_PREFIX;
 output.tolerance = T.TRANSLATION_SYNC_TOLERANCE_MS;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -809,12 +959,17 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     } else if (step.op === "set") {
       fakeStorage.setItem(step.key, step.value);
     } else if (step.op === "write") {
-      T.writeTranslationSync(step.slug, step.when);
+      T.writeTranslationSync(step.slug, step.record);
+    } else if (step.op === "forget") {
+      T.forgetTranslationSync(step.slug);
+    } else if (step.op === "confirm") {
+      T.confirmTranslationSync(step.slug, step.post);
     }
     await sleep(step.wait || 0);
     output.syncOps.push({
       store: Object.fromEntries(store),
       read: step.readSlug ? T.readTranslationSync(step.readSlug) : undefined,
+      legacyRead: step.readLegacySlug ? T.readLegacyTranslationSync(step.readLegacySlug) : undefined,
     });
   }
   process.stdout.write(JSON.stringify(output));
@@ -869,55 +1024,93 @@ class StudioNodeTests(unittest.TestCase):
     # -- 状态判定 ------------------------------------------------------------------
 
     def test_translation_status_matrix(self):
-        updated = UPDATED_MS
+        """V4.2 内容哈希状态机：完整文章按 zhHash / enHash，列表项按 version + 英文指纹。"""
+
+        base_item = studio_list_item(has_en=True, title_en="Sample", summary_en="English summary.")
+        zh_only_item = studio_list_item(has_en=True, title_en="Sample", summary_en="English summary.", version="v2")
+        en_changed_item = studio_list_item(
+            has_en=True, title_en="Changed English Title", summary_en="English summary.", version="v2"
+        )
+        base_full = studio_full_post()
+        zh_changed_full = studio_full_post(content="中文正文（改）", version="v2")
+        en_changed_full = studio_full_post(content_en="English body rewritten.", version="v2")
+        same_full = studio_full_post(updated_at="", version="v1")
+
+        # (说明, 当前文章, 记录描述, 生成记录用的原稿, 期望状态)
         cases = [
             # 没有任何英文 → 未翻译
-            (studio_list_item(), None, "untranslated"),
+            ("no english", studio_list_item(), None, None, "untranslated"),
+            ("full no english", studio_full_post(title_en="", summary_en="", content_en=""), None, None, "untranslated"),
             # 只有英文标题 / 摘要、正文未译 → 翻译中
-            (studio_list_item(title_en="Sample"), None, "in_progress"),
-            (studio_list_item(summary_en="An English summary."), None, "in_progress"),
-            # 有英文正文但仍是草稿 → 翻译中
-            (studio_list_item(has_en=True, draft=True), None, "in_progress"),
-            (studio_list_item(has_en=True, draft=True), updated - 60000, "in_progress"),
-            # 英文已完成：没有保存记录 → 待核对
-            (studio_list_item(has_en=True), None, "unverified"),
-            # 记录晚于中文更新时间（含 2 秒容差内）→ 已完成
-            (studio_list_item(has_en=True), updated + 1000, "done"),
-            (studio_list_item(has_en=True), updated - 1000, "done"),
-            # 中文在英文保存之后又更新 → 待同步
-            (studio_list_item(has_en=True), updated - 60000, "stale"),
+            ("title only", studio_list_item(title_en="Sample"), None, None, "in_progress"),
+            ("summary only", studio_list_item(summary_en="An English summary."), None, None, "in_progress"),
+            # 有英文正文但仍是草稿 → 翻译中（有无记录都一样）
+            ("draft", studio_list_item(has_en=True, draft=True), None, None, "in_progress"),
+            ("draft with record", studio_list_item(has_en=True, draft=True), "self", None, "in_progress"),
+            # 英文已完成：没有记录 / 只有 V4.1 旧时间戳 → 待核对，绝不误报已完成
+            ("no record", base_item, None, None, "unverified"),
+            ("legacy timestamp", base_item, 1767326400000, None, "unverified"),
+            ("full no record", base_full, None, None, "unverified"),
+            # 记录与当前文件一致 → 已完成（列表项走 version）
+            ("list done", base_item, "self", None, "done"),
+            # 中文改了（源文件 version 变了），英文标题 / 摘要没变 → 待同步
+            ("list stale", zh_only_item, "self", base_item, "stale"),
+            # 英文标题变了（version 也变了）→ 待核对
+            ("list en title changed", en_changed_item, "self", base_item, "unverified"),
+            # 完整文章：真实内容哈希
+            ("full done", base_full, "self", None, "done"),
+            ("full stale zh body", zh_changed_full, "self", base_full, "stale"),
+            ("full stale zh only", studio_full_post(content="中文正文（改）", title_en="Sample Post", version="v2"), "self", base_full, "stale"),
+            ("full en changed", en_changed_full, "self", base_full, "unverified"),
+            # 记录一致时与 updated_at / mtime 无关
+            ("mtime empty", same_full, "self", None, "done"),
             # 英文已完成但没有中文原文 → 已完成，不误报待同步 / 待核对
-            (studio_list_item(has_en=True, has_zh=False), None, "done"),
-            (studio_list_item(has_en=True, has_zh=False), updated - 60000, "done"),
-            # updated_at 缺失或无法解析：有记录也判为待核对
-            (studio_list_item(has_en=True, updated_at=""), updated, "unverified"),
-            (studio_list_item(has_en=True, updated_at="not-a-date"), updated, "unverified"),
+            ("english only", studio_list_item(has_en=True, has_zh=False), None, None, "done"),
+            ("english only legacy", studio_list_item(has_en=True, has_zh=False), 1767326400000, None, "done"),
             # 给了 content_en 时以正文为准：空正文 → 未翻译；非空正文 → 有英文
-            (studio_list_item(has_en=False, content_en="", draft=False), None, "untranslated"),
-            (studio_list_item(has_en=False, content_en="English body.", draft=False), None, "unverified"),
-            (studio_list_item(has_en=False, content_en="English body.", draft=True), None, "in_progress"),
-            # 草稿 + 英文正文 + 中文已更新：仍属翻译中，不进入待同步
-            (studio_list_item(has_en=True, draft=True, updated_at=UPDATED_AT), updated - 60000, "in_progress"),
+            ("content_en empty", studio_list_item(has_en=False, content_en="", draft=False), None, None, "untranslated"),
+            ("content_en nonempty", studio_list_item(has_en=False, content_en="English body.", draft=False), None, None, "unverified"),
+            ("content_en draft", studio_list_item(has_en=False, content_en="English body.", draft=True), None, None, "in_progress"),
+            # 损坏 / 字段不全的记录按无记录处理
+            ("broken record", base_item, {"zhHash": "x"}, None, "unverified"),
+            ("legacy-shaped record", base_item, {"zhHash": "x", "enHash": "y"}, None, "unverified"),
         ]
-        payload = {"statusCases": [{"post": post, "syncAt": sync} for post, sync, _ in cases], "panels": [], "album": [], "music": [], "links": [], "clean": []}
+        status_cases = []
+        for _, post, record, record_post, _ in cases:
+            entry = {"post": post, "record": record}
+            if record_post is not None:
+                entry["recordPost"] = record_post
+            status_cases.append(entry)
+        payload = {"statusCases": status_cases, "panels": [], "album": [], "music": [], "links": [], "clean": []}
         output = self.run_harness(payload)
         actual = [item["status"] for item in output["statuses"]]
-        expected = [status for _, _, status in cases]
-        for index, (got, want) in enumerate(zip(actual, expected)):
-            with self.subTest(index=index, post=cases[index][0], syncAt=cases[index][1]):
-                self.assertEqual(got, want)
-        self.assertEqual(len(actual), len(expected))
+        for index, (label, _, _, _, want) in enumerate(cases):
+            with self.subTest(index=index, label=label):
+                self.assertEqual(actual[index], want, label)
+        self.assertEqual(len(actual), len(cases))
 
     def test_details_follow_status(self):
+        original = studio_list_item(has_en=True)
+        stale = studio_list_item(has_en=True, version="v2")
         cases = [
-            (studio_list_item(title_en="Sample"), None),
-            (studio_list_item(has_en=True, draft=True), None),
-            (studio_list_item(has_en=True), None),
-            (studio_list_item(has_en=True), UPDATED_MS - 60000),
-            (studio_list_item(has_en=True), UPDATED_MS + 1000),
-            (studio_list_item(), None),
+            (studio_list_item(title_en="Sample"), None, None),
+            (studio_list_item(has_en=True, draft=True), None, None),
+            (studio_list_item(has_en=True), None, None),
+            (stale, "self", original),
+            (studio_list_item(has_en=True), "self", None),
+            (studio_list_item(), None, None),
         ]
-        payload = {"statusCases": [{"post": post, "syncAt": sync} for post, sync in cases], "panels": [], "album": [], "music": [], "links": [], "clean": []}
+        payload = {
+            "statusCases": [
+                {"post": post, "record": record, **({"recordPost": record_post} if record_post is not None else {})}
+                for post, record, record_post in cases
+            ],
+            "panels": [],
+            "album": [],
+            "music": [],
+            "links": [],
+            "clean": [],
+        }
         output = self.run_harness(payload)
         zh = [item["detailZh"] for item in output["statuses"]]
         en = [item["detailEn"] for item in output["statuses"]]
@@ -926,9 +1119,9 @@ class StudioNodeTests(unittest.TestCase):
             [
                 "只有英文标题或摘要，正文还没译",
                 "英文稿还是草稿",
-                "还没有英文保存记录，无法判断是否同步",
-                "中文在上次英文保存之后又更新了，请核对英文",
-                "英文稿已完成并与中文同步",
+                "还没有可用的内容哈希记录，无法确认是否同步",
+                "中文内容在上次英文保存之后又更新了，请核对英文",
+                "英文稿已完成，内容哈希与记录一致",
                 "还没有英文稿",
             ],
         )
@@ -937,9 +1130,9 @@ class StudioNodeTests(unittest.TestCase):
             [
                 "English title or summary only; the body is not translated yet",
                 "The English draft is still marked as draft",
-                "No English save is recorded yet, so sync cannot be checked",
-                "The Chinese changed after the last English save; review the English",
-                "English is complete and in sync with the Chinese",
+                "No usable content-hash record yet, so sync cannot be confirmed",
+                "The Chinese content changed after the last English save; review the English",
+                "English is complete and matches the recorded content hashes",
                 "No English draft yet",
             ],
         )
@@ -957,12 +1150,13 @@ class StudioNodeTests(unittest.TestCase):
 
     def test_rows_counts_and_callbacks_zh(self):
         posts = self.panel_posts()
-        sync = {
-            "done-post": UPDATED_MS + 5000,
-            "draft-post": UPDATED_MS - 60000,
-            "stale-post": UPDATED_MS - 60000,
+        # V4.2：done-post 的记录与当前 version 一致；stale-post 的记录来自旧 version；draft-post 是草稿。
+        records = {
+            "done-post": "auto",
+            "draft-post": "auto",
+            "stale-post": "auto-old",
         }
-        output = self.run_harness({"statusCases": [], "panels": [{"posts": posts, "sync": sync, "isEnglish": False}], "album": [], "music": [], "links": [], "clean": []})
+        output = self.run_harness({"statusCases": [], "panels": [{"posts": posts, "records": records, "isEnglish": False}], "album": [], "music": [], "links": [], "clean": []})
         panel = output["panels"][0]
         self.assertEqual(
             [row["status"] for row in panel["rows"]],
@@ -984,15 +1178,18 @@ class StudioNodeTests(unittest.TestCase):
         self.assertEqual([row["canConfirm"] for row in panel["rows"]], [False, False, False, True, True])
         self.assertEqual(panel["opened"], ["done-post", "draft-post", "raw-post", "stale-post", "unverified-post"])
         self.assertEqual(panel["confirmed"], ["stale-post", "unverified-post"])
-        # 英文保存时间只显示在有记录的行上。
+        # 记录时间只显示在有待核对 / 待同步记录的行上；没有记录的行不显示。
         self.assertIn("英文上次保存", panel["rows"][0]["syncLabel"])
         self.assertEqual(panel["rows"][2]["syncLabel"], "")
         self.assertEqual(panel["rows"][4]["syncLabel"], "")
+        self.assertFalse(panel["rows"][0]["legacy"], "V4.2 记录不是旧版时间记录")
+        self.assertTrue(panel["rows"][0]["hasRecord"])
+        self.assertFalse(panel["rows"][4]["hasRecord"])
 
     def test_rendered_tree_uses_text_content_and_expected_classes(self):
         posts = self.panel_posts() + [studio_list_item(slug="xss-post", title='<img src=x onerror="alert(1)">', has_en=True)]
-        sync = {"done-post": UPDATED_MS + 5000, "stale-post": UPDATED_MS - 60000, "xss-post": UPDATED_MS + 5000}
-        output = self.run_harness({"statusCases": [], "panels": [{"posts": posts, "sync": sync, "isEnglish": False}], "album": [], "music": [], "links": [], "clean": []})
+        records = {"done-post": "auto", "stale-post": "auto-old", "xss-post": "auto"}
+        output = self.run_harness({"statusCases": [], "panels": [{"posts": posts, "records": records, "isEnglish": False}], "album": [], "music": [], "links": [], "clean": []})
         panel = output["panels"][0]
         tree = panel["tree"]
         self.assertEqual(tree["className"], "")
@@ -1046,10 +1243,10 @@ class StudioNodeTests(unittest.TestCase):
         self.assertNotIn("innerHTML", json.dumps(tree, ensure_ascii=False))
         # 行内 meta 含说明与英文保存时间。
         done_meta = rows[0]["children"][0]["children"][1]
-        self.assertIn("英文稿已完成并与中文同步", done_meta["text"])
+        self.assertIn("英文稿已完成，内容哈希与记录一致", done_meta["text"])
         self.assertIn("英文上次保存", done_meta["text"])
         stale_meta = rows[3]["children"][0]["children"][1]
-        self.assertIn("中文在上次英文保存之后又更新了，请核对英文", stale_meta["text"])
+        self.assertIn("中文内容在上次英文保存之后又更新了，请核对英文", stale_meta["text"])
 
     def test_rows_summary_for_empty_list(self):
         output = self.run_harness({"statusCases": [], "panels": [{"posts": [], "sync": {}, "isEnglish": False}], "album": [], "music": [], "links": [], "clean": []})
@@ -1066,21 +1263,22 @@ class StudioNodeTests(unittest.TestCase):
             studio_list_item(slug="en-empty", title="", title_en="", has_en=False),
             studio_list_item(slug="en-stale", title="中文标题", title_en="Stale Title", has_en=True),
         ]
-        sync = {"en-stale": UPDATED_MS - 60000}
-        output = self.run_harness({"statusCases": [], "panels": [{"posts": posts, "sync": sync, "isEnglish": True}], "album": [], "music": [], "links": [], "clean": []})
+        # en-stale 的记录来自旧 version（英文标题 / 摘要未变）→ 待同步。
+        records = {"en-stale": "auto-old"}
+        output = self.run_harness({"statusCases": [], "panels": [{"posts": posts, "records": records, "isEnglish": True}], "album": [], "music": [], "links": [], "clean": []})
         panel = output["panels"][0]
         self.assertEqual([row["status"] for row in panel["rows"]], ["done", "untranslated", "stale"])
         self.assertEqual([row["statusLabel"] for row in panel["rows"]], ["Done", "Untranslated", "Needs sync"])
         self.assertEqual([row["title"] for row in panel["rows"]], ["English Only Title", "Untitled", "中文标题"])
-        self.assertEqual(panel["rows"][0]["detail"], "English is complete and in sync with the Chinese")
+        self.assertEqual(panel["rows"][0]["detail"], "English is complete and matches the recorded content hashes")
         self.assertEqual(panel["rows"][1]["detail"], "No English draft yet")
-        self.assertEqual(panel["rows"][2]["detail"], "The Chinese changed after the last English save; review the English")
+        self.assertEqual(panel["rows"][2]["detail"], "The Chinese content changed after the last English save; review the English")
         self.assertTrue(panel["rows"][2]["syncLabel"].startswith("English last saved"))
         tree = panel["tree"]
         rows = [child for child in tree["children"] if child["className"] == "translation-row"]
         confirm = [c for c in rows[2]["children"][1]["children"] if c["className"] == "translation-confirm"]
         self.assertEqual(confirm[0]["text"], "Mark as synced")
-        self.assertEqual(confirm[0]["title"], "Confirm the English covers the latest Chinese and record the current time as the English check time")
+        self.assertEqual(confirm[0]["title"], "Confirm the English covers the latest Chinese and record the current Chinese and English content hashes as synced")
         self.assertEqual(rows[1]["children"][0]["children"][0]["text"], "Untitled")
 
     def test_i18n_dictionary_has_both_languages(self):
@@ -1089,11 +1287,17 @@ class StudioNodeTests(unittest.TestCase):
         self.assertEqual(output["i18n"]["en"], "Needs sync")
         self.assertEqual(output["i18n"]["bilingualZh"], "双语")
         self.assertEqual(output["i18n"]["bilingualEn"], "Bilingual")
+        self.assertEqual(output["i18n"]["legacyZh"], "旧版时间记录")
+        self.assertEqual(output["i18n"]["legacyEn"], "Legacy time record")
         self.assertEqual(output["syncPrefix"], "edward-translation-sync:")
+        self.assertEqual(output["syncPrefixV2"], "edward-translation-sync-v2:")
         self.assertEqual(output["tolerance"], 2000)
 
     def test_sync_record_rules(self):
-        """localStorage 记录：英文变了才刷新；只改中文保留旧时间（待同步）；清空英文删除记录。"""
+        """V4.2 localStorage 记录（内容哈希）：
+        英文变了 / 中英都没变 → 写当前 zhHash + enHash + version；
+        只改中文 → 保留旧记录（→ 待同步）；清空英文 → 删除记录；
+        改 slug → 迁移；旧 v1 时间记录只读、只显示「待核对」；损坏记录按无记录处理。"""
 
         empty = {"title": "", "summary": "", "content": "", "title_en": "", "summary_en": "", "content_en": ""}
         prev1 = {"title": "中文", "summary": "", "content": "正文", "title_en": "English", "summary_en": "", "content_en": "Body"}
@@ -1102,42 +1306,87 @@ class StudioNodeTests(unittest.TestCase):
         prev4 = dict(prev3)
         prev5 = {"title": "中文再改", "summary": "", "content": "正文再改", "title_en": "English", "summary_en": "", "content_en": "Body v2"}
         cleared = {"title": "中文再改", "summary": "", "content": "正文再改", "title_en": "", "summary_en": "", "content_en": ""}
+        legacy_prev = {"title": "旧", "summary": "", "content": "旧", "title_en": "EN", "summary_en": "", "content_en": "Body"}
+        legacy_payload = {"title": "旧改", "summary": "", "content": "旧改", "title_en": "EN", "summary_en": "", "content_en": "Body"}
+        confirm_post = studio_full_post(slug="c", version="v9")
         steps = [
-            # 1. 新稿首次保存且英文非空 → 写入记录
-            {"op": "remember", "previous": empty, "previousSlug": None, "saved": {"slug": "a"}, "payload": prev1, "wait": 15, "readSlug": "a"},
+            # 1. 新稿首次保存且英文非空 → 写入 V4.2 记录（内容哈希 + version）
+            {"op": "remember", "previous": empty, "previousSlug": None, "saved": {"slug": "a", "version": "v1"}, "payload": prev1, "wait": 15, "readSlug": "a"},
             # 2. 只改中文、英文没动 → 保留旧记录（面板会显示「原文更新后待同步」）
-            {"op": "remember", "previous": prev1, "previousSlug": "a", "saved": {"slug": "a"}, "payload": prev2, "wait": 15, "readSlug": "a"},
-            # 3. 英文更新 → 刷新记录
-            {"op": "remember", "previous": prev2, "previousSlug": "a", "saved": {"slug": "a"}, "payload": prev3, "wait": 15, "readSlug": "a"},
-            # 4. 原样保存（中英文都没变）→ 刷新记录，避免误报待同步
-            {"op": "remember", "previous": prev3, "previousSlug": "a", "saved": {"slug": "a"}, "payload": prev4, "wait": 15, "readSlug": "a"},
-            # 5. 改 slug 且只改中文 → 把旧记录迁移到新键（保留原时间）
-            {"op": "remember", "previous": prev4, "previousSlug": "a", "saved": {"slug": "b"}, "payload": prev5, "wait": 15, "readSlug": "b"},
+            {"op": "remember", "previous": prev1, "previousSlug": "a", "saved": {"slug": "a", "version": "v2"}, "payload": prev2, "wait": 15, "readSlug": "a"},
+            # 3. 英文更新 → 写入新的 enHash 与 version
+            {"op": "remember", "previous": prev2, "previousSlug": "a", "saved": {"slug": "a", "version": "v3"}, "payload": prev3, "wait": 15, "readSlug": "a"},
+            # 4. 原样保存（中英文都没变）→ 刷新记录到新 version，避免误报待同步
+            {"op": "remember", "previous": prev3, "previousSlug": "a", "saved": {"slug": "a", "version": "v4"}, "payload": prev4, "wait": 15, "readSlug": "a"},
+            # 5. 改 slug 且只改中文 → 把旧记录迁移到新键（保留旧哈希 / 旧 version）
+            {"op": "remember", "previous": prev4, "previousSlug": "a", "saved": {"slug": "b", "version": "v5"}, "payload": prev5, "wait": 15, "readSlug": "b"},
             # 6. 英文被清空 → 删除记录
-            {"op": "remember", "previous": prev5, "previousSlug": "b", "saved": {"slug": "b"}, "payload": cleared, "wait": 15, "readSlug": "b"},
+            {"op": "remember", "previous": prev5, "previousSlug": "b", "saved": {"slug": "b", "version": "v6"}, "payload": cleared, "wait": 15, "readSlug": "b"},
             # 7. 没有旧记录的旧文章只改中文 → 不写记录，保持「待核对」
-            {"op": "remember", "previous": {"title": "旧", "summary": "", "content": "旧", "title_en": "EN", "summary_en": "", "content_en": "Body"}, "previousSlug": "legacy", "saved": {"slug": "legacy"}, "payload": {"title": "旧改", "summary": "", "content": "旧改", "title_en": "EN", "summary_en": "", "content_en": "Body"}, "wait": 15, "readSlug": "legacy"},
-            # 8. 记录损坏 → 按无记录处理（待核对）
-            {"op": "set", "key": "edward-translation-sync:bad", "value": "not-a-date", "readSlug": "bad"},
+            {"op": "remember", "previous": legacy_prev, "previousSlug": "legacy", "saved": {"slug": "legacy", "version": "v1"}, "payload": legacy_payload, "wait": 15, "readSlug": "legacy"},
+            # 8. V4.2 记录损坏 → 按无记录处理（待核对）
+            {"op": "set", "key": "edward-translation-sync-v2:bad", "value": "not-json", "readSlug": "bad"},
+            # 9. V4.1 旧时间记录仍可读，但 readTranslationSync 不把它当 V4.2 记录
+            {"op": "set", "key": "edward-translation-sync:old-v1", "value": "2027-01-01T00:00:00.000Z", "readSlug": "old-v1", "readLegacySlug": "old-v1"},
+            # 10. 面板「确认已同步」：对完整文章写入当前内容哈希
+            {"op": "confirm", "slug": "c", "post": confirm_post, "wait": 15, "readSlug": "c"},
         ]
         payload = {"statusCases": [], "panels": [], "album": [], "music": [], "links": [], "clean": [], "syncOps": steps}
         output = self.run_harness(payload)
         ops = output["syncOps"]
-        prefix = "edward-translation-sync:"
-        t1 = ops[0]["read"]
-        self.assertIsInstance(t1, int, "首次保存应写入毫秒时间戳")
-        self.assertIn(prefix + "a", ops[0]["store"])
-        self.assertEqual(ops[1]["read"], t1, "只改中文时不应刷新英文保存时间")
-        t3 = ops[2]["read"]
-        self.assertGreater(t3, t1, "英文更新后应刷新英文保存时间")
-        t4 = ops[3]["read"]
-        self.assertGreater(t4, t3, "原样保存应刷新记录")
-        self.assertEqual(ops[4]["read"], t4, "改 slug 时保留原英文保存时间")
-        self.assertNotIn(prefix + "a", ops[4]["store"], "旧 slug 的记录应被清掉")
-        self.assertIn(prefix + "b", ops[4]["store"])
-        self.assertNotIn(prefix + "b", ops[5]["store"], "英文清空后应删除记录")
-        self.assertNotIn(prefix + "legacy", ops[6]["store"], "没有旧记录且只改中文时不应写入，保持待核对")
-        self.assertIsNone(ops[7]["read"], "损坏的记录按无记录处理")
+        v2 = "edward-translation-sync-v2:"
+        v1 = "edward-translation-sync:"
+        r1 = ops[0]["read"]
+        self.assertIsInstance(r1, dict, "首次保存应写入 V4.2 记录对象")
+        for field in ("zhHash", "enHash", "syncedAt", "version", "basis", "enHead"):
+            self.assertIn(field, r1, f"V4.2 记录缺少 {field}")
+        self.assertEqual(r1["basis"], "content")
+        self.assertEqual(r1["version"], "v1")
+        self.assertEqual(len(r1["zhHash"]), 24)
+        self.assertEqual(len(r1["enHash"]), 24)
+        self.assertIn(v2 + "a", ops[0]["store"])
+        self.assertNotIn(v1 + "a", ops[0]["store"], "V4.2 保存不再写 V4.1 的 ISO 时间键")
+
+        self.assertEqual(ops[1]["read"], r1, "只改中文时记录必须原样保留（旧哈希 / 旧 version）")
+        self.assertEqual(json.loads(ops[1]["store"][v2 + "a"])["version"], "v1", "存储里的 version 不应被中文保存刷新")
+
+        r3 = ops[2]["read"]
+        self.assertEqual(r3["version"], "v3", "英文更新后 version 应刷新")
+        self.assertNotEqual(r3["enHash"], r1["enHash"], "英文更新后 enHash 应变化")
+        self.assertNotEqual(r3["zhHash"], r1["zhHash"], "zhHash 应反映第 2 步的中文修改")
+        self.assertGreaterEqual(r3["syncedAt"], r1["syncedAt"])
+
+        r4 = ops[3]["read"]
+        self.assertEqual(r4["version"], "v4", "原样保存应刷新记录到新 version")
+        self.assertEqual(r4["zhHash"], r3["zhHash"])
+        self.assertEqual(r4["enHash"], r3["enHash"])
+
+        self.assertEqual(ops[4]["read"], r4, "改 slug 且只改中文时保留旧哈希 / 旧 version")
+        self.assertNotIn(v2 + "a", ops[4]["store"], "旧 slug 的 V4.2 记录应被清掉")
+        self.assertIn(v2 + "b", ops[4]["store"])
+
+        self.assertIsNone(ops[5]["read"], "英文清空后应删除记录")
+        self.assertNotIn(v2 + "b", ops[5]["store"])
+        self.assertNotIn(v1 + "b", ops[5]["store"])
+
+        self.assertIsNone(ops[6]["read"], "没有旧记录且只改中文时不应写入，保持待核对")
+        self.assertNotIn(v2 + "legacy", ops[6]["store"])
+
+        self.assertIsNone(ops[7]["read"], "损坏的 V4.2 记录按无记录处理")
+        self.assertIsNone(ops[8]["read"], "V4.1 旧时间键不会被当作 V4.2 记录读出")
+        self.assertEqual(ops[8]["legacyRead"], 1798761600000, "V4.1 旧时间记录仍可读（毫秒）")
+        self.assertIn(v1 + "old-v1", ops[8]["store"], "读取旧记录不应改动它")
+
+        confirmed = ops[9]["read"]
+        self.assertEqual(confirmed["basis"], "content", "确认已同步应写入当前内容哈希")
+        self.assertEqual(confirmed["version"], "v9")
+        self.assertEqual(len(confirmed["zhHash"]), 24)
+        self.assertEqual(len(confirmed["enHash"]), 24)
+        self.assertNotEqual(confirmed["zhHash"], r1["zhHash"])
+        self.assertIn(v2 + "c", ops[9]["store"])
+        # 最终存储里除显式设置的 old-v1 外，不应出现任何 V4.1 旧键。
+        legacy_keys = [key for key in ops[9]["store"] if key.startswith(v1) and key != v1 + "old-v1"]
+        self.assertEqual(legacy_keys, [], "V4.2 只读不写 V4.1 旧键")
 
     # -- JS 侧元数据校验（与 media_meta.py 规则一致） -------------------------------
 
@@ -1224,6 +1473,39 @@ class LibraryParityTests(unittest.TestCase):
         out = media_meta.music_markup({"work": "夜曲", "score": "javascript:alert(1)", "audio": "static/music/a.mp3"})
         self.assertNotIn("javascript:", out)
         self.assertIn('href="static/music/a.mp3"', out)
+
+    def test_english_label_tables_share_the_same_whitelist(self):
+        self.assertEqual(tuple(key for key, _ in library.ALBUM_FIELDS_EN), media_meta.ALBUM_KEYS)
+        self.assertEqual(tuple(key for key, _ in library.MUSIC_FIELDS_EN), media_meta.MUSIC_LINK_KEYS)
+        self.assertEqual(tuple(key for key, _ in media_meta.MUSIC_INFO_LABELS_EN), ("work", "artist", "album", "year"))
+        self.assertEqual(
+            dict(library.ALBUM_FIELDS_EN),
+            {"shot_date": "Shot", "camera": "Camera", "lens": "Lens", "film": "Film", "caption": "Caption"},
+        )
+        self.assertEqual(dict(library.MUSIC_FIELDS_EN), {"score": "Score", "audio": "Recording", "notes": "Notes"})
+        self.assertEqual(
+            dict(media_meta.MUSIC_INFO_LABELS_EN),
+            {"work": "Work", "artist": "Artist", "album": "Album", "year": "Year"},
+        )
+        # 中文标签表保持 V4.1 原样。
+        self.assertEqual(
+            dict(library.ALBUM_FIELDS),
+            {"shot_date": "拍摄时间", "camera": "相机", "lens": "镜头", "film": "胶片", "caption": "题注"},
+        )
+        self.assertEqual(dict(library.MUSIC_FIELDS), {"score": "乐谱", "audio": "录音", "notes": "手记"})
+
+    def test_lang_defaults_follow_language_context_with_explicit_override(self):
+        self.assertIn("<dt>相机</dt>", media_meta.album_markup({"camera": "FM2"}))
+        with build.language(True):
+            self.assertIn("<dt>Camera</dt>", media_meta.album_markup({"camera": "FM2"}), "英文上下文里省略 lang 自动切英文")
+            self.assertIn('data-music-kind="audio">Recording</a>', media_meta.music_markup({"audio": "static/music/a.mp3"}))
+            self.assertIn(
+                "<dt>相机</dt>",
+                media_meta.album_markup({"camera": "FM2"}, lang="zh"),
+                "显式 lang='zh' 应覆盖英文上下文，保持中文旧行为",
+            )
+        self.assertIn("<dt>相机</dt>", media_meta.album_markup({"camera": "FM2"}), "退出英文上下文后恢复中文")
+        self.assertIn("<dt>Camera</dt>", media_meta.album_markup({"camera": "FM2"}, lang="en"))
 
 
 if __name__ == "__main__":

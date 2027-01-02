@@ -421,6 +421,47 @@ dialog.research-tool [hidden] {
   color: var(--rt-danger);
 }
 
+/* ---- 图表实时预览：块文本与沙箱 iframe 并排 ---- */
+.research-tool .rt-preview-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  min-width: 0;
+}
+
+.research-tool .rt-live-wrap {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.research-tool .rt-chart-frame {
+  display: block;
+  width: 100%;
+  height: 260px;
+  min-height: 240px;
+  border: 0;
+  background: var(--surface);
+}
+
+.research-tool .rt-chart-frame[hidden] {
+  display: none;
+}
+
+.research-tool .rt-chart-fallback {
+  margin: 0;
+  padding: 10px 12px;
+  color: var(--ink-soft);
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.research-tool .rt-chart-fallback.is-error {
+  color: var(--rt-danger);
+}
+
 /* ---- 正在编辑提示条 ---- */
 .research-tool .rt-editbar {
   display: flex;
@@ -584,6 +625,10 @@ dialog.research-tool [hidden] {
   .research-tool .rt-lib-columns {
     grid-template-columns: minmax(0, 1fr);
   }
+
+  .research-tool .rt-preview-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 @media (max-width: 560px) {
@@ -654,5 +699,10 @@ dialog.research-tool [hidden] {
   .research-tool .rt-preview {
     padding: 8px 10px;
     max-height: 190px;
+  }
+
+  .research-tool .rt-chart-frame {
+    height: 220px;
+    min-height: 200px;
   }
 }

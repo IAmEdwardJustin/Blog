@@ -1,4 +1,4 @@
-"""摄影 / 音乐元数据的解析与渲染（V4.1）。
+"""摄影 / 音乐元数据的解析与渲染（V4.1，V4.2 增加英文标签）。
 
 供 ``build.py`` 与 ``studio.py`` 调用；只依赖标准库与同仓库的 ``library.py``。
 
@@ -9,9 +9,15 @@
   ``score`` / ``audio`` / ``notes`` 只接受 ``http(s)://`` 外链或站内相对路径；
   ``javascript:`` / ``data:`` / ``vbscript:`` / ``file:`` 等协议、协议相对地址 ``//host``、
   含 ``..``（包括 ``%2e%2e`` 这类编码形式）或反斜杠的路径一律丢弃。
-* ``album_markup(meta)``       复用 ``library.album_meta_markup``。
-* ``music_markup(meta)``       复用 ``library.music_links_markup`` 渲染站内相对链接，
+* ``album_markup(meta, lang=None)``  复用 ``library.album_meta_markup``；
+  ``lang="en"`` 时字段标签为 Shot / Camera / Lens / Film / Caption，默认中文。
+* ``music_markup(meta, lang=None)``  复用 ``library.music_links_markup`` 渲染站内相对链接，
   并额外显示 work / artist / album / year；http(s) 外链单独渲染为带 ``rel="noopener"`` 的链接。
+  ``lang="en"`` 时标签为 Work / Artist / Album / Year / Score / Recording / Notes，默认中文。
+
+``lang`` 的取值规则见 ``library.resolve_lang``：``"en"`` 强制英文，``"zh"`` 强制中文，
+省略或 ``None`` 时跟随 ``languages.en()`` 上下文（默认中文）。无论语言如何，白名单与
+链接校验规则完全相同，GPS / 位置字段永远不会被输出。
 
 Front matter 约定
 =================
@@ -55,6 +61,7 @@ __all__ = [
     "MUSIC_KEYS",
     "MUSIC_LINK_KEYS",
     "MUSIC_INFO_LABELS",
+    "MUSIC_INFO_LABELS_EN",
     "parse_album_meta",
     "parse_music_meta",
     "album_markup",
@@ -78,6 +85,14 @@ MUSIC_INFO_LABELS = (
     ("artist", "艺术家"),
     ("album", "专辑"),
     ("year", "发行年份"),
+)
+
+#: 音乐作品信息在英文页面的展示标签与顺序（V4.2）。
+MUSIC_INFO_LABELS_EN = (
+    ("work", "Work"),
+    ("artist", "Artist"),
+    ("album", "Album"),
+    ("year", "Year"),
 )
 
 #: 单个元数据值的最大长度（字符）。超长部分截断，避免把整篇正文塞进 front matter。
@@ -296,16 +311,18 @@ def parse_album_meta(value: object) -> dict[str, str]:
     return {key: collected[key] for key in ALBUM_KEYS if key in collected}
 
 
-def album_markup(meta: object) -> str:
+def album_markup(meta: object, lang: object = None) -> str:
     """把摄影元数据渲染成 ``<dl class="album-meta">``；复用 ``library.album_meta_markup``。
 
     先经 :func:`parse_album_meta` 过白名单，再交给 library 转义与排版；没有可展示字段时返回空串。
+    ``lang="en"`` 时标签为 Shot / Camera / Lens / Film / Caption；默认（省略 / ``"zh"``）中文。
+    GPS / 位置字段在两种语言下都会被丢弃，不会出现在返回值里。
     """
 
     clean = parse_album_meta(meta)
     if not clean:
         return ""
-    return library.album_meta_markup(clean)
+    return library.album_meta_markup(clean, lang=lang)
 
 
 def album_front_matter(meta: object) -> list[str]:
@@ -398,7 +415,7 @@ def parse_music_meta(value: object) -> dict[str, str]:
     return {key: collected[key] for key in MUSIC_KEYS if key in collected}
 
 
-def music_markup(meta: object) -> str:
+def music_markup(meta: object, lang: object = None) -> str:
     """渲染音乐元数据：作品信息 ``<dl class="music-meta">`` + 关联链接 ``<ul class="music-links">``。
 
     * 作品 / 艺术家 / 专辑 / 发行年份：转义后输出为 ``<dl class="music-meta">`` 的
@@ -407,16 +424,21 @@ def music_markup(meta: object) -> str:
     * http(s) 外链：library 只接受站内相对路径，因此外链在这里单独渲染成
       ``<ul class="music-links music-links--external">``，带 ``target="_blank"`` 与
       ``rel="noopener noreferrer"``；
+    * ``lang="en"`` 时标签为 Work / Artist / Album / Year / Score / Recording / Notes，
+      列表 ``aria-label`` 也切英文；默认（省略 / ``"zh"``）中文；
     * 没有任何有效字段时返回空串。
     """
 
     clean = parse_music_meta(meta)
     if not clean:
         return ""
+    english = library.resolve_lang(lang) == "en"
+    info_labels = MUSIC_INFO_LABELS_EN if english else MUSIC_INFO_LABELS
+    link_fields = library.MUSIC_FIELDS_EN if english else library.MUSIC_FIELDS
     parts: list[str] = []
 
     info_rows: list[str] = []
-    for key, label in MUSIC_INFO_LABELS:
+    for key, label in info_labels:
         value = clean.get(key, "")
         if not value:
             continue
@@ -437,10 +459,10 @@ def music_markup(meta: object) -> str:
         else:
             relative[key] = link
     if relative:
-        parts.append(library.music_links_markup(relative))
+        parts.append(library.music_links_markup(relative, lang=lang))
     if external:
         items: list[str] = []
-        for key, label in library.MUSIC_FIELDS:
+        for key, label in link_fields:
             href = external.get(key, "")
             if not href:
                 continue
@@ -449,8 +471,9 @@ def music_markup(meta: object) -> str:
                 f'data-music-kind="{key}" target="_blank" rel="noopener noreferrer">{label}</a></li>'
             )
         if items:
+            external_label = "Related score and recording" if english else "关联乐谱与录音"
             parts.append(
-                f'<ul class="music-links music-links--external" aria-label="关联乐谱与录音">'
+                f'<ul class="music-links music-links--external" aria-label="{external_label}">'
                 f'{"".join(items)}</ul>'
             )
     return "".join(parts)

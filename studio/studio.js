@@ -309,6 +309,7 @@
   }
 
   function toast(title, message, kind, duration) {
+    if (!els.toastRegion) return;
     var type = kind || "success";
     var existing = $$(".toast", els.toastRegion);
     if (existing.length >= 4) dismissToast(existing[0]);
@@ -978,26 +979,42 @@
   }
 
   /* ---------------------------------------------------------------------
-     翻译进度（双语状态面板）
+     翻译进度（双语状态面板，V4.2：内容哈希 + 本地持久化）
 
      状态判定只看 /api/posts 列表项里能拿到的字段（has_en / has_zh / title_en /
-     summary_en / draft / updated_at），不额外请求正文：
+     summary_en / draft / version）以及本机保存的内容哈希记录，不额外请求正文：
        untranslated 未翻译   —— 没有英文正文，也没有英文标题/摘要；
        in_progress  翻译中   —— 有英文但还没完成：只有英文标题/摘要而正文未译，
                                 或英文正文已有但文章仍是草稿；
-       done         已完成   —— 非草稿且有英文正文；
-       stale        原文更新后待同步 —— 英文已完成，但中文的 updated_at 晚于
-                                本机记录的「最近一次英文保存/确认时间」；
-       unverified   待核对   —— 英文已完成，但本机没有英文保存记录（或 updated_at
-                                无法解析），无法判断是否同步，不误报为待同步。
-     英文保存时间记在 localStorage 的 edward-translation-sync:<slug>，只在本机。
+       done         已完成   —— 非草稿且有英文正文，且当前中文 / 英文内容哈希与
+                                本机记录的 zhHash / enHash 一致（列表项没有正文时用
+                                源文件内容摘要 version 校验：文件未变即视为一致）；
+       stale        原文更新后待同步 —— 记录仍在，中文内容哈希变了而英文哈希没变
+                                （列表项：源文件 version 变了，但英文标题/摘要指纹未变）；
+       unverified   待核对   —— 英文已完成，但本机没有可用的内容哈希记录（或只有
+                                V4.1 的旧时间记录、记录损坏、无法比较），不误报为已同步。
+
+     V4.1 的旧键 edward-translation-sync:<slug>（ISO 时间）只读不写：仍能读出时间
+     用于展示，但一律按「待核对」处理，绝不据此判定「已完成」。
+     V4.2 的记录键是 edward-translation-sync-v2:<slug>，值为 JSON：
+       {zhHash, enHash, syncedAt, version?, enHead?, basis:"content"|"version"}
+     · zhHash = 稳定短哈希(规范化(标题) + 分隔 + 规范化(摘要) + 分隔 + 规范化(正文))；
+       enHash 同理（title_en / summary_en / content_en）；规范化 = 统一换行、去掉行尾
+       空白、去首尾空白；哈希 = FNV-1a 32 位 + djb2 + 另一组 FNV-1a 拼成的 24 位十六进制，
+       同步计算、不依赖异步 SubtleCrypto，也不依赖 mtime / 系统时钟（syncedAt 只用于展示）。
+     · basis="content"：保存 / 在已打开且未修改的文章上确认时写入的真实中英文内容哈希；
+     · basis="version"：列表项没有正文可哈希，确认时写入的版本锚定记录，靠
+       version（源文件 sha256）+ enHead（英文标题 / 摘要 / 是否有正文的指纹）判断。
+     记录只存在本机 localStorage，不上传、不写入文章文件。
      --------------------------------------------------------------------- */
 
   var TRANSLATION_SYNC_PREFIX = "edward-translation-sync:";
-  /* 文件 mtime 与浏览器记录时间可能有秒级误差；超过这个容差才算「中文更新更晚」。 */
+  var TRANSLATION_SYNC_V2_PREFIX = "edward-translation-sync-v2:";
+  /* V4.1 遗留常量：V4.2 不再用 mtime 与记录时间比较，仅为导出兼容保留。 */
   var TRANSLATION_SYNC_TOLERANCE_MS = 2000;
   var TRANSLATION_STATUSES = ["untranslated", "in_progress", "done", "stale", "unverified"];
   var TRANSLATION_SUMMARY_ORDER = ["total", "done", "in_progress", "untranslated", "stale", "unverified"];
+  var TRANSLATION_HASH_SEPARATOR = "\u0000";
 
   /* Studio 界面语言：跟随 <html lang>。当前界面以中文为主（zh-CN），没有全局语言开关；
      若以后在顶部加了界面语言切换，只需让它同步 <html lang>，翻译进度面板与双语徽章会自动跟随。 */
@@ -1011,8 +1028,189 @@
     return /^en\b/i.test(lang);
   }
 
-  /* 读取「最近一次英文保存/确认时间」（毫秒）。没有记录或记录损坏返回 null。 */
+  /* 规范化要哈希的文本：统一换行、去行尾空白、去首尾空白。 */
+  function normalizeSyncText(value) {
+    return String(value == null ? "" : value)
+      .replace(/\r\n?/g, "\n")
+      .split("\n")
+      .map(function (line) {
+        return line.replace(/[ \t]+$/g, "");
+      })
+      .join("\n")
+      .trim();
+  }
+
+  function fnv1a32(text, seed) {
+    var hash = seed >>> 0;
+    for (var i = 0; i < text.length; i += 1) {
+      hash ^= text.charCodeAt(i);
+      hash = Math.imul(hash, 16777619) >>> 0;
+    }
+    return hash >>> 0;
+  }
+
+  function djb2Hash(text, seed) {
+    var hash = seed >>> 0;
+    for (var i = 0; i < text.length; i += 1) {
+      hash = ((hash << 5) + hash + text.charCodeAt(i)) >>> 0;
+    }
+    return hash >>> 0;
+  }
+
+  function hex8(value) {
+    var text = (value >>> 0).toString(16);
+    while (text.length < 8) text = "0" + text;
+    return text;
+  }
+
+  /* 稳定短哈希（同步、纯函数、跨会话一致）：三段 32 位混合 → 24 位十六进制。 */
+  function hashSyncText(value) {
+    var text = normalizeSyncText(value);
+    return (
+      hex8(fnv1a32(text, 2166136261)) +
+      hex8(djb2Hash(text, 5381)) +
+      hex8(fnv1a32(text, 2654435769))
+    );
+  }
+
+  /* 中文 / 英文内容哈希：标题、摘要、正文按固定分隔符拼接后规范化再哈希。 */
+  function syncZhHash(post) {
+    var item = post && typeof post === "object" ? post : {};
+    return hashSyncText(
+      [item.title, item.summary, item.content].map(normalizeSyncText).join(TRANSLATION_HASH_SEPARATOR)
+    );
+  }
+
+  function syncEnHash(post) {
+    var item = post && typeof post === "object" ? post : {};
+    return hashSyncText(
+      [item.title_en, item.summary_en, item.content_en].map(normalizeSyncText).join(TRANSLATION_HASH_SEPARATOR)
+    );
+  }
+
+  /* 英文标题 / 摘要 / 是否有正文的指纹：列表项没有正文时用来判断英文是否被改过。 */
+  function syncEnHead(post) {
+    var item = post && typeof post === "object" ? post : {};
+    var body = typeof item.content_en === "string" ? Boolean(item.content_en.trim()) : Boolean(item.has_en);
+    return hashSyncText(
+      [normalizeSyncText(item.title_en), normalizeSyncText(item.summary_en), body ? "body" : "no-body"].join(
+        TRANSLATION_HASH_SEPARATOR
+      )
+    );
+  }
+
+  function hasSyncContent(post) {
+    return (
+      Boolean(post) &&
+      typeof post === "object" &&
+      (typeof post.content === "string" || typeof post.content_en === "string")
+    );
+  }
+
+  /* 纯函数：根据文章当前内容（完整文章，或带 version 的列表项）生成一条 V4.2 记录。
+     options.now 可注入固定时间（毫秒或 ISO 字符串）。 */
+  function buildSyncRecord(post, options) {
+    var item = post && typeof post === "object" ? post : {};
+    var settings = options || {};
+    var nowValue = settings.now === undefined || settings.now === null ? Date.now() : settings.now;
+    var nowMs = typeof nowValue === "number" ? nowValue : Date.parse(nowValue);
+    if (!isFinite(nowMs)) nowMs = Date.now();
+    var version = typeof item.version === "string" ? item.version : "";
+    var full = hasSyncContent(item);
+    var record;
+    if (full) {
+      record = {
+        zhHash: syncZhHash(item),
+        enHash: syncEnHash(item),
+        enHead: syncEnHead(item),
+        syncedAt: new Date(nowMs).toISOString(),
+        basis: "content"
+      };
+    } else {
+      // 列表项没有正文：记录列表可见字段的指纹，并标明 basis="version"（判定时以 version 为准）。
+      record = {
+        zhHash: hashSyncText(
+          ["list-zh", normalizeSyncText(item.title), normalizeSyncText(item.summary), item.has_zh === false ? "0" : "1", version].join(
+            TRANSLATION_HASH_SEPARATOR
+          )
+        ),
+        enHash: hashSyncText(
+          ["list-en", normalizeSyncText(item.title_en), normalizeSyncText(item.summary_en), item.has_en ? "1" : "0", version].join(
+            TRANSLATION_HASH_SEPARATOR
+          )
+        ),
+        enHead: syncEnHead(item),
+        syncedAt: new Date(nowMs).toISOString(),
+        basis: "version"
+      };
+    }
+    if (version) record.version = version;
+    return record;
+  }
+
+  /* 校验并规整一条记录；不是合法 V4.2 记录返回 null（V4.1 的 ISO 字符串 / 时间戳都不算）。 */
+  function normalizeSyncRecord(record) {
+    if (!record || typeof record !== "object" || Array.isArray(record)) return null;
+    if (typeof record.zhHash !== "string" || !record.zhHash) return null;
+    if (typeof record.enHash !== "string" || !record.enHash) return null;
+    return {
+      zhHash: record.zhHash,
+      enHash: record.enHash,
+      enHead: typeof record.enHead === "string" ? record.enHead : "",
+      version: typeof record.version === "string" ? record.version : "",
+      syncedAt: typeof record.syncedAt === "string" ? record.syncedAt : "",
+      basis: record.basis === "content" ? "content" : "version",
+    };
+  }
+
+  /* 读取 V4.2 内容哈希记录；没有记录 / JSON 损坏 / 字段不全返回 null。 */
   function readTranslationSync(slug) {
+    if (!slug) return null;
+    var raw = storageGet(TRANSLATION_SYNC_V2_PREFIX + slug, "");
+    if (!raw) return null;
+    var parsed;
+    try {
+      parsed = JSON.parse(raw);
+    } catch (_) {
+      return null;
+    }
+    return normalizeSyncRecord(parsed);
+  }
+
+  /* 写入 V4.2 记录并返回规整后的记录；记录不合法时返回 null、不写任何东西。
+     V4.1 的旧键只读不写：这里只写 edward-translation-sync-v2:<slug>。 */
+  function writeTranslationSync(slug, record) {
+    if (!slug) return null;
+    var normalized = normalizeSyncRecord(record);
+    if (!normalized) return null;
+    if (!normalized.syncedAt) normalized.syncedAt = new Date().toISOString();
+    storageSet(TRANSLATION_SYNC_V2_PREFIX + slug, JSON.stringify(normalized));
+    // 写入 V4.2 记录后，V4.1 的旧时间键已被取代，顺手清掉，避免旧键残留造成误读。
+    try {
+      localStorage.removeItem(TRANSLATION_SYNC_PREFIX + slug);
+    } catch (_) {
+      /* 隐私模式下 localStorage 可能不可用。 */
+    }
+    return normalized;
+  }
+
+  /* 删除某篇文章的 V4.2 记录与 V4.1 旧记录（英文清空 / 改 slug 后清理旧键）。 */
+  function forgetTranslationSync(slug) {
+    if (!slug) return;
+    try {
+      localStorage.removeItem(TRANSLATION_SYNC_V2_PREFIX + slug);
+    } catch (_) {
+      /* 隐私模式下 localStorage 可能不可用。 */
+    }
+    try {
+      localStorage.removeItem(TRANSLATION_SYNC_PREFIX + slug);
+    } catch (_) {
+      /* 同上。 */
+    }
+  }
+
+  /* 读取 V4.1 旧时间记录（毫秒）；只用于展示与「待核对」提示，不参与同步判定。 */
+  function readLegacyTranslationSync(slug) {
     if (!slug) return null;
     var raw = storageGet(TRANSLATION_SYNC_PREFIX + slug, "");
     if (!raw) return null;
@@ -1020,22 +1218,10 @@
     return isNaN(parsed) ? null : parsed;
   }
 
-  function writeTranslationSync(slug, when) {
-    if (!slug) return;
-    storageSet(TRANSLATION_SYNC_PREFIX + slug, new Date(when || Date.now()).toISOString());
-  }
-
-  function forgetTranslationSync(slug) {
-    if (!slug) return;
-    try {
-      localStorage.removeItem(TRANSLATION_SYNC_PREFIX + slug);
-    } catch (_) {
-      /* 隐私模式下 localStorage 可能不可用。 */
-    }
-  }
-
-  /* 纯函数：判定单篇文章的翻译状态。syncAt 为最近一次英文保存/确认时间（毫秒），无记录传 null。 */
-  function translationStatus(post, syncAt) {
+  /* 纯函数：判定单篇文章的翻译状态。record 为 V4.2 记录对象（或 null）。
+     兼容 V4.1 调用：第二参数若是数字（旧时间戳）或 undefined，一律按「没有可用的内容哈希
+     记录」处理 → 待核对，绝不误报为已完成。 */
+  function translationStatus(post, record) {
     var item = post && typeof post === "object" ? post : {};
     var titleEn = String(item.title_en || "").trim();
     var summaryEn = String(item.summary_en || "").trim();
@@ -1052,10 +1238,34 @@
     else if (typeof item.content === "string") hasZh = Boolean(item.content.trim());
     else hasZh = true;
     if (!hasZh) return "done";
-    var updatedAt = Date.parse(item.updated_at || "");
-    if (syncAt === null || syncAt === undefined || isNaN(Number(syncAt))) return "unverified";
-    if (isNaN(updatedAt)) return "unverified";
-    return updatedAt > Number(syncAt) + TRANSLATION_SYNC_TOLERANCE_MS ? "stale" : "done";
+    var rec = normalizeSyncRecord(record);
+    if (!rec) return "unverified";
+
+    if (hasSyncContent(item)) {
+      // 完整文章：直接比较中英文内容哈希。
+      if (rec.basis === "content") {
+        var currentZh = syncZhHash(item);
+        var currentEn = syncEnHash(item);
+        if (rec.zhHash === currentZh) return rec.enHash === currentEn ? "done" : "unverified";
+        return rec.enHash === currentEn ? "stale" : "unverified";
+      }
+      // 版本锚定记录（面板对列表项点过「确认已同步」）：有完整正文时按 version + 英文指纹校验。
+      var fullVersion = typeof item.version === "string" ? item.version : "";
+      if (rec.version && fullVersion) {
+        if (rec.version === fullVersion) return "done";
+        return rec.enHead && rec.enHead !== syncEnHead(item) ? "unverified" : "stale";
+      }
+      return "unverified";
+    }
+
+    // 列表项（/api/posts 不含正文）：用源文件内容摘要 version + 英文标题 / 摘要指纹校验。
+    var version = typeof item.version === "string" ? item.version : "";
+    if (rec.version && version) {
+      if (rec.version === version) return "done";
+      if (rec.enHead && rec.enHead !== syncEnHead(item)) return "unverified";
+      return "stale";
+    }
+    return "unverified";
   }
 
   /* 纯函数：状态对应的补充说明（与状态判定配套，供面板与单测使用）。 */
@@ -1085,23 +1295,55 @@
     }
   }
 
-  /* 纯函数：把文章列表转成面板要显示的行数据（标题、状态、说明、英文保存时间）。
-     options.syncAt 可注入 (slug) => 毫秒|null，默认读 localStorage；options.isEnglish 控制文案语言。 */
+  /* 纯函数：把文章列表转成面板要显示的行数据（标题、状态、说明、记录时间）。
+     options.record 可注入 (slug) => V4.2 记录|null，默认读 localStorage；
+     options.legacy 可注入 (slug) => 旧版毫秒时间戳|null，默认读 V4.1 旧键；
+     options.syncAt 为 V4.1 的注入方式（(slug) => 毫秒|null），仍接受：只当旧版记录展示与
+     「待核对」，绝不据此判定已完成；options.isEnglish 控制文案语言。 */
   function translationRows(posts, options) {
     var settings = options || {};
     var isEnglish = Boolean(settings.isEnglish);
-    var readSync = typeof settings.syncAt === "function" ? settings.syncAt : readTranslationSync;
+    var readRecord = typeof settings.record === "function" ? settings.record : readTranslationSync;
+    var readLegacy = typeof settings.legacy === "function" ? settings.legacy : readLegacyTranslationSync;
+    if (!settings.record && typeof settings.syncAt === "function") {
+      readRecord = function () {
+        return null;
+      };
+      readLegacy = settings.syncAt;
+    }
     var rows = [];
     (Array.isArray(posts) ? posts : []).forEach(function (post) {
       if (!post || typeof post !== "object") return;
       var slug = String(post.slug || "");
-      var syncAt = readSync(slug);
-      if (syncAt === undefined) syncAt = null;
-      var status = translationStatus(post, syncAt);
+      var record = readRecord(slug);
+      if (record === undefined) record = null;
+      if (!record || typeof record !== "object") record = null;
+      var legacyAt = null;
+      if (!record) {
+        legacyAt = readLegacy(slug);
+        if (legacyAt === undefined) legacyAt = null;
+      }
+      var status = translationStatus(post, record);
       var title = String(post.title || post.title_en || "").trim();
       if (!title) title = StudioI18n.t("translation.untitled", isEnglish);
       /* 状态文案的键名是动态拼出来的；check_i18n 只校验字面量键，字典里 translation.status.* 五个键都在。 */
       var statusKey = "translation.status." + status;
+      var syncAt = null;
+      var legacy = false;
+      if (record && record.syncedAt) {
+        var parsed = Date.parse(record.syncedAt);
+        if (!isNaN(parsed)) syncAt = parsed;
+      } else if (typeof legacyAt === "number" && isFinite(legacyAt)) {
+        syncAt = legacyAt;
+        legacy = true;
+      }
+      var syncLabel = "";
+      if (syncAt !== null) {
+        syncLabel =
+          StudioI18n.t(legacy ? "translation.syncLegacy" : "translation.syncAt", isEnglish) +
+          " " +
+          formatSyncStamp(syncAt, isEnglish);
+      }
       rows.push({
         slug: slug,
         title: title,
@@ -1109,7 +1351,9 @@
         statusLabel: StudioI18n.t(statusKey, isEnglish),
         detail: translationDetail(post, status, isEnglish),
         syncAt: syncAt,
-        syncLabel: syncAt === null ? "" : StudioI18n.t("translation.syncAt", isEnglish) + " " + formatSyncStamp(syncAt, isEnglish),
+        syncLabel: syncLabel,
+        legacy: legacy,
+        hasRecord: Boolean(record),
         canConfirm: status === "stale" || status === "unverified",
         draft: Boolean(post.draft),
       });
@@ -1180,7 +1424,11 @@
     if (els.translationNote) els.translationNote.textContent = StudioI18n.t("translation.note", isEnglish);
     if (els.translationRefresh) els.translationRefresh.textContent = StudioI18n.t("translation.refresh", isEnglish);
     if (els.translationClose) els.translationClose.setAttribute("aria-label", StudioI18n.t("translation.close", isEnglish));
-    var rows = translationRows(state.posts, { isEnglish: isEnglish, syncAt: readTranslationSync });
+    var rows = translationRows(state.posts, {
+      isEnglish: isEnglish,
+      record: readTranslationSync,
+      legacy: readLegacyTranslationSync,
+    });
     var counts = translationSummary(rows);
     els.translationSummary.replaceChildren();
     TRANSLATION_SUMMARY_ORDER.forEach(function (key) {
@@ -1226,10 +1474,34 @@
     openPost(slug);
   }
 
-  /* 「确认已同步」：把当前时间记为最近一次英文确认时间，之后该篇回到「已完成」。 */
-  function confirmTranslationSync(slug) {
-    if (!slug) return;
-    writeTranslationSync(slug, Date.now());
+  /* 找「确认已同步」要写入的当前内容：已打开且未修改的文章用完整内容（真实中英文内容哈希）；
+     否则用 /api/posts 列表项（版本锚定记录：version + 英文指纹）。 */
+  function syncSourcePost(slug) {
+    if (
+      state.current &&
+      !state.isNew &&
+      state.current.slug === slug &&
+      !state.dirty &&
+      typeof state.current.content === "string"
+    ) {
+      return state.current;
+    }
+    for (var i = 0; i < state.posts.length; i += 1) {
+      var item = state.posts[i];
+      if (item && String(item.slug || "") === slug) return item;
+    }
+    // 有未保存修改时不用编辑器里的草稿内容哈希，避免把未落盘的内容记为「已同步」。
+    if (state.current && state.current.slug === slug && !state.dirty) return state.current;
+    return null;
+  }
+
+  /* 「确认已同步」：把当前中英文内容哈希写成本机记录，之后该篇回到「已完成」。
+     第二个参数仅供单测注入文章数据；页面上从 state.current / state.posts 里找。 */
+  function confirmTranslationSync(slug, post) {
+    if (!slug) return null;
+    var source = post && typeof post === "object" ? post : syncSourcePost(slug);
+    if (!source) return null;
+    var record = writeTranslationSync(slug, buildSyncRecord(source, { now: Date.now() }));
     renderTranslationPanel();
     var english = uiIsEnglish();
     toast(
@@ -1237,6 +1509,7 @@
       StudioI18n.t("translation.toast.confirmedBody", english),
       "success"
     );
+    return record;
   }
 
   function bindTranslationProgress() {
@@ -1253,26 +1526,25 @@
     }
   }
 
-  /* 保存成功后记录「最近一次英文保存/确认时间」，供翻译进度判断「原文更新后待同步」。
-     规则（语义是「最近一次英文保存/确认时间」，键 edward-translation-sync:<slug>，值为 ISO 时间）：
-       - 英文标题/摘要/正文全空：清掉记录（没翻译的稿子不记）；
-       - 英文内容相对上次已保存版本有变化：写入本次保存时间（英文已更新）；
-       - 只有中文有变化、英文没动：保留旧记录，于是中文的 updated_at 晚于英文记录，
-         面板提示「原文更新后待同步」——若每次保存都无条件写入，这一步会被误判为已同步；
-         如果此时根本没有旧记录（旧文章首次在 Studio 里只改中文），则不写记录，
-         面板保持「待核对」，让作者确认后再点「确认已同步」；
-       - 中英文都没变（只改标签/封面，或原样保存）：刷新记录，避免误报待同步；
-       - 文章改了 slug：把记录迁移到新 slug（保留原英文保存时间），并清掉旧键。 */
+  /* 保存成功后更新 V4.2 内容哈希记录（键 edward-translation-sync-v2:<slug>），供翻译进度判断同步：
+       - 英文标题/摘要/正文全空：删掉记录（v2 与旧 v1 键都清），面板显示「未翻译」；
+       - 英文内容相对上次已保存版本有变化：写入当前 zhHash / enHash（连同 saved.version）；
+       - 中英文都没变（只改标签/封面，或原样保存）：同样刷新记录与 version，避免误报待同步；
+       - 只有中文有变化、英文没动：保留旧记录（旧 zhHash / 旧 version），面板据此提示
+         「原文更新后待同步」；若此时没有旧记录（旧文章首次只改中文），不写记录，保持「待核对」；
+       - 文章改了 slug：把旧记录迁移到新 slug（保留旧哈希 → 继续待同步），并清掉旧键；
+       - 英文清空且旧 slug 有记录：一并清掉旧键。 */
   function rememberTranslationSync(previous, previousSlug, saved, payload) {
     var slug = saved && saved.slug ? String(saved.slug) : "";
-    if (!slug) return;
-    var englishText = [payload.title_en, payload.summary_en, payload.content_en].map(function (value) {
+    if (!slug) return null;
+    var data = payload || {};
+    var englishText = [data.title_en, data.summary_en, data.content_en].map(function (value) {
       return String(value || "").trim();
     });
     if (!englishText[0] && !englishText[1] && !englishText[2]) {
       forgetTranslationSync(slug);
       if (previousSlug && previousSlug !== slug) forgetTranslationSync(previousSlug);
-      return;
+      return null;
     }
     var prev = previous || {};
     var englishChanged =
@@ -1282,21 +1554,28 @@
       String(prev.content_en || "").trim() !== englishText[2];
     var chineseChanged =
       !previous ||
-      String(prev.title || "").trim() !== String(payload.title || "").trim() ||
-      String(prev.summary || "").trim() !== String(payload.summary || "").trim() ||
-      String(prev.content || "").trim() !== String(payload.content || "").trim();
+      String(prev.title || "").trim() !== String(data.title || "").trim() ||
+      String(prev.summary || "").trim() !== String(data.summary || "").trim() ||
+      String(prev.content || "").trim() !== String(data.content || "").trim();
     var existing = readTranslationSync(slug);
     var migrated = null;
-    if (existing === null && previousSlug && previousSlug !== slug) {
+    if (!existing && previousSlug && previousSlug !== slug) {
       migrated = readTranslationSync(previousSlug);
     }
     if (englishChanged || !chineseChanged) {
-      writeTranslationSync(slug, Date.now());
-    } else if (migrated !== null) {
-      /* 英文没动、中文改了、只是改了 slug：把旧的英文保存时间挪到新键，继续提示待同步。 */
-      writeTranslationSync(slug, migrated);
+      var record = buildSyncRecord(data, { now: Date.now() });
+      if (saved && typeof saved.version === "string" && saved.version) record.version = saved.version;
+      var written = writeTranslationSync(slug, record);
+      if (previousSlug && previousSlug !== slug) forgetTranslationSync(previousSlug);
+      return written;
+    } else if (migrated) {
+      /* 英文没动、中文改了、只是改了 slug：把旧记录挪到新键（保留旧哈希），继续提示待同步。 */
+      var moved = writeTranslationSync(slug, migrated);
+      if (previousSlug && previousSlug !== slug) forgetTranslationSync(previousSlug);
+      return moved;
     }
     if (previousSlug && previousSlug !== slug) forgetTranslationSync(previousSlug);
+    return null;
   }
 
   /* ---------------------------------------------------------------------
@@ -3222,8 +3501,15 @@
     MUSIC_META_KEYS: MUSIC_META_KEYS,
     MUSIC_LINK_KEYS: MUSIC_LINK_KEYS,
     TRANSLATION_SYNC_PREFIX: TRANSLATION_SYNC_PREFIX,
+    TRANSLATION_SYNC_V2_PREFIX: TRANSLATION_SYNC_V2_PREFIX,
     TRANSLATION_SYNC_TOLERANCE_MS: TRANSLATION_SYNC_TOLERANCE_MS,
     TRANSLATION_STATUSES: TRANSLATION_STATUSES,
+    hashSyncText: hashSyncText,
+    normalizeSyncText: normalizeSyncText,
+    syncZhHash: syncZhHash,
+    syncEnHash: syncEnHash,
+    syncEnHead: syncEnHead,
+    buildSyncRecord: buildSyncRecord,
     translationStatus: translationStatus,
     translationDetail: translationDetail,
     translationRows: translationRows,
@@ -3235,6 +3521,9 @@
     normalizeMusicMeta: normalizeMusicMeta,
     readTranslationSync: readTranslationSync,
     writeTranslationSync: writeTranslationSync,
+    readLegacyTranslationSync: readLegacyTranslationSync,
+    forgetTranslationSync: forgetTranslationSync,
+    confirmTranslationSync: confirmTranslationSync,
     rememberTranslationSync: rememberTranslationSync,
   };
 

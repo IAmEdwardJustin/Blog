@@ -128,6 +128,8 @@ class Post:
     revisions: list[dict] = field(default_factory=list)
     album_meta: dict[str, str] = field(default_factory=dict)
     music_meta: dict[str, str] = field(default_factory=dict)
+    reading_mode: str = ""
+    key_points: list[str] = field(default_factory=list)
 
     @property
     def date_iso(self) -> str:
@@ -445,6 +447,8 @@ def post_from_payload(payload: dict[str, object]) -> Post:
         revisions=revisions_mod.parse_revisions(payload.get("revisions")),
         album_meta=media_meta.parse_album_meta(payload.get("album_meta")),
         music_meta=media_meta.parse_music_meta(payload.get("music_meta")),
+        reading_mode=str(payload.get("reading_mode") or "").strip(),
+        key_points=parse_topics(payload.get("key_points")),
     )
     return post
 
@@ -509,6 +513,8 @@ def read_post(path: Path) -> Post:
         revisions=revisions_mod.parse_revisions(meta.get("revisions")),
         album_meta=media_meta.parse_album_meta(meta.get("album")),
         music_meta=media_meta.parse_music_meta(meta.get("music")),
+        reading_mode=str(meta.get("reading_mode") or "").strip(),
+        key_points=parse_topics(meta.get("key_points")),
     )
 
 
@@ -1763,7 +1769,7 @@ def study(posts):
     </section>"""
 
 
-def bookshelf(posts, root: str = ""):
+def bookshelf(posts, root: str = "", works: list[dict] | None = None):
     """Keep chapter links on the original article and share its comment thread."""
     books=[]
     for post in sorted(posts,key=lambda p:p.published,reverse=True):
@@ -1778,6 +1784,14 @@ def bookshelf(posts, root: str = ""):
             links.append(f'<a href="{url}#{anchor}"><small>{i:02}</small>{title}</a>')
         cover=html.escape(article_cover(post,root) or asset_root(root)+"static/images/journal-desk.jpg",quote=True)
         title=html.escape(post.title)
+        work = next((item for item in (works or []) if item.get("post") == post.slug), None)
+        work_id = sanitize_slug(str(work.get("id") or "")) if work else ""
+        actions = ""
+        if work_id:
+            actions = (
+                f'<a class="folio-detail" href="{root}works/{work_id}.html">{ui("作品详情", "Details")} ↗</a>'
+                f'<a class="folio-epub" href="{root}works/{work_id}.epub" download>{ui("下载 EPUB", "Download EPUB")} ↓</a>'
+            )
         books.append(f"""
         <article class="folio" data-book="{post.slug}" data-lang="{text_language(post)}">
           <a class="folio-cover" href="{url}" lang="{text_language(post)}">
@@ -1789,6 +1803,7 @@ def bookshelf(posts, root: str = ""):
             <h3 lang="{text_language(post)}">{title}</h3>{fallback_label(post)}
             <p>{html.escape(post.summary)}</p>
             <a class="folio-open" href="{url}">{ui("开始阅读","Read")} ↗</a>
+            {actions}
             <a data-book-resume hidden></a>
           </div>
           <div class="folio-toc">{f'<strong>{ui("章节目录","Chapters")}</strong>' if links else ""}{"".join(links)}</div>
@@ -1822,7 +1837,11 @@ def shelf_catalog(posts, root: str = "") -> str:
 
 
 def render_bookshelf_page(posts) -> str:
-    content = bookshelf(posts, "") + shelf_catalog(posts, "")
+    try:
+        works = library.load_works(BASE_DIR)
+    except ValueError:
+        works = []
+    content = bookshelf(posts, "", works=works) + shelf_catalog(posts, "")
     return render_simple_page(
         content,
         page_title=f"{ui('书架','Bookshelf')} · {SITE_NAME}",
@@ -1931,6 +1950,79 @@ def render_index(posts: list[Post], search_file: str = "") -> str:
     return apply_tokens(read_template("base.html"), mapping, "base.html")
 
 
+def is_compact_reading(post: Post) -> bool:
+    """财经/研究类文章可选用紧凑标题与结论摘要；小说、随笔保持原文学版式。"""
+
+    if post.reading_mode:
+        return post.reading_mode.lower() == "compact"
+    return post.section == "economics" and "示例" in post.tags
+
+
+def key_points_markup(post: Post) -> str:
+    """紧凑阅读的核心结论：优先用文章自己的 key_points，否则取所属专题的结论。"""
+
+    points = list(post.key_points)
+    if not points and post.topics:
+        try:
+            topics = {str(t.get("id")): t for t in research.load_topics(BASE_DIR)}
+        except research.ResearchError:
+            topics = {}
+        for topic_id in post.topics:
+            topic = topics.get(topic_id) or {}
+            for item in topic.get("conclusions") or []:
+                text = str(item).strip()
+                if text and text not in points:
+                    points.append(text)
+    if not points:
+        return ""
+    items = "".join(f"<li>{html.escape(point)}</li>" for point in points)
+    return (
+        f'<section class="key-points" aria-labelledby="key-points-title">'
+        f'<h2 id="key-points-title">{ui("核心结论", "Key takeaways")}</h2><ol>{items}</ol></section>'
+    )
+
+
+RESEARCH_FENCE_RE = re.compile(r"(?ms)^~~~(chart|backtest|review|snapshot)[ \t]*\n(.*?)^~~~[ \t]*$")
+
+
+def chart_toc_markup(post: Post) -> str:
+    """紧凑阅读的图表/数据口径目录：列出正文中所有研究块及其口径。"""
+
+    entries: list[str] = []
+    labels = {"chart": ui("图表", "Chart"), "backtest": ui("回测", "Backtest"),
+              "review": ui("复盘", "Review"), "snapshot": ui("数据快照", "Snapshot")}
+    for kind, body in RESEARCH_FENCE_RE.findall(post.content):
+        fields: dict[str, str] = {}
+        for line in body.splitlines():
+            match = re.match(r"^([a-z_]+)\s*:\s*(.*)$", line.strip())
+            if match:
+                fields.setdefault(match.group(1), match.group(2).strip())
+        title = fields.get("title") or labels.get(kind, kind)
+        bits = [labels.get(kind, kind)]
+        if fields.get("type"):
+            bits.append(fields["type"])
+        if fields.get("unit"):
+            bits.append(ui("单位", "Unit") + " " + fields["unit"])
+        if fields.get("currency"):
+            bits.append(ui("币种", "Currency") + " " + fields["currency"])
+        if fields.get("as_of"):
+            bits.append(ui("数据截至", "As of") + " " + fields["as_of"])
+        if fields.get("method"):
+            bits.append(ui("口径", "Method") + " " + fields["method"])
+        if fields.get("source"):
+            bits.append(ui("来源", "Source") + " " + fields["source"])
+        entries.append(
+            f'<li><strong>{html.escape(title)}</strong><small>{html.escape(" · ".join(bits))}</small></li>'
+        )
+    if not entries:
+        return ""
+    return (
+        f'<nav class="chart-toc" aria-labelledby="chart-toc-title">'
+        f'<h2 id="chart-toc-title">{ui("图表与数据口径", "Charts and data notes")}</h2>'
+        f'<ol>{"".join(entries)}</ol></nav>'
+    )
+
+
 def render_post_page(
     post: Post,
     *,
@@ -1999,6 +2091,9 @@ def render_post_page(
             "TOPICS": topics_markup(post, root),
             "ALBUM_META": media_meta.album_markup(post.album_meta),
             "MUSIC_META": music_html,
+            "READING_MODE": "compact" if is_compact_reading(post) else "",
+            "KEY_POINTS": key_points_markup(post) if is_compact_reading(post) else "",
+            "CHART_TOC": chart_toc_markup(post) if is_compact_reading(post) else "",
             "UPDATED": revisions_mod.updated_markup(
                 revisions_mod.updated_iso(post.revisions, post.date_iso), ui=ui)
                 if any(item.get("public") for item in post.revisions) else "",
@@ -2286,7 +2381,8 @@ def build_site(include_drafts: bool = False) -> BuildResult:
                     slug = sanitize_slug(name) or "series"
                     _write(folder / "series" / f"{slug}.html", render_simple_page(
                         series_index_markup(name, ordered, root="../"),
-                        page_title=f"{name} · {SITE_NAME}", description=f"{name} 系列文章",
+                        page_title=f"{name} · {SITE_NAME}",
+                        description=ui(f"{name} 系列文章", f"Articles in the {name} series"),
                         body_class="page-series", route=f"series/{slug}.html"))
                 # 作品主页与书房
                 for work in works:
@@ -2294,6 +2390,8 @@ def build_site(include_drafts: bool = False) -> BuildResult:
                     if not wid:
                         continue
                     work_view = dict(work)
+                    if not work_view.get("description") and work_view.get("summary"):
+                        work_view["description"] = work_view["summary"]
                     if not work_view.get("epub"):
                         # 没指定 EPUB 时，用主文章自动生成一份随站分发的 EPUB3。
                         source_post = next((p for p in posts if p.slug == work.get("post") and not p.draft), None)
@@ -2307,22 +2405,29 @@ def build_site(include_drafts: bool = False) -> BuildResult:
                                 epub_path.parent.mkdir(parents=True, exist_ok=True)
                                 if not epub_path.exists():
                                     epub_path.write_bytes(epub_bytes)
+                                # 英文作品页/英文书架的相对链接指向 /en/works/<id>.epub，这里同步一份。
+                                en_epub = temp_dir / "en" / "works" / f"{wid}.epub"
+                                en_epub.parent.mkdir(parents=True, exist_ok=True)
+                                if not en_epub.exists():
+                                    en_epub.write_bytes(epub_bytes)
                                 work_view["epub"] = f"works/{wid}.epub"
                     body = library.work_page(work_view, edition, root="../")
                     if not body:
                         continue
                     css_tag, js_tag = library_assets("../")
                     title = (work.get("title_en") if english and work.get("title_en") else work.get("title")) or wid
+                    work_description = str((work.get("description_en") or work.get("description") or "") if english else (work.get("description") or ""))
                     _write(folder / "works" / f"{wid}.html", render_simple_page(
                         css_tag + body + js_tag, page_title=f"{title} · {SITE_NAME}",
-                        description=str(work.get("description") or ""),
+                        description=work_description,
                         body_class="page-work", route=f"works/{wid}.html"))
                 # 书房页与同语言的 index.html 同级；英文资源前缀由 asset_root("") 自动补 ../。
                 hub_root = ""
                 css_tag, js_tag = library_assets(hub_root)
                 _write(folder / "library.html", render_simple_page(
                     css_tag + library.library_page(hub_root, posts=edition) + js_tag,
-                    page_title=f"书房 · {SITE_NAME}", description="收藏、摘录、批注与阅读进度",
+                    page_title=f"{ui('书房', 'Study')} · {SITE_NAME}",
+                    description=ui("收藏、摘录、批注与阅读进度", "Saved posts, excerpts, annotations and reading progress"),
                     body_class="page-library", route="library.html", root=hub_root))
                 # 独立书架页与市场追踪页（与同语言 index.html 同级）
                 _write(folder / "bookshelf.html", render_bookshelf_page(edition))
