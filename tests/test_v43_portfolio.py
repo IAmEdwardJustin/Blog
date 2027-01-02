@@ -382,6 +382,13 @@ class CatalogTests(PortfolioBase):
 
         hello = catalog["hello-collection"]
         self.assertEqual(hello["language"], "zh", "works.json 里显式 language=zh")
+        self.assertEqual(hello["cover"], "images/cover-dawn.svg", "绑定文章的作品应继承文章封面")
+
+    def test_article_cover_defaults_and_replacement(self):
+        post = {"slug": "2027"}
+        self.assertEqual(portfolio.post_cover(post), "images/journal-winter.jpg")
+        post["cover"] = "new.jpg"
+        self.assertEqual(portfolio.post_cover(post), "images/new.jpg")
 
     def test_catalog_english_labels(self):
         catalog = {entry["id"]: entry for entry in portfolio.build_catalog(self.base, self.posts, "en")}
@@ -505,6 +512,7 @@ class IndexTests(PortfolioBase):
         html = self.index
         self.assertIn('src="static/portfolio/photo-set-cover.jpg"', html)
         self.assertIn('src="static/images/cover-autumn.svg"', html, "文章封面应解析到 static/images/")
+        self.assertIn('src="static/images/cover-dawn.svg"', html, "绑定文章的作品应继承文章封面")
         self.assertIn("城市散步：胶片的十二个瞬间", html)
         self.assertIn("City Walks: Twelve Frames on Film", html)
         self.assertIn("一组关于城市光线与影子的摄影图集。", html)
@@ -593,6 +601,13 @@ class IndexTests(PortfolioBase):
 
 
 class DetailTests(PortfolioBase):
+    def test_linked_post_cover_is_used_when_work_cover_is_empty(self):
+        html = portfolio.render_work_detail(self.work("hello-collection"), self.posts, self.base, "zh", "..")
+        self.assertIsNotNone(html)
+        self.assertIn('src="../static/images/cover-dawn.svg"', html)
+        self.assertIn("portfolio-detail-cover", html)
+        self.assertIn("portfolio-detail-hero--with-cover", html)
+
     def test_legacy_works_return_none(self):
         raw_novel = next(w for w in json.loads((self.base / "works.json").read_text(encoding="utf-8"))["works"] if w["id"] == "old-novel")
         self.assertIsNone(portfolio.render_work_detail(raw_novel, self.posts, self.base))

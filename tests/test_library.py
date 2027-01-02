@@ -383,6 +383,14 @@ class WorkPageTests(unittest.TestCase):
         out = library.work_page(full_work(epub="https://example.com/chang-ye.epub"), [self.post])
         self.assertIn('href="https://example.com/chang-ye.epub" download', out)
 
+    def test_post_cover_is_used_when_work_cover_is_missing(self):
+        post = make_post(slug="chang-ye", title="长夜", content=CHAPTER_CONTENT)
+        post.cover = "images/chang-ye-cover.jpg"
+        out = library.work_page(full_work(cover=None), [post], "../")
+        self.assertIn('src="../static/images/chang-ye-cover.jpg"', out)
+        explicit = library.work_page(full_work(cover="static/works/custom.jpg"), [post], "../")
+        self.assertIn('src="../static/works/custom.jpg"', explicit)
+        self.assertNotIn("images/chang-ye-cover.jpg", explicit)
     def test_cover_rendering_and_safety(self):
         self.assertIn('<figure class="work-cover"><img src="static/works/chang-ye.jpg" alt="" loading="lazy" decoding="async"></figure>', self.html)
         for value in (None, "", "javascript:alert(1)", "data:image/svg+xml,<svg/>", "//evil.example/c.jpg"):
@@ -518,6 +526,11 @@ class WorkPageEnglishTests(unittest.TestCase):
         for anchor in ("_1", "_2", "_4"):
             self.assertIn(f'href="posts/chang-ye.html#{anchor}"', out)
 
+    def test_english_deep_page_uses_site_static_root(self):
+        out = library.work_page(self.work, [self.post], "../", lang="en")
+        self.assertIn('src="../../static/works/chang-ye.jpg"', out)
+        self.assertIn('href="../../static/works/chang-ye.epub" download', out)
+        self.assertIn('href="../posts/chang-ye.html"', out)
     def test_english_falls_back_to_chinese_title_without_title_en(self):
         out = library.work_page(full_work(title_en=""), [self.post], lang="en")
         self.assertIn('<h1 class="work-title" lang="zh-CN">长夜</h1>', out)

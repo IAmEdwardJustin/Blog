@@ -399,6 +399,17 @@ def _get(obj: Any, name: str, default: Any = None) -> Any:
     return getattr(obj, name, default)
 
 
+def post_cover(post: Any) -> str:
+    """博客、作品集和书页共享文章封面与默认插画。"""
+    value = str(_get(post, "cover", "") or "").strip()
+    if not value:
+        return "images/journal-winter.jpg" if _get(post, "slug") == "2027" else ""
+    if _SCHEME_RE.match(value) or value.startswith("//"):
+        return value
+    value = value.lstrip("/")
+    return value if value.startswith(("static/", "images/")) else "images/" + value
+
+
 def _safe_public_works(root: Path, linked_categories=None) -> list[dict]:
     try:
         return works_registry.load_public(root, linked_categories=linked_categories)
@@ -502,7 +513,7 @@ def _article_entry(post: Any, lang: str, root: Path) -> dict[str, Any] | None:
     kind = "article"
     kind_primary, kind_other = _kind_labels(kind, root, {}, lang)
     category_primary, category_other = _category_labels(category, root, lang)
-    cover = single_line(_get(post, "cover", "") or "", 500)
+    cover = post_cover(post)
     content_en = _get(post, "content_en", "") or ""
     language = "bilingual" if (content_en or title_en or summary_en) else "zh"
     url = _post_url(slug)
@@ -550,6 +561,7 @@ def _catalog_from(root: Path, posts: Iterable[Any] | None, lang: str, works: lis
         if linked:
             entry["date"] = entry["date"] or _post_date(linked)
             entry["tags"] = entry["tags"] or list(_get(linked, "tags", []) or [])
+            entry["cover"] = entry["cover"] or post_cover(linked)
             entry["original_zh"] = not _get(linked, "content_en", "")
         entries.append(entry)
         if entry["post"]:
@@ -1190,6 +1202,8 @@ def render_work_detail(work: Any, posts: Any, base: Any, lang: str = "zh", root:
 
     post_slug = single_line(w.get("post") or "", 160)
     post = _find_post(posts, post_slug)
+    if not cover and post is not None and not _get(post, "draft", False):
+        cover = _media_url(post_cover(post), static_base)
     post_link = ""
     if post is not None and not _get(post, "draft", False):
         post_link = (

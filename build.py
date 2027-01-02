@@ -562,8 +562,7 @@ def quote_path(value: str) -> str:
 def cover_relative(post: Post) -> str:
     """作者手选的封面优先，其次是《致2027》的默认冬夜插画。"""
 
-    default = "images/journal-winter.jpg" if post.slug == "2027" else ""
-    return (post.cover or default).strip()
+    return portfolio.post_cover(post)
 
 
 def article_cover(post: Post, root: str) -> str:

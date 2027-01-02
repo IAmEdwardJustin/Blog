@@ -468,6 +468,7 @@ def work_page(work: dict, posts: list, root: str = "", *, lang: object = None) -
 
     root = _root_value(root)
     english = resolve_lang(lang) == "en"
+    asset_prefix = root + ("../" if english and root else "")
     chapters = chapters_of(post)
     post_url = _post_url(post_slug, root)
     # 作品页链接的是中文正文 posts/<slug>.html；main.js 用 prose.lang 作为进度键的
@@ -486,8 +487,15 @@ def work_page(work: dict, posts: list, root: str = "", *, lang: object = None) -
         if english and _text(work.get("description_en"))
         else _text(work.get("description"))
     )
-    cover = _asset_url(work.get("cover"), root)
-    epub = _asset_url(work.get("epub"), root)
+    cover = _asset_url(work.get("cover"), asset_prefix)
+    if not cover:
+        from portfolio import post_cover as article_cover
+
+        post_cover = article_cover(post)
+        if post_cover.startswith("images/"):
+            post_cover = "static/" + post_cover
+        cover = _asset_url(post_cover, asset_prefix)
+    epub = _asset_url(work.get("epub"), asset_prefix)
 
     # 英文页面：有 title_en 时用它做主标题（不再重复一行 title-en）；否则保留中文标题。
     if english and title_en:
