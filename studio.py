@@ -34,6 +34,8 @@ import desk
 import console_tools
 import preflight
 import export_tools
+import research_store
+import media_meta
 import workbench
 import books
 import launcher
@@ -161,6 +163,8 @@ def normalize_payload(payload: dict[str, object], original_slug: str | None = No
     sources = normalize_sources(payload.get("sources"))
     topics = site_builder.parse_topics(payload.get("topics"))
     revision_lines = normalize_revisions(payload.get("revisions"))
+    album_meta = media_meta.parse_album_meta(payload.get("album_meta"))
+    music_meta = media_meta.parse_music_meta(payload.get("music_meta"))
 
     return {
         "title": title,
@@ -182,6 +186,8 @@ def normalize_payload(payload: dict[str, object], original_slug: str | None = No
         "sources": sources,
         "topics": topics,
         "revisions": revision_lines,
+        "album_meta": album_meta,
+        "music_meta": music_meta,
     }
 
 
@@ -260,6 +266,8 @@ def post_to_dict(post: site_builder.Post, include_content: bool = False) -> dict
         "sources": source_lines(post),
         "topics": list(post.topics),
         "revisions": revision_lines(post),
+        "album_meta": dict(post.album_meta),
+        "music_meta": dict(post.music_meta),
     }
     try:
         payload["updated_at"] = datetime.fromtimestamp(
@@ -346,6 +354,12 @@ def serialize_post(payload: dict[str, object]) -> str:
     if payload.get("revisions"):
         extra.append("revisions:")
         extra.extend(f"  - {json.dumps(str(line), ensure_ascii=False)}" for line in payload["revisions"])
+    if payload.get("album_meta"):
+        extra.append("album:")
+        extra.extend(f"  - {json.dumps(line, ensure_ascii=False)}" for line in media_meta.album_front_matter(payload["album_meta"]))
+    if payload.get("music_meta"):
+        extra.append("music:")
+        extra.extend(f"  - {json.dumps(line, ensure_ascii=False)}" for line in media_meta.music_front_matter(payload["music_meta"]))
     if extra:
         lines[1:1] = extra
     if payload["content_en"]:
@@ -397,6 +411,8 @@ def update_post(original_slug: str, payload: dict[str, object]) -> dict[str, obj
     payload.setdefault("sources", source_lines(original))
     payload.setdefault("topics", list(original.topics))
     payload.setdefault("revisions", revision_lines(original))
+    payload.setdefault("album_meta", dict(original.album_meta))
+    payload.setdefault("music_meta", dict(original.music_meta))
     data = normalize_payload(payload, original_slug=original_slug)
     new_path = target_path(str(data["date"]), str(data["slug"]))
 
@@ -919,11 +935,24 @@ class StudioHandler(BaseHTTPRequestHandler):
                     except (ValueError, OSError) as exc:
                         raise ApiError(400, str(exc)) from exc
                     return
+                # 研究快照：list/get/compare/export 只读，不占用发布锁；save 在下方写入锁内。
+                if path == "/api/manage/research" and data.get("op") != "save":
+                    try:
+                        result = research_store.handle(BASE_DIR, data)
+                    except research_store.StoreError as exc:
+                        raise ApiError(400, str(exc)) from exc
+                    self._json(200, result)
+                    return
                 if not publisher.LOCK.acquire(False):
                     raise ApiError(409, "正在同步，请等待本次操作完成。")
                 try:
                     with MUTATION_LOCK:
-                        if path == "/api/manage/books":
+                        if path == "/api/manage/research":
+                            try:
+                                result = research_store.handle(BASE_DIR, data)
+                            except research_store.StoreError as exc:
+                                raise ApiError(400, str(exc)) from exc
+                        elif path == "/api/manage/books":
                             result = books.handle(data,sys.modules[__name__])
                         elif path == "/api/manage/stop":
                             if data.get("identity")!=launcher.IDENTITY or management.PENDING.exists() or any(

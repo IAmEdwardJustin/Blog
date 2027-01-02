@@ -34,7 +34,8 @@ jobs:
             build.py studio.py publisher.py languages.py management.py \
             desk.py console_tools.py books.py launcher.py workbench.py \
             tools/check_site.py tools/make_image_variants.py \
-            tools/check_live.py tools/audit_performance.py
+            tools/check_live.py tools/audit_performance.py \
+            tools/check_public_assets.py
 
       - name: 准备 Node
         uses: actions/setup-node@v4
@@ -59,6 +60,7 @@ jobs:
             studio/workbench.js \
             studio/find.js \
             studio/books.js \
+            studio/research.js \
             functions/api/comments.js; do
             node --check "$file"
             echo "ok $file"
@@ -83,3 +85,8 @@ jobs:
 
       - name: 校验构建产物
         run: python tools/check_site.py dist
+
+      # 公开产物隐私/安全审计：只读扫描 dist/，发现私稿、原始数据、凭据、位置隐私等
+      # 泄漏时以退出码 1 阻断；旧图 EXIF GPS 与本机路径痕迹只警告，不阻断。
+      - name: 公开产物隐私审计
+        run: python tools/check_public_assets.py dist

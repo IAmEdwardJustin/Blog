@@ -2808,3 +2808,56 @@ mjx-assistive-mml {position:absolute!important;clip-path:inset(50%)!important;cl
 #chart-tool output{display:block;margin-top:8px;color:var(--accent);font:12px var(--sans)}
 #chart-tool footer{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
 @media(max-width:560px){.chart-grid{grid-template-columns:1fr}}
+
+/* ==========================================================================
+   V4.1：翻译进度面板、摄影 / 音乐元数据字段
+   全部沿用既有 CSS 变量（--surface / --ink-* / --accent / --moss / --gold），
+   深浅色主题自动跟随；不引入新的常驻布局块。
+   ========================================================================== */
+
+/* 侧栏新增「翻译进度」入口：三枚按钮并排，窄侧栏允许换行（覆盖 manager.css 的等分按钮）。 */
+.sidebar .library-links {flex-wrap:wrap}
+.sidebar .library-links button {padding-inline:6px;font-size:12px;white-space:nowrap}
+
+/* —— 摄影 / 音乐元数据（位于「摘要与封面」details 面板内，整行铺开） —— */
+.details-field--album,.details-field--music {grid-column:1 / -1}
+.meta-grid {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.55rem .7rem}
+.meta-field {display:flex;min-width:0;flex-direction:column;gap:.28rem;margin:0}
+.meta-field > span {color:var(--ink-faint);font-size:.53rem;letter-spacing:.04em}
+.meta-field input[type="text"] {width:100%;padding:.48rem .6rem;border:1px solid var(--line);border-radius:2px;outline:0;background:var(--surface);color:var(--ink-soft);font-size:.64rem;line-height:1.6;transition:border-color .2s ease,background-color .2s ease}
+.meta-field input[type="text"]:focus {border-color:var(--accent);background:var(--surface-2)}
+.meta-field--wide {grid-column:span 2}
+@media(max-width:1100px) {.meta-grid {grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:620px) {.meta-grid {grid-template-columns:1fr}.meta-field--wide {grid-column:auto}}
+
+/* —— 翻译进度面板（复用 .publish-panel 的弹窗样式，仅加宽并排布列表） —— */
+.translation-panel {width:min(720px,95vw)}
+.translation-summary {display:flex;flex-wrap:wrap;gap:6px;margin:14px 0 12px}
+.translation-chip {display:inline-flex;align-items:baseline;gap:5px;padding:4px 9px;border:1px solid var(--line);border-radius:999px;background:var(--surface-2);color:var(--ink-soft);font:12px var(--sans);white-space:nowrap}
+.translation-chip strong {font:600 13px var(--mono);color:var(--ink)}
+.translation-chip.is-done strong {color:var(--moss)}
+.translation-chip.is-stale {border-color:color-mix(in srgb,var(--accent) 45%,var(--line));background:color-mix(in srgb,var(--accent) 9%,var(--surface))}
+.translation-chip.is-stale strong {color:var(--accent)}
+.translation-chip.is-unverified strong {color:var(--gold)}
+.translation-list {display:flex;flex-direction:column;gap:6px;margin:4px 0 12px}
+.translation-row {display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2)}
+.translation-row[data-status="stale"] {border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}
+.translation-row-main {flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;text-align:left;background:none;border:0;padding:0;color:inherit;font:inherit;cursor:pointer}
+.translation-row-main:hover .translation-row-title {color:var(--accent)}
+.translation-row-main:focus-visible {outline:2px solid var(--accent);outline-offset:3px;border-radius:6px}
+.translation-row-title {font:600 14px/1.45 var(--sans);color:var(--ink);overflow-wrap:anywhere}
+.translation-row-meta {font:12px/1.6 var(--sans);color:var(--ink-soft);overflow-wrap:anywhere}
+.translation-row-sync {color:var(--ink-faint)}
+.translation-row-side {display:flex;align-items:center;justify-content:flex-end;gap:6px;flex:none;flex-wrap:wrap}
+.translation-badge {display:inline-block;padding:2px 8px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--ink-soft);font:11px/1.6 var(--sans);white-space:nowrap}
+.translation-badge.is-done {color:var(--moss);border-color:color-mix(in srgb,var(--moss) 45%,var(--line))}
+.translation-badge.is-in_progress {color:var(--gold);border-color:color-mix(in srgb,var(--gold) 45%,var(--line))}
+.translation-badge.is-untranslated {color:var(--ink-faint)}
+.translation-badge.is-stale {color:var(--surface);background:var(--accent);border-color:var(--accent)}
+.translation-badge.is-unverified {color:var(--gold);border-color:color-mix(in srgb,var(--gold) 45%,var(--line))}
+.translation-confirm {flex:none;padding:5px 9px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--ink);font:12px var(--sans);cursor:pointer;white-space:nowrap}
+.translation-confirm:hover {border-color:var(--accent);color:var(--accent)}
+.translation-empty {margin:8px 0;color:var(--ink-soft);font:13px var(--sans)}
+.translation-foot {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:8px}
+.translation-note {color:var(--ink-faint);font:12px/1.6 var(--sans)}
+@media(max-width:560px) {.translation-row {flex-wrap:wrap}.translation-row-side {width:100%;justify-content:flex-start}}

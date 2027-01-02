@@ -46,7 +46,7 @@
           <a href="{{SECTIONS_URL}}"{{SECTION_CURRENT}}>栏目</a>
           <a href="{{BOOKSHELF_URL}}"{{BOOKSHELF_CURRENT}}>{{BOOK_LABEL}}</a>
           <a href="{{TRACKING_URL}}"{{TRACKING_CURRENT}}>{{TRACKING_LABEL}}</a>
-          <a href="{{HOME_URL}}#study">书房</a>
+          <a href="{{LIBRARY_URL}}">{{STUDY_LABEL}}</a>
         <a href="{{HOME_URL}}#about">关于</a>
       </nav>
 
@@ -82,7 +82,8 @@
       <div class="footer-grid">
         <div class="footer-col">
           <p class="footer-label">NAVIGATE</p>
-          <a href="{{HOME_URL}}#study">{{STUDY_LABEL}}</a>
+          <a href="{{HOME_URL}}#study">首页 · {{STUDY_LABEL}}</a>
+          <a href="{{LIBRARY_URL}}" data-footer-library>{{STUDY_LABEL}}</a>
           <a href="{{ROOT}}feed.xml">RSS ↗</a>
           <a href="{{HOME_URL}}">首页</a>
           <a href="{{HOME_URL}}#writing">全部文章</a>

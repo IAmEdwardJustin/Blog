@@ -1620,3 +1620,242 @@ var i18n = window.JournalI18n || { dict: {}, t: function (key) { return key; }, 
   };
   render();
 })();
+
+/* =========================================================================
+   V4.1 前台体验：示例文章标注、书房入口、阅读导航、移动端目录与滚动容器
+   以下逻辑都只增强现有 DOM，不依赖构建层新增占位符；缺少目标节点时直接跳过。
+   ========================================================================= */
+
+;(() => {
+  /* 带「示例」标签的卡片（data-tags="市场跟踪|示例"）与文章页显示醒目标注。
+     文章页优先读取构建层可能补上的 data-tags / data-demo；没有时退回标签胶囊文本。
+     示例文章的 URL、正文与评论都不动，只做可见标注。 */
+  const DEMO_TAGS = ["示例", "demo", "sample", "合成数据", "演示"];
+  const normalizeTag = (value) => String(value || "").trim().replace(/^#+/, "").toLowerCase();
+  const hasDemoTag = (tags) => tags.some((tag) => DEMO_TAGS.includes(normalizeTag(tag)));
+
+  function makeDemoBadge() {
+    const badge = document.createElement("span");
+    badge.className = "demo-badge";
+    badge.setAttribute("data-demo-badge", "");
+    badge.textContent = i18n.t("demo.badge");
+    return badge;
+  }
+
+  document.querySelectorAll(".post-card").forEach((card) => {
+    const tags = (card.getAttribute("data-tags") || "").split("|");
+    const marked = card.getAttribute("data-demo") === "true" || hasDemoTag(tags);
+    if (!marked) return;
+    card.classList.add("is-demo");
+    card.setAttribute("data-demo", "true");
+    const host = card.querySelector(".card-topline") || card.querySelector(".card-body");
+    if (host && !host.querySelector(".demo-badge")) host.prepend(makeDemoBadge());
+  });
+
+  const demoArticle = document.querySelector("article[data-article]");
+  if (!demoArticle) return;
+  let articleTags = (demoArticle.getAttribute("data-tags") || "").split("|").filter(Boolean);
+  if (!articleTags.length) {
+    articleTags = Array.from(
+      demoArticle.querySelectorAll(".post-tags .tag-chip, .post-end-tags .tag-chip")
+    ).map((chip) => chip.textContent || "");
+  }
+  if (demoArticle.getAttribute("data-demo") !== "true" && !hasDemoTag(articleTags)) return;
+  demoArticle.classList.add("is-demo");
+  demoArticle.setAttribute("data-demo", "true");
+  const kicker = demoArticle.querySelector(".post-kicker");
+  if (kicker && !kicker.querySelector(".demo-badge")) kicker.prepend(makeDemoBadge());
+  const articleHeading = demoArticle.querySelector(".post-hero h1");
+  if (articleHeading && !demoArticle.querySelector(".demo-notice")) {
+    const notice = document.createElement("p");
+    notice.className = "demo-notice";
+    notice.setAttribute("role", "note");
+    notice.setAttribute("aria-label", i18n.t("demo.noticeLabel"));
+    const mark = document.createElement("span");
+    mark.className = "demo-notice-mark";
+    mark.setAttribute("aria-hidden", "true");
+    mark.textContent = "✳";
+    const text = document.createElement("span");
+    text.textContent = i18n.t("demo.notice");
+    notice.append(mark, text);
+    articleHeading.after(notice);
+  }
+})();
+
+;(() => {
+  /* 首页书房区（build.py 生成的 .study）补一个「进入阅读中心」入口：
+     templates/index.html 里的静态链接先保证无脚本可点，这里再把它收进书房卡片并本地化。 */
+  // 页脚「阅读中心」入口：静态文案是 STUDY_LABEL（书房 / Study），这里换成更明确的名称。
+  const footerLibrary = document.querySelector("[data-footer-library]");
+  if (footerLibrary) footerLibrary.textContent = i18n.t("library.label");
+  const bridge = document.querySelector("[data-study-bridge]");
+  if (!bridge) return;
+  const label = bridge.querySelector("[data-study-library-label]");
+  if (label) label.textContent = i18n.t("study.library");
+  const study = document.querySelector(".study");
+  const link = bridge.querySelector("a");
+  if (study && link && study.firstElementChild) {
+    link.classList.add("study-library");
+    study.firstElementChild.append(link);
+    bridge.remove();
+  }
+})();
+
+;(() => {
+  /* 统一导航：按当前路径补 aria-current（阅读中心等页面构建层没有 CURRENT 占位符）；
+     移动端抽屉收起时把导航设为 inert，键盘焦点不会落进看不见的菜单。 */
+  const nav = document.querySelector("[data-site-nav]");
+  if (!nav) return;
+  const header = document.querySelector("[data-header]");
+  const toggle = document.querySelector("[data-nav-toggle]");
+  const trimPath = (value) => {
+    const clean = String(value || "").replace(/\/index\.html$/, "/").replace(/\/+$/, "");
+    return clean || "/";
+  };
+  const here = trimPath(location.pathname);
+  nav.querySelectorAll("a[href]").forEach((link) => {
+    if (link.hasAttribute("aria-current")) return;
+    let target;
+    try {
+      target = new URL(link.getAttribute("href"), location.href);
+    } catch (_) {
+      return;
+    }
+    if (target.origin !== location.origin || target.hash) return;
+    if (trimPath(target.pathname) === here) link.setAttribute("aria-current", "page");
+  });
+
+  if (!header || !("inert" in nav)) return;
+  const narrow = window.matchMedia("(max-width: 900px)");
+  const syncNav = () => {
+    nav.inert = narrow.matches && !header.classList.contains("nav-open");
+  };
+  if ("MutationObserver" in window) {
+    new MutationObserver(syncNav).observe(header, { attributes: true, attributeFilter: ["class"] });
+  }
+  if (toggle) toggle.addEventListener("click", syncNav);
+  if (narrow.addEventListener) narrow.addEventListener("change", syncNav);
+  else if (narrow.addListener) narrow.addListener(syncNav);
+  syncNav();
+
+  // 抽屉关闭后把焦点还给开关，键盘用户不会掉回页面顶部。
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || !toggle) return;
+    if (nav.contains(document.activeElement)) toggle.focus();
+  });
+})();
+
+;(() => {
+  /* 文章页上下篇：构建层已输出 .post-pager（PREV_NEXT），这里只补 rel / aria-label
+     与单篇空状态处理，不再生成第二套导航，也不碰系列内的 .post-series。 */
+  const pager = document.querySelector(".post-pager");
+  if (!pager) return;
+  const links = Array.from(pager.querySelectorAll("a.pager-link"));
+  links.forEach((link) => {
+    const direction = ((link.querySelector("small") || {}).textContent || "").trim();
+    const title = ((link.querySelector("strong") || {}).textContent || "").trim();
+    const isPrevious = /^(上一篇|older|prev)/i.test(direction);
+    link.rel = isPrevious ? "prev" : "next";
+    if (title) {
+      link.setAttribute(
+        "aria-label",
+        (isPrevious ? i18n.t("pager.prev") : i18n.t("pager.next")) + " · " + title
+      );
+    }
+  });
+  if (!links.length) pager.hidden = true;
+})();
+
+;(() => {
+  /* 专题 / 系列 / 追踪页：移动端折叠目录 + 返回顶部（桌面端由样式隐藏）。
+     这些页面的 h2 由构建脚本直接输出、没有锚点 id，这里按需补上。 */
+  const page = document.querySelector(".topic-page, .series-page, .tracking-page");
+  if (!page || !page.parentElement) return;
+  // 只收结构性的 h2（专题分节 / 追踪分区），卡片里的 h2 标题不算目录项。
+  const headings = Array.from(page.querySelectorAll("h2")).filter(
+    (heading) => heading.textContent.trim() && !heading.closest(".track-card")
+  );
+  const usedIds = new Set(Array.from(document.querySelectorAll("[id]")).map((node) => node.id));
+  headings.forEach((heading, index) => {
+    if (heading.id) return;
+    let id = "v41-section-" + (index + 1);
+    while (usedIds.has(id)) id += "-x";
+    heading.id = id;
+    usedIds.add(id);
+  });
+  const box = document.createElement("div");
+  box.className = "page-outline";
+  box.setAttribute("data-page-outline", "");
+  if (headings.length >= 2) {
+    const details = document.createElement("details");
+    details.className = "page-outline-details";
+    const summary = document.createElement("summary");
+    summary.textContent = i18n.t("outline.title");
+    const count = document.createElement("span");
+    count.className = "page-outline-count";
+    count.setAttribute("aria-hidden", "true");
+    count.textContent = String(headings.length);
+    summary.append(count);
+    const list = document.createElement("ol");
+    headings.forEach((heading) => {
+      const item = document.createElement("li");
+      const link = document.createElement("a");
+      link.href = "#" + heading.id;
+      link.textContent = heading.textContent.replace(/\s+/g, " ").trim();
+      item.append(link);
+      list.append(item);
+    });
+    details.append(summary, list);
+    box.append(details);
+  }
+  const backTop = document.createElement("button");
+  backTop.type = "button";
+  backTop.className = "page-backtop";
+  backTop.textContent = "↑ " + i18n.t("outline.backTop");
+  backTop.addEventListener("click", () => {
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    window.scrollTo({ top: 0, behavior: calm ? "auto" : "smooth" });
+  });
+  box.append(backTop);
+  page.parentElement.insertBefore(box, page);
+})();
+
+;(() => {
+  /* 图表与宽表格：小屏横向滚动而不是撑破版面；确实可滚动时才让它可聚焦并带上说明。 */
+  const scrollers = [];
+  document.querySelectorAll(".chart-figure").forEach((figure) => {
+    scrollers.push({ node: figure, label: i18n.t("chart.scroll") });
+  });
+  document.querySelectorAll(".prose table").forEach((table) => {
+    if (!table.parentElement || table.parentElement.classList.contains("table-scroll")) return;
+    const wrap = document.createElement("div");
+    wrap.className = "table-scroll";
+    table.parentElement.insertBefore(wrap, table);
+    wrap.append(table);
+    scrollers.push({ node: wrap, label: i18n.t("table.scroll") });
+  });
+  if (!scrollers.length) return;
+  function syncScrollers() {
+    scrollers.forEach(({ node, label }) => {
+      const scrollable = node.scrollWidth > node.clientWidth + 1;
+      node.classList.toggle("is-scrollable", scrollable);
+      if (scrollable) {
+        if (!node.hasAttribute("tabindex")) {
+          node.tabIndex = 0;
+          node.setAttribute("data-scroll-focus", "");
+        }
+        node.setAttribute("role", "group");
+        node.setAttribute("aria-label", label);
+      } else if (node.hasAttribute("data-scroll-focus")) {
+        node.removeAttribute("tabindex");
+        node.removeAttribute("data-scroll-focus");
+        node.removeAttribute("role");
+        node.removeAttribute("aria-label");
+      }
+    });
+  }
+  window.addEventListener("resize", syncScrollers, { passive: true });
+  window.addEventListener("load", syncScrollers);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(syncScrollers).catch(() => {});
+  syncScrollers();
+})();

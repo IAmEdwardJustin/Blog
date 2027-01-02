@@ -1,0 +1,658 @@
+/* Edward's Notes — 研究工具（V4.1）样式。
+ *
+ * 只作用于两处：工具栏里由 research.js 追加的「研究工具」按钮（.rt-launch），
+ * 以及它自建的 <dialog class="research-tool">。复用 Studio 的 CSS 变量
+ * （--surface / --ink / --line / --accent / --serif / --sans / --mono 等），
+ * 深浅色由 Studio 在根元素上切换的变量自动适配，不单独写死主题色。
+ * 布局在 390px 宽度下收成单列：对话框宽度用 calc(100vw - 12px)，所有网格
+ * 使用 minmax(0, 1fr)，输入框 min-width: 0，长文本与代码块可换行，不横向溢出。
+ */
+
+/* ---- 工具栏按钮：沿用 .writing-tools button 的基础样式，只加一点强调色 ---- */
+.writing-tools button.rt-launch {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 34%, transparent);
+}
+
+.writing-tools button.rt-launch:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--surface);
+}
+
+/* ---- 对话框外壳 ---- */
+dialog.research-tool {
+  --rt-radius: 12px;
+  --rt-ok: #2f7d4f;
+  --rt-danger: #b42318;
+  box-sizing: border-box;
+  width: min(940px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+  max-height: min(90dvh, 920px);
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 14px;
+  line-height: 1.55;
+  box-shadow: 0 24px 90px rgba(10, 14, 10, 0.34);
+  overflow: hidden;
+}
+
+[data-theme="dark"] dialog.research-tool {
+  --rt-ok: #7fd1a3;
+  --rt-danger: #ff9b8a;
+  box-shadow: 0 24px 90px rgba(0, 0, 0, 0.55);
+}
+
+dialog.research-tool::backdrop {
+  background: rgba(12, 16, 13, 0.52);
+  backdrop-filter: blur(4px);
+}
+
+dialog.research-tool *,
+dialog.research-tool *::before,
+dialog.research-tool *::after {
+  box-sizing: border-box;
+}
+
+dialog.research-tool [hidden] {
+  display: none !important;
+}
+
+.research-tool .rt-shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: min(90dvh, 920px);
+  font-family: var(--sans);
+  color: var(--ink);
+}
+
+/* ---- 头部 ---- */
+.research-tool .rt-head {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.research-tool .rt-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.research-tool .rt-title {
+  font: 600 20px/1.25 var(--serif);
+  letter-spacing: 0.02em;
+  color: var(--ink);
+}
+
+.research-tool .rt-sub {
+  color: var(--ink-soft);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.research-tool .rt-close {
+  flex: none;
+}
+
+/* ---- 标签页 ---- */
+.research-tool .rt-tabs {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.research-tool .rt-tab {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-soft);
+  font: 13px var(--sans);
+  line-height: 1.4;
+  padding: 7px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.research-tool .rt-tab:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.research-tool .rt-tab[aria-selected="true"] {
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  border-color: color-mix(in srgb, var(--accent) 36%, transparent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.research-tool .rt-tab:focus-visible,
+.research-tool .rt-btn:focus-visible,
+.research-tool .rt-snap-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ---- 滚动主体 ---- */
+.research-tool .rt-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 14px 20px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--ink) 22%, transparent) transparent;
+}
+
+.research-tool .rt-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* ---- 文案与卡片 ---- */
+.research-tool .rt-note {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.research-tool .rt-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--rt-radius);
+  background: color-mix(in srgb, var(--surface-2) 55%, var(--surface));
+}
+
+.research-tool .rt-card-title {
+  margin: 0;
+  font: 600 13px var(--sans);
+  color: var(--ink);
+  letter-spacing: 0.01em;
+  overflow-wrap: anywhere;
+}
+
+.research-tool .rt-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* ---- 表单 ---- */
+.research-tool .rt-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+  min-width: 0;
+}
+
+.research-tool .rt-grid-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.research-tool .rt-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+}
+
+.research-tool .rt-label {
+  font-size: 12px;
+  color: var(--ink-soft);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.research-tool .rt-hint {
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--ink-faint, var(--ink-soft));
+  overflow-wrap: anywhere;
+}
+
+.research-tool .rt-input {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--ink);
+  font: 13px/1.5 var(--sans);
+}
+
+.research-tool .rt-input::placeholder {
+  color: var(--ink-faint, var(--ink-soft));
+  opacity: 0.9;
+}
+
+.research-tool .rt-input:focus {
+  outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  outline-offset: 1px;
+  border-color: var(--accent);
+}
+
+.research-tool .rt-textarea {
+  min-height: 68px;
+  resize: vertical;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.research-tool select.rt-select {
+  cursor: pointer;
+}
+
+.research-tool select.rt-select[multiple] {
+  min-height: 96px;
+  padding: 4px;
+  overflow-y: auto;
+}
+
+.research-tool select.rt-select[multiple] option {
+  padding: 3px 6px;
+  border-radius: 5px;
+}
+
+.research-tool .rt-file {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  font: 12px var(--sans);
+  color: var(--ink-soft);
+}
+
+.research-tool .rt-file::file-selector-button {
+  margin-right: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font: 12px var(--sans);
+  cursor: pointer;
+}
+
+.research-tool .rt-file::file-selector-button:hover {
+  background: var(--surface-2);
+  border-color: var(--line-strong, var(--line));
+}
+
+/* ---- 按钮 ---- */
+.research-tool .rt-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--ink);
+  font: 13px/1.4 var(--sans);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.research-tool .rt-btn:hover {
+  background: var(--surface-2);
+  border-color: var(--line-strong, var(--line));
+}
+
+.research-tool .rt-btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--surface);
+  font-weight: 600;
+}
+
+.research-tool .rt-btn-primary:hover {
+  background: var(--accent-deep, var(--accent));
+  border-color: var(--accent-deep, var(--accent));
+  color: var(--surface);
+}
+
+.research-tool .rt-btn-small {
+  padding: 5px 10px;
+  font-size: 12px;
+}
+
+.research-tool .rt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.research-tool .rt-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+
+.research-tool .rt-inline-fields .rt-field {
+  flex: 1 1 132px;
+  min-width: 0;
+}
+
+/* ---- 块文本预览 ---- */
+.research-tool .rt-preview-wrap {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--rt-radius);
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+.research-tool .rt-preview-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.research-tool .rt-preview-title {
+  font: 600 12px var(--sans);
+  color: var(--ink);
+}
+
+.research-tool .rt-preview-note {
+  font-size: 11.5px;
+  color: var(--ink-soft);
+}
+
+.research-tool .rt-preview {
+  margin: 0;
+  padding: 10px 12px;
+  max-height: 230px;
+  overflow: auto;
+  background: transparent;
+  color: var(--ink);
+  font: 12px/1.6 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  tab-size: 2;
+}
+
+.research-tool .rt-preview.is-error {
+  color: var(--rt-danger);
+}
+
+/* ---- 正在编辑提示条 ---- */
+.research-tool .rt-editbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--accent) 38%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+  color: var(--ink);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.research-tool .rt-editbar-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* ---- 数据快照库 ---- */
+.research-tool .rt-library-note {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+
+.research-tool .rt-library-note.is-error {
+  color: var(--rt-danger);
+  font-weight: 600;
+}
+
+.research-tool .rt-lib-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+  gap: 12px;
+  align-items: start;
+  min-width: 0;
+}
+
+.research-tool .rt-lib-card {
+  min-width: 0;
+}
+
+.research-tool .rt-snap-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 300px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  min-width: 0;
+}
+
+.research-tool .rt-snap-item {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--ink);
+  font: 12.5px/1.45 var(--sans);
+  text-align: left;
+  cursor: pointer;
+}
+
+.research-tool .rt-snap-item:hover {
+  background: var(--surface-2);
+  border-color: var(--line-strong, var(--line));
+}
+
+.research-tool .rt-snap-item.is-selected {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+}
+
+.research-tool .rt-snap-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.research-tool .rt-snap-meta,
+.research-tool .rt-snap-rev {
+  color: var(--ink-soft);
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+
+.research-tool .rt-empty {
+  margin: 0;
+  padding: 10px 4px;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.research-tool .rt-selected {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.research-tool .rt-library-output {
+  min-height: 76px;
+  max-height: 280px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+}
+
+.research-tool .rt-library-foot {
+  margin: 0;
+}
+
+/* ---- 底部状态栏 ---- */
+.research-tool .rt-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  min-height: 38px;
+  padding: 8px 20px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.research-tool .rt-status {
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+
+.research-tool .rt-status.is-ok {
+  color: var(--rt-ok);
+}
+
+.research-tool .rt-status.is-error {
+  color: var(--rt-danger);
+  font-weight: 600;
+}
+
+/* ---- 响应式：平板收成两列以内，手机收成单列 ---- */
+@media (max-width: 760px) {
+  .research-tool .rt-grid,
+  .research-tool .rt-grid-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .research-tool .rt-lib-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 560px) {
+  .research-tool .rt-grid,
+  .research-tool .rt-grid-3 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 480px) {
+  dialog.research-tool {
+    width: calc(100vw - 12px);
+    max-width: calc(100vw - 12px);
+    max-height: calc(100dvh - 12px);
+    border-radius: 14px;
+  }
+
+  .research-tool .rt-shell {
+    max-height: calc(100dvh - 12px);
+  }
+
+  .research-tool .rt-head {
+    padding: 12px 14px 8px;
+    gap: 8px;
+  }
+
+  .research-tool .rt-title {
+    font-size: 18px;
+  }
+
+  .research-tool .rt-sub {
+    font-size: 11.5px;
+  }
+
+  .research-tool .rt-tabs {
+    padding: 6px 10px;
+    gap: 2px;
+  }
+
+  .research-tool .rt-tab {
+    padding: 6px 9px;
+    font-size: 12px;
+  }
+
+  .research-tool .rt-body {
+    padding: 10px 12px 12px;
+    gap: 10px;
+  }
+
+  .research-tool .rt-card {
+    padding: 10px;
+    gap: 8px;
+  }
+
+  .research-tool .rt-btn {
+    padding: 7px 11px;
+    font-size: 12.5px;
+  }
+
+  .research-tool .rt-inline-fields .rt-field {
+    flex-basis: 100%;
+  }
+
+  .research-tool .rt-foot {
+    padding: 7px 12px;
+  }
+
+  .research-tool .rt-preview {
+    padding: 8px 10px;
+    max-height: 190px;
+  }
+}

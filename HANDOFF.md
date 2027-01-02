@@ -1,5 +1,45 @@
 # HANDOFF — Edward's Notes
 
+## V4.1 · 体验完善、研究工作台与工程收尾
+
+基于 V4.0.3（`1a529e7`），4 个 subagent 分工交付、lead 统一集成。**全量 747 个 unittest 通过（1 项符号链接用例在无权限 Windows 上 skip）**；构建 116 文件 / 50 页 / 1622 处引用 / 30 条 sitemap；`tools/check_public_assets.py dist` 0 error / 0 warn；`node --check` 13 个 JS、`check_i18n` 154 条双语文案通过；Studio 已重启（版本 `1c912cd9…`）。
+
+### Agent A · 前台体验与数字出版
+- 主导航「书房」改为指向阅读中心 `{{LIBRARY_URL}}`（`/library`、`/en/library`）；页脚保留首页书房区 `#study` 入口并新增阅读中心链接；首页书房卡片加入「进入阅读中心」静态入口（中英文均正确）。
+- 示例文章（标签含「示例」）在卡片与文章页显示「示例 · 合成数据」徽标与提示条（由 `static/main.js` 根据 `data-tags`/标签胶囊识别，不改 URL、不删文章）。
+- 文章页 `post-pager` 补 `rel=prev/next` 与可访问名称、移动端单列；专题/系列/追踪页在移动端生成可折叠 `.page-outline` 目录与「回到顶部」。
+- 移动端抽屉可滚动、链接 44px、收起时 `inert`、Escape 关闭归还焦点；长标题换行；图表 ≤640px 可横向滚动、宽表格包 `.table-scroll`；深色对比与 focus-visible、reduced-motion 统一。
+- `static/i18n.js` 新增 12 个双语键（demo.*、study.library、library.label、pager.*、outline.*、chart.scroll、table.scroll）。
+
+### Agent B · 财经与量化研究工作台
+- 新模块 `research_store.py`：本地研究快照版本管理（`research/snapshots/<name>/vN.json`，只增版本、数据规范化 CSV 的 SHA-256、行级修订摘要、compare 明细、csv/json/markdown 选择性导出、路径安全/2MB 上限/损坏校验）。`/api/manage/research` 已接入 `studio.py`（只读 op 不占发布锁，`save` 在 MUTATION_LOCK 内）。
+- `studio/research.js` + `research.css`：工具栏新增「研究工具」弹层，五个标签页 **图表 / 回测 / 复盘 / 快照 / 数据快照库**；图表支持 8 种类型、CSV 粘贴或本机文件读取、列选择（K 线映射开高低收）、实时块文本预览；可读取光标处现有块并替换编辑；快照库支持保存、列表、对比、导出。不发起上传、不写文件（保存经本机接口）、无 `innerHTML` 注入。
+- 回测仍由 `research.backtest_report` 计算，缺基准/样本外时显示「未提供/数据不足」，不虚构指标。
+
+### Agent C · 双语、摄影、音乐及写作体验
+- Studio 新增「翻译进度」面板（侧栏与工具栏入口）：按 `state.posts` 与浏览器本地 `edward-translation-sync:<slug>` 记录判定 未翻译 / 翻译中 / 已完成 / 原文更新后待同步 / 待核对，支持确认已同步与点击打开文章。
+- 修正英文编辑态下「缺译」徽章/提示仍为中文的问题；`studio/i18n.js` 新增 30 个中英键（共 35 条）。
+- 摄影元数据（`shot_date/camera/lens/film/caption`，**绝不采集 GPS/位置**）与音乐元数据（`work/artist/album/year/score/audio/notes`，链接白名单校验）接入「摘要与封面」表单；`studio.py` 保存/读取 `album_meta`/`music_meta`；`build.py` 解析 front matter `album:`/`music:`（每项 `键=值` 的缩进列表）并渲染到文章页（`media_meta.py`）。无字段的旧文章输出不变。
+- `media_meta.py` 提供 `parse_album_meta/parse_music_meta/album_markup/music_markup/album_front_matter/music_front_matter`。
+
+### Agent D · 工程、性能、安全及测试
+- 新增 `tools/check_public_assets.py`：只读扫描 `dist/` 的隐私/安全审计（草稿/私稿/私有文件、原始 CSV、凭据模式、GPS/EXIF、草稿标题、本机路径），退出码 0/1/2；真实 dist 0 error / 0 warn。
+- 新增 `tests/test_check_public_assets.py`、`tests/test_v41_build_contract.py`；CI 增加 Pillow、`studio/research.js` 语法检查、公开产物审计（14 步）。
+- 检查结论：现有 5 张 JPG 均无 EXIF GPS；全量文本扫描无凭据/本机路径；`requirements.txt` 仍只含 markdown。
+
+### 本轮验证
+- Python 编译（含 media_meta/research_store/charts/research/revisions/library/preflight/export_tools/workbench）；13 个 JS `node --check` 通过；`check_i18n` 154 条；`build.py` 116 文件 / 50 页；`check_site` 1622 处引用通过；`check_public_assets` 通过。
+- `python -m unittest discover -s tests -t .`：**Ran 747 tests — OK (skipped=1)**。
+- Studio 无头 Edge 冒烟：工具栏含「研究工具」「翻译进度」；研究工具弹层打开且五个标签页存在；翻译进度显示 8 篇未翻译；无脚本错误。`/api/manage/research` 的 `list` 返回 200、不存在快照返回中文 400。
+- 前台构建产物：中英文首页导航「书房」均指向 `library.html`；首页含阅读中心入口；示例文章含 `#示例` 标签（徽标由 JS 运行时添加）。
+
+### 仍存在的限制
+- 图表工具预览为块文本预览（非 SVG 缩略图）；快照库不提供删除/重命名/打包导出（只增版本语义）。
+- 翻译进度依赖浏览器本地记录与文件 mtime，换浏览器/清站点数据会显示「待核对」；未做整站 Studio 全量英文化。
+- 摄影/音乐展示标签沿用中文（英文文章页如需英文标签需改 `library.py`/`media_meta.py`）。
+- 数据格式与 `charts.py` 一致：不支持单元格内逗号/引号转义；快照首列作行键须唯一。
+- 未在真实 EPUB 阅读器、Firefox/Safari 验证；`check_live.py` 仍需部署后手动运行。
+
 ## V4.0.3 · 移除数学栏目页的示例函数图像
 
 - 删除 `build.py` 的 `render_sections()` 中为 `math` 栏目页硬编码追加的示例 `~~~plot`（`a*sin(x)` 与 `cos(x)`）。数学栏目页不再渲染「函数图像」演示卡片，也不再加载 `plot.js`。

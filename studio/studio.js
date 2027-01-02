@@ -10,6 +10,13 @@
     return Array.prototype.slice.call((scope || document).querySelectorAll(selector));
   };
 
+  /* Node DOM stub 单测只加载本文件里的纯函数：没有真实 Studio 页面（[data-post-list]）时，
+     不启动文章管理、私稿室等插件，也不绑定任何事件。 */
+  var hasStudioPage =
+    typeof document !== "undefined" &&
+    typeof document.querySelector === "function" &&
+    !!document.querySelector("[data-post-list]");
+
   var isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
   var themeKey = "edward-theme";
   var viewKey = "edward-studio-view";
@@ -91,6 +98,32 @@
     bodyImageInput: $("[data-body-image-input]"),
     coverImageInput: $("[data-cover-image-input]"),
     toolbar: $(".format-toolbar"),
+    /* 翻译进度面板 */
+    translationPanel: $("[data-translation-panel]"),
+    translationHeading: $("[data-translation-heading]"),
+    translationIntro: $("[data-translation-intro]"),
+    translationNote: $("[data-translation-note]"),
+    translationSummary: $("[data-translation-summary]"),
+    translationList: $("[data-translation-list]"),
+    translationRefresh: $("[data-translation-refresh]"),
+    translationClose: $("[data-translation-close]"),
+    /* 摄影 / 音乐元数据（可选字段，旧文章没有时保持空白） */
+    albumInputs: {
+      shot_date: $("[data-album-shot-date]"),
+      camera: $("[data-album-camera]"),
+      lens: $("[data-album-lens]"),
+      film: $("[data-album-film]"),
+      caption: $("[data-album-caption]"),
+    },
+    musicInputs: {
+      work: $("[data-music-work]"),
+      artist: $("[data-music-artist]"),
+      album: $("[data-music-album]"),
+      year: $("[data-music-year]"),
+      score: $("[data-music-score]"),
+      audio: $("[data-music-audio]"),
+      notes: $("[data-music-notes]"),
+    },
   };
 
   var state = {
@@ -344,6 +377,8 @@
   }
 
   var target = null, publishing = false, filterMode = "all", checkId = 0;
+  /* 这些插件在 boot 时由其它 studio/*.js 注入；先声明，便于纯函数单测跳过 boot。 */
+  var manager = null, books = null, desk = null;
   var publishButton = $("[data-publish]");
   var panel = $("[data-publish-panel]");
 
@@ -727,7 +762,7 @@
       top.appendChild(node("span", "post-item-date", shortDate(post.date)));
       top.appendChild(node("span", "post-item-dot"));
       top.appendChild(node("span", "", post.reading_minutes ? post.reading_minutes + " MIN" : "—"));
-      if (post.has_en) top.appendChild(node("span", "column-badge", post.has_zh ? "双语" : "EN"));
+      if (post.has_en) top.appendChild(node("span", "column-badge", post.has_zh ? StudioI18n.t("sidebar.bilingual", uiIsEnglish()) : "EN"));
       if (post.section) top.appendChild(node("span", "column-badge", columns[post.section]));
       if (post.draft) top.appendChild(node("span", "post-item-badge", "草稿"));
 
@@ -799,6 +834,472 @@
   }
 
   /* ---------------------------------------------------------------------
+     摄影 / 音乐元数据（可选字段）
+
+     只采集下面这些白名单键，绝不采集 GPS / 位置；规则与 media_meta.py 保持一致：
+       album_meta: shot_date / camera / lens / film / caption
+       music_meta: work / artist / album / year / score / audio / notes
+     旧文章没有这些字段时输入框保持空白，不要求填写；只有非空值才会写进 payload。
+     --------------------------------------------------------------------- */
+
+  var ALBUM_META_KEYS = ["shot_date", "camera", "lens", "film", "caption"];
+  var MUSIC_META_KEYS = ["work", "artist", "album", "year", "score", "audio", "notes"];
+  var MUSIC_LINK_KEYS = ["score", "audio", "notes"];
+
+  /* 把标量收敛成单行文本；容器、布尔、null 视为空。 */
+  function cleanMetaText(value) {
+    if (value === null || value === undefined || typeof value === "boolean") return "";
+    if (typeof value === "number") return isFinite(value) ? String(value) : "";
+    if (typeof value !== "string") return "";
+    return value.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
+  }
+
+  /* 音乐关联链接：只放行 http(s) 外链与站内相对路径。
+     拒绝 javascript: / data: / vbscript: / file: 等协议、协议相对地址 //host、
+     含 ..（包括 %2e%2e 这类编码形式）或反斜杠的路径；相对路径去掉开头的 / 与 ./。 */
+  function safeMusicLink(value) {
+    var raw = cleanMetaText(value);
+    if (!raw) return "";
+    if (raw.indexOf("//") === 0) return "";
+    if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(raw)) {
+      return /^https?:\/\/[^\s]+$/i.test(raw) ? raw : "";
+    }
+    if (raw.indexOf("\\") !== -1) return "";
+    var pathPart = raw.split(/[?#]/)[0];
+    var suffix = raw.slice(pathPart.length);
+    var segments = pathPart.split("/").filter(function (segment) {
+      return segment && segment !== ".";
+    });
+    if (!segments.length) return "";
+    for (var index = 0; index < segments.length; index += 1) {
+      var plain;
+      try {
+        plain = decodeURIComponent(segments[index]);
+      } catch (_) {
+        return "";
+      }
+      if (!plain || plain === "." || plain === "..") return "";
+      if (plain.indexOf("/") !== -1 || plain.indexOf("\\") !== -1) return "";
+    }
+    return segments.join("/") + suffix;
+  }
+
+  function normalizeAlbumMeta(value) {
+    var source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
+    var result = {};
+    ALBUM_META_KEYS.forEach(function (key) {
+      var text = cleanMetaText(source[key]);
+      if (text) result[key] = text;
+    });
+    return result;
+  }
+
+  function normalizeMusicMeta(value) {
+    var source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
+    var result = {};
+    MUSIC_META_KEYS.forEach(function (key) {
+      var text = cleanMetaText(source[key]);
+      if (!text) return;
+      if (MUSIC_LINK_KEYS.indexOf(key) !== -1) text = safeMusicLink(text);
+      else if (key === "year" && !/^\d{4}$/.test(text)) text = "";
+      if (text) result[key] = text;
+    });
+    return result;
+  }
+
+  /* 把 post.album_meta / post.music_meta 填回输入框；缺字段的旧文章清空输入框。 */
+  function fillMetaInputs(inputs, meta) {
+    if (!inputs) return;
+    var source = meta && typeof meta === "object" ? meta : {};
+    Object.keys(inputs).forEach(function (key) {
+      var input = inputs[key];
+      if (input) input.value = typeof source[key] === "string" ? source[key] : "";
+    });
+  }
+
+  function readMetaInputs(inputs, keys) {
+    var result = {};
+    if (!inputs) return result;
+    keys.forEach(function (key) {
+      var input = inputs[key];
+      if (input) result[key] = input.value;
+    });
+    return result;
+  }
+
+  function collectAlbumMeta() {
+    return normalizeAlbumMeta(readMetaInputs(els.albumInputs, ALBUM_META_KEYS));
+  }
+
+  function collectMusicMeta() {
+    return normalizeMusicMeta(readMetaInputs(els.musicInputs, MUSIC_META_KEYS));
+  }
+
+  /* 元数据输入：改动即标脏并刷新预览；非法链接 / 年份在失焦时提示（不会写入 payload）。 */
+  function bindMetaInputs() {
+    function markMetaDirty() {
+      markDirty();
+      schedulePreview();
+    }
+    ALBUM_META_KEYS.forEach(function (key) {
+      var input = els.albumInputs && els.albumInputs[key];
+      if (input) input.addEventListener("input", markMetaDirty);
+    });
+    MUSIC_META_KEYS.forEach(function (key) {
+      var input = els.musicInputs && els.musicInputs[key];
+      if (!input) return;
+      input.addEventListener("input", markMetaDirty);
+      if (MUSIC_LINK_KEYS.indexOf(key) !== -1) {
+        input.addEventListener("blur", function () {
+          var raw = cleanMetaText(input.value);
+          if (raw && !safeMusicLink(raw)) {
+            var english = uiIsEnglish();
+            toast(
+              StudioI18n.t("meta.music.invalidLinkTitle", english),
+              StudioI18n.t("meta.music.invalidLinkBody", english),
+              "info"
+            );
+          }
+        });
+      } else if (key === "year") {
+        input.addEventListener("blur", function () {
+          var raw = cleanMetaText(input.value);
+          if (raw && !/^\d{4}$/.test(raw)) {
+            var english = uiIsEnglish();
+            toast(
+              StudioI18n.t("meta.music.invalidYearTitle", english),
+              StudioI18n.t("meta.music.invalidYearBody", english),
+              "info"
+            );
+          }
+        });
+      }
+    });
+  }
+
+  /* ---------------------------------------------------------------------
+     翻译进度（双语状态面板）
+
+     状态判定只看 /api/posts 列表项里能拿到的字段（has_en / has_zh / title_en /
+     summary_en / draft / updated_at），不额外请求正文：
+       untranslated 未翻译   —— 没有英文正文，也没有英文标题/摘要；
+       in_progress  翻译中   —— 有英文但还没完成：只有英文标题/摘要而正文未译，
+                                或英文正文已有但文章仍是草稿；
+       done         已完成   —— 非草稿且有英文正文；
+       stale        原文更新后待同步 —— 英文已完成，但中文的 updated_at 晚于
+                                本机记录的「最近一次英文保存/确认时间」；
+       unverified   待核对   —— 英文已完成，但本机没有英文保存记录（或 updated_at
+                                无法解析），无法判断是否同步，不误报为待同步。
+     英文保存时间记在 localStorage 的 edward-translation-sync:<slug>，只在本机。
+     --------------------------------------------------------------------- */
+
+  var TRANSLATION_SYNC_PREFIX = "edward-translation-sync:";
+  /* 文件 mtime 与浏览器记录时间可能有秒级误差；超过这个容差才算「中文更新更晚」。 */
+  var TRANSLATION_SYNC_TOLERANCE_MS = 2000;
+  var TRANSLATION_STATUSES = ["untranslated", "in_progress", "done", "stale", "unverified"];
+  var TRANSLATION_SUMMARY_ORDER = ["total", "done", "in_progress", "untranslated", "stale", "unverified"];
+
+  /* Studio 界面语言：跟随 <html lang>。当前界面以中文为主（zh-CN），没有全局语言开关；
+     若以后在顶部加了界面语言切换，只需让它同步 <html lang>，翻译进度面板与双语徽章会自动跟随。 */
+  function uiIsEnglish() {
+    var lang = "";
+    try {
+      lang = String(document.documentElement.lang || "");
+    } catch (_) {
+      lang = "";
+    }
+    return /^en\b/i.test(lang);
+  }
+
+  /* 读取「最近一次英文保存/确认时间」（毫秒）。没有记录或记录损坏返回 null。 */
+  function readTranslationSync(slug) {
+    if (!slug) return null;
+    var raw = storageGet(TRANSLATION_SYNC_PREFIX + slug, "");
+    if (!raw) return null;
+    var parsed = Date.parse(raw);
+    return isNaN(parsed) ? null : parsed;
+  }
+
+  function writeTranslationSync(slug, when) {
+    if (!slug) return;
+    storageSet(TRANSLATION_SYNC_PREFIX + slug, new Date(when || Date.now()).toISOString());
+  }
+
+  function forgetTranslationSync(slug) {
+    if (!slug) return;
+    try {
+      localStorage.removeItem(TRANSLATION_SYNC_PREFIX + slug);
+    } catch (_) {
+      /* 隐私模式下 localStorage 可能不可用。 */
+    }
+  }
+
+  /* 纯函数：判定单篇文章的翻译状态。syncAt 为最近一次英文保存/确认时间（毫秒），无记录传 null。 */
+  function translationStatus(post, syncAt) {
+    var item = post && typeof post === "object" ? post : {};
+    var titleEn = String(item.title_en || "").trim();
+    var summaryEn = String(item.summary_en || "").trim();
+    /* 列表项没有 content_en，英文正文是否存在以 has_en 为准；调用方若给了 content_en 字符串则以正文为准。 */
+    var hasBodyField = typeof item.content_en === "string";
+    var bodyEn = hasBodyField ? item.content_en.trim() : "";
+    var englishBody = hasBodyField ? Boolean(bodyEn) : Boolean(item.has_en);
+    var englishAny = englishBody || Boolean(titleEn) || Boolean(summaryEn);
+    if (!englishBody) return englishAny ? "in_progress" : "untranslated";
+    if (item.draft) return "in_progress";
+    /* 只有英文、没有中文原文的文章不存在「原文更新」，直接算完成。 */
+    var hasZh;
+    if (typeof item.has_zh === "boolean") hasZh = item.has_zh;
+    else if (typeof item.content === "string") hasZh = Boolean(item.content.trim());
+    else hasZh = true;
+    if (!hasZh) return "done";
+    var updatedAt = Date.parse(item.updated_at || "");
+    if (syncAt === null || syncAt === undefined || isNaN(Number(syncAt))) return "unverified";
+    if (isNaN(updatedAt)) return "unverified";
+    return updatedAt > Number(syncAt) + TRANSLATION_SYNC_TOLERANCE_MS ? "stale" : "done";
+  }
+
+  /* 纯函数：状态对应的补充说明（与状态判定配套，供面板与单测使用）。 */
+  function translationDetail(post, status, isEnglish) {
+    var item = post && typeof post === "object" ? post : {};
+    if (status === "in_progress") {
+      var body = typeof item.content_en === "string" ? Boolean(item.content_en.trim()) : Boolean(item.has_en);
+      return StudioI18n.t(body ? "translation.detail.draft" : "translation.detail.partial", Boolean(isEnglish));
+    }
+    if (status === "stale") return StudioI18n.t("translation.detail.stale", Boolean(isEnglish));
+    if (status === "unverified") return StudioI18n.t("translation.detail.unverified", Boolean(isEnglish));
+    if (status === "done") return StudioI18n.t("translation.detail.done", Boolean(isEnglish));
+    return StudioI18n.t("translation.detail.untranslated", Boolean(isEnglish));
+  }
+
+  function formatSyncStamp(ms, isEnglish) {
+    try {
+      return new Intl.DateTimeFormat(isEnglish ? "en-US" : "zh-CN", {
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      }).format(new Date(ms));
+    } catch (_) {
+      return new Date(ms).toISOString().slice(5, 16).replace("T", " ");
+    }
+  }
+
+  /* 纯函数：把文章列表转成面板要显示的行数据（标题、状态、说明、英文保存时间）。
+     options.syncAt 可注入 (slug) => 毫秒|null，默认读 localStorage；options.isEnglish 控制文案语言。 */
+  function translationRows(posts, options) {
+    var settings = options || {};
+    var isEnglish = Boolean(settings.isEnglish);
+    var readSync = typeof settings.syncAt === "function" ? settings.syncAt : readTranslationSync;
+    var rows = [];
+    (Array.isArray(posts) ? posts : []).forEach(function (post) {
+      if (!post || typeof post !== "object") return;
+      var slug = String(post.slug || "");
+      var syncAt = readSync(slug);
+      if (syncAt === undefined) syncAt = null;
+      var status = translationStatus(post, syncAt);
+      var title = String(post.title || post.title_en || "").trim();
+      if (!title) title = StudioI18n.t("translation.untitled", isEnglish);
+      /* 状态文案的键名是动态拼出来的；check_i18n 只校验字面量键，字典里 translation.status.* 五个键都在。 */
+      var statusKey = "translation.status." + status;
+      rows.push({
+        slug: slug,
+        title: title,
+        status: status,
+        statusLabel: StudioI18n.t(statusKey, isEnglish),
+        detail: translationDetail(post, status, isEnglish),
+        syncAt: syncAt,
+        syncLabel: syncAt === null ? "" : StudioI18n.t("translation.syncAt", isEnglish) + " " + formatSyncStamp(syncAt, isEnglish),
+        canConfirm: status === "stale" || status === "unverified",
+        draft: Boolean(post.draft),
+      });
+    });
+    return rows;
+  }
+
+  /* 纯函数：统计各状态数量。 */
+  function translationSummary(rows) {
+    var counts = { total: 0, untranslated: 0, in_progress: 0, done: 0, stale: 0, unverified: 0 };
+    (Array.isArray(rows) ? rows : []).forEach(function (row) {
+      counts.total += 1;
+      var status = row && row.status;
+      if (typeof status === "string" && Object.prototype.hasOwnProperty.call(counts, status) && status !== "total") {
+        counts[status] += 1;
+      }
+    });
+    return counts;
+  }
+
+  /* 纯函数（只依赖传入的容器与回调）：把状态行渲染进容器。
+     全部用 textContent / 属性写入，不拼接 HTML；回调由调用方注入，方便 Node DOM stub 单测。 */
+  function renderTranslationRows(container, rows, options) {
+    if (!container) return;
+    var settings = options || {};
+    var isEnglish = Boolean(settings.isEnglish);
+    var onOpen = typeof settings.onOpen === "function" ? settings.onOpen : function () {};
+    var onConfirm = typeof settings.onConfirm === "function" ? settings.onConfirm : function () {};
+    (Array.isArray(rows) ? rows : []).forEach(function (row) {
+      var item = node("div", "translation-row");
+      item.setAttribute("data-status", row.status || "");
+      item.setAttribute("data-slug", row.slug || "");
+      var main = node("button", "translation-row-main");
+      main.type = "button";
+      main.setAttribute("data-translation-open", row.slug || "");
+      main.title = StudioI18n.t("translation.openHint", isEnglish);
+      main.appendChild(node("span", "translation-row-title", row.title || ""));
+      var meta = node("span", "translation-row-meta", row.detail || "");
+      if (row.syncLabel) meta.appendChild(node("span", "translation-row-sync", " · " + row.syncLabel));
+      main.appendChild(meta);
+      main.addEventListener("click", function () {
+        onOpen(row.slug);
+      });
+      item.appendChild(main);
+      var side = node("span", "translation-row-side");
+      side.appendChild(node("span", "translation-badge is-" + (row.status || "unknown"), row.statusLabel || row.status || ""));
+      if (row.canConfirm) {
+        var confirm = node("button", "translation-confirm", StudioI18n.t("translation.confirm", isEnglish));
+        confirm.type = "button";
+        confirm.title = StudioI18n.t("translation.confirmHint", isEnglish);
+        confirm.setAttribute("data-translation-confirm", row.slug || "");
+        confirm.addEventListener("click", function () {
+          onConfirm(row.slug);
+        });
+        side.appendChild(confirm);
+      }
+      item.appendChild(side);
+      container.appendChild(item);
+    });
+  }
+
+  /* 用 state.posts 重绘面板（打开时与「确认已同步」后调用）。 */
+  function renderTranslationPanel() {
+    if (!els.translationPanel || !els.translationList || !els.translationSummary) return;
+    var isEnglish = uiIsEnglish();
+    if (els.translationHeading) els.translationHeading.textContent = StudioI18n.t("translation.title", isEnglish);
+    if (els.translationIntro) els.translationIntro.textContent = StudioI18n.t("translation.intro", isEnglish);
+    if (els.translationNote) els.translationNote.textContent = StudioI18n.t("translation.note", isEnglish);
+    if (els.translationRefresh) els.translationRefresh.textContent = StudioI18n.t("translation.refresh", isEnglish);
+    if (els.translationClose) els.translationClose.setAttribute("aria-label", StudioI18n.t("translation.close", isEnglish));
+    var rows = translationRows(state.posts, { isEnglish: isEnglish, syncAt: readTranslationSync });
+    var counts = translationSummary(rows);
+    els.translationSummary.replaceChildren();
+    TRANSLATION_SUMMARY_ORDER.forEach(function (key) {
+      var chip = node("span", "translation-chip is-" + key);
+      chip.setAttribute("data-translation-count", key);
+      chip.appendChild(node("strong", "", String(counts[key] || 0)));
+      var labelKey = key === "total" ? "translation.summary.total" : "translation.status." + key;
+      chip.appendChild(node("span", "translation-chip-label", StudioI18n.t(labelKey, isEnglish)));
+      els.translationSummary.appendChild(chip);
+    });
+    els.translationList.replaceChildren();
+    if (!rows.length) {
+      els.translationList.appendChild(node("p", "translation-empty", StudioI18n.t("translation.empty", isEnglish)));
+      return;
+    }
+    renderTranslationRows(els.translationList, rows, {
+      isEnglish: isEnglish,
+      onOpen: openTranslationTarget,
+      onConfirm: confirmTranslationSync,
+    });
+  }
+
+  function openTranslationPanel() {
+    if (!els.translationPanel) return;
+    renderTranslationPanel();
+    if (!els.translationPanel.open) els.translationPanel.showModal();
+  }
+
+  async function refreshTranslationPanel() {
+    if (els.translationRefresh) els.translationRefresh.disabled = true;
+    try {
+      await loadPosts({ silent: true });
+      renderTranslationPanel();
+    } finally {
+      if (els.translationRefresh) els.translationRefresh.disabled = false;
+    }
+  }
+
+  /* 点标题：关闭面板并复用现有 openPost（若当前稿有未保存修改，openPost 会先弹确认）。 */
+  function openTranslationTarget(slug) {
+    if (!slug) return;
+    if (els.translationPanel && els.translationPanel.open) els.translationPanel.close();
+    openPost(slug);
+  }
+
+  /* 「确认已同步」：把当前时间记为最近一次英文确认时间，之后该篇回到「已完成」。 */
+  function confirmTranslationSync(slug) {
+    if (!slug) return;
+    writeTranslationSync(slug, Date.now());
+    renderTranslationPanel();
+    var english = uiIsEnglish();
+    toast(
+      StudioI18n.t("translation.toast.confirmed", english),
+      StudioI18n.t("translation.toast.confirmedBody", english),
+      "success"
+    );
+  }
+
+  function bindTranslationProgress() {
+    $$("[data-translation-progress]").forEach(function (button) {
+      button.addEventListener("click", openTranslationPanel);
+    });
+    if (els.translationClose) {
+      els.translationClose.addEventListener("click", function () {
+        els.translationPanel.close();
+      });
+    }
+    if (els.translationRefresh) {
+      els.translationRefresh.addEventListener("click", refreshTranslationPanel);
+    }
+  }
+
+  /* 保存成功后记录「最近一次英文保存/确认时间」，供翻译进度判断「原文更新后待同步」。
+     规则（语义是「最近一次英文保存/确认时间」，键 edward-translation-sync:<slug>，值为 ISO 时间）：
+       - 英文标题/摘要/正文全空：清掉记录（没翻译的稿子不记）；
+       - 英文内容相对上次已保存版本有变化：写入本次保存时间（英文已更新）；
+       - 只有中文有变化、英文没动：保留旧记录，于是中文的 updated_at 晚于英文记录，
+         面板提示「原文更新后待同步」——若每次保存都无条件写入，这一步会被误判为已同步；
+         如果此时根本没有旧记录（旧文章首次在 Studio 里只改中文），则不写记录，
+         面板保持「待核对」，让作者确认后再点「确认已同步」；
+       - 中英文都没变（只改标签/封面，或原样保存）：刷新记录，避免误报待同步；
+       - 文章改了 slug：把记录迁移到新 slug（保留原英文保存时间），并清掉旧键。 */
+  function rememberTranslationSync(previous, previousSlug, saved, payload) {
+    var slug = saved && saved.slug ? String(saved.slug) : "";
+    if (!slug) return;
+    var englishText = [payload.title_en, payload.summary_en, payload.content_en].map(function (value) {
+      return String(value || "").trim();
+    });
+    if (!englishText[0] && !englishText[1] && !englishText[2]) {
+      forgetTranslationSync(slug);
+      if (previousSlug && previousSlug !== slug) forgetTranslationSync(previousSlug);
+      return;
+    }
+    var prev = previous || {};
+    var englishChanged =
+      !previous ||
+      String(prev.title_en || "").trim() !== englishText[0] ||
+      String(prev.summary_en || "").trim() !== englishText[1] ||
+      String(prev.content_en || "").trim() !== englishText[2];
+    var chineseChanged =
+      !previous ||
+      String(prev.title || "").trim() !== String(payload.title || "").trim() ||
+      String(prev.summary || "").trim() !== String(payload.summary || "").trim() ||
+      String(prev.content || "").trim() !== String(payload.content || "").trim();
+    var existing = readTranslationSync(slug);
+    var migrated = null;
+    if (existing === null && previousSlug && previousSlug !== slug) {
+      migrated = readTranslationSync(previousSlug);
+    }
+    if (englishChanged || !chineseChanged) {
+      writeTranslationSync(slug, Date.now());
+    } else if (migrated !== null) {
+      /* 英文没动、中文改了、只是改了 slug：把旧的英文保存时间挪到新键，继续提示待同步。 */
+      writeTranslationSync(slug, migrated);
+    }
+    if (previousSlug && previousSlug !== slug) forgetTranslationSync(previousSlug);
+  }
+
+  /* ---------------------------------------------------------------------
      Editor state
      --------------------------------------------------------------------- */
 
@@ -825,6 +1326,9 @@
       draft: Boolean(post.draft),
       word_count: Number(post.word_count || 0),
       reading_minutes: Number(post.reading_minutes || 0),
+      /* 摄影 / 音乐元数据：只保留白名单键；兼容 payload 命名（album_meta）与 front matter 命名（album）。 */
+      album_meta: normalizeAlbumMeta(post.album_meta !== undefined ? post.album_meta : post.album),
+      music_meta: normalizeMusicMeta(post.music_meta !== undefined ? post.music_meta : post.music),
       filename: String(post.filename || ""),
       content: String(post.content || ""),
     };
@@ -911,6 +1415,8 @@
     els.topicsInput.value = Array.isArray(post.topics) ? post.topics.join(", ") : "";
     els.revisionsInput.value = Array.isArray(post.revisions) ? post.revisions.join("\n") : "";
     els.draftInput.value = post.draft ? "draft" : "publish";
+    fillMetaInputs(els.albumInputs, post.album_meta);
+    fillMetaInputs(els.musicInputs, post.music_meta);
     editions = {
       zh:{title:post.title || "",summary:post.summary || "",content:post.content || ""},
       en:{title:post.title_en || "",summary:post.summary_en || "",content:post.content_en || ""}
@@ -943,6 +1449,8 @@
     els.topicsInput.value = Array.isArray(post.topics) ? post.topics.join(", ") : "";
     els.revisionsInput.value = Array.isArray(post.revisions) ? post.revisions.join("\n") : "";
     els.draftInput.value = post.draft ? "draft" : "publish";
+    fillMetaInputs(els.albumInputs, post.album_meta);
+    fillMetaInputs(els.musicInputs, post.music_meta);
     updateWorkspaceMeta();
     updateCoverPreview();
   }
@@ -1044,6 +1552,8 @@
       draft: true,
       word_count: 0,
       reading_minutes: 0,
+      album_meta: {},
+      music_meta: {},
       filename: "",
       content: "",
     };
@@ -1096,6 +1606,10 @@
       topics: els.topicsInput.value.split(/[,，\s]+/).map(function (item) { return item.trim(); }).filter(Boolean),
       revisions: els.revisionsInput.value.split(/\r?\n/).map(function (line) { return line.trim(); }).filter(Boolean),
       draft: els.draftInput.value === "draft",
+      /* 始终发送对象（可能为空）：清空全部字段时服务端才能把旧的 album/music 一起删掉；
+         非空值已在 collect* 里按白名单与链接规则过滤，绝不会带上 GPS / 位置。 */
+      album_meta: collectAlbumMeta(),
+      music_meta: collectMusicMeta(),
       content: editions.zh.content,
     };
   }
@@ -1121,6 +1635,7 @@
 
     var revision = state.revision;
     var previousOriginalSlug = state.originalSlug;
+    var previousSaved = state.current;
     var url = state.isNew
       ? "/api/posts"
       : "/api/posts/" + encodeURIComponent(state.originalSlug);
@@ -1132,12 +1647,19 @@
 
     try {
       var data = await api(url, { method: method, body: payload });
-      var post = normalizePost(data.post || {});
+      var saved = data.post || {};
+      /* 服务端回包若还没带 album_meta / music_meta（studio.py 尚未集成时），沿用刚提交的值，
+         避免保存后输入框被清空；集成后以服务端回包为准。 */
+      if (saved.album_meta === undefined && saved.album === undefined) saved.album_meta = payload.album_meta;
+      if (saved.music_meta === undefined && saved.music === undefined) saved.music_meta = payload.music_meta;
+      var post = normalizePost(saved);
       var changedWhileSaving = state.revision !== revision;
 
       state.originalSlug = post.slug;
       state.isNew = false;
       state.lastSavedAt = new Date();
+      /* 记录最近一次英文保存/确认时间（只有英文非空时才有记录），供「翻译进度」判断待同步。 */
+      rememberTranslationSync(previousSaved, previousOriginalSlug, post, payload);
 
       if (!changedWhileSaving) {
         clearBackup();
@@ -1222,7 +1744,7 @@
     await manager.open(slug, removing);
   }
 
-  const manager = createArticleManager({
+  if (hasStudioPage) manager = createArticleManager({
     api, formatError, toast,
     columns: () => columns, target: () => target,
     onEdit: async function (slug) {
@@ -1444,13 +1966,17 @@
   }
 
   /* 英文正文为空时，在 English 标签上挂「缺译」标记；切到英文标签再给一行提示。
-     标记用 textContent 写入，不注入用户内容。 */
+     标记用 textContent 写入，不注入用户内容。文案跟随当前编辑语言：编辑英文稿时
+     显示 Missing / 英文提示，避免英文界面里残留中文。 */
   function refreshTranslationState() {
     if (!enMissing || !translationHint) return;
-    var body = edition === "en" ? els.editor.value : (editions.en && editions.en.content) || "";
+    var english = edition === "en";
+    var body = english ? els.editor.value : (editions.en && editions.en.content) || "";
     var missing = !String(body).trim();
     enMissing.hidden = !missing;
-    translationHint.hidden = !(missing && edition === "en");
+    translationHint.hidden = !(missing && english);
+    enMissing.textContent = StudioI18n.t("editor.translation.missing", english);
+    translationHint.textContent = StudioI18n.t("editor.translation.hint", english);
   }
 
   /* 这些节点不在 HTML 里，运行时补在编辑器底部与正文上方，避免改动 studio.html。 */
@@ -2358,30 +2884,36 @@
     }
   }
 
-  const books=initBooks({api,formatError,collectPayload,loadPosts,openPost,state,toast});
-  initConsole({api,formatError,state,openPost,closeSidebar});
-  setupPaper({api,formatError,collectPayload,insertBlock,els,state,toast});
-  setupWorkbench({api,state,formatError,toast,collectPayload,savePost,
-    apply(pair){
-      editions=pair;
-      selectEdition(edition);
-      notifyEditorChanged();
-    }
-  });
-  const desk = initDesk({api,els,state,collectPayload,savePost,formatError,insertBlock,notifyEditorChanged,
-    uploadImage,target:()=>target,restore(p){
-      fillForm(normalizePost({...p,slug:currentSlug(),date:els.dateInput.value,draft:true}));
-      markDirty(); schedulePreview(0);
-    }});
-  $("[data-matrix]").onclick=()=>{
-    const size=prompt("行数 × 列数（1 至 8）","3x3")?.match(/^([1-8])\s*[x×*]\s*([1-8])$/i);
-    if (!size) return;
-    const cells=Array.from({length:+size[1]},(_,i)=>Array.from({length:+size[2]},(_,j)=>'a_{'+(i+1)+(j+1)+'}').join(" & "));
-    mathSource.setRangeText("\\begin{pmatrix}"+cells.join(" \\\\ ")+"\\end{pmatrix}",mathSource.selectionStart,mathSource.selectionEnd,"select");
-    chooseMode(true); mathSource.focus();
-  };
+  /* 其它 studio/*.js 提供的插件只在真实 Studio 页面里启动；Node DOM stub 单测加载本文件时
+     只会定义纯函数并导出 window.StudioTranslation，不会触碰这些全局插件。 */
+  if (hasStudioPage) {
+    books=initBooks({api,formatError,collectPayload,loadPosts,openPost,state,toast});
+    initConsole({api,formatError,state,openPost,closeSidebar});
+    setupPaper({api,formatError,collectPayload,insertBlock,els,state,toast});
+    setupWorkbench({api,state,formatError,toast,collectPayload,savePost,
+      apply(pair){
+        editions=pair;
+        selectEdition(edition);
+        notifyEditorChanged();
+      }
+    });
+    desk = initDesk({api,els,state,collectPayload,savePost,formatError,insertBlock,notifyEditorChanged,
+      uploadImage,target:()=>target,restore(p){
+        fillForm(normalizePost({...p,slug:currentSlug(),date:els.dateInput.value,draft:true}));
+        markDirty(); schedulePreview(0);
+      }});
+    $("[data-matrix]").onclick=()=>{
+      const size=prompt("行数 × 列数（1 至 8）","3x3")?.match(/^([1-8])\s*[x×*]\s*([1-8])$/i);
+      if (!size) return;
+      const cells=Array.from({length:+size[1]},(_,i)=>Array.from({length:+size[2]},(_,j)=>'a_{'+(i+1)+(j+1)+'}').join(" & "));
+      mathSource.setRangeText("\\begin{pmatrix}"+cells.join(" \\\\ ")+"\\end{pmatrix}",mathSource.selectionStart,mathSource.selectionEnd,"select");
+      chooseMode(true); mathSource.focus();
+    };
+  }
   function bindEvents() {
     setupWritingMeters();
+    bindTranslationProgress();
+    bindMetaInputs();
     $("[data-library]").onclick = function () { openManager(); };
     bindWritingTools();
     setupChartTool();
@@ -2682,5 +3214,29 @@
     }
   }
 
-  init();
+  /* 纯函数导出：供 Node DOM stub 单测与其它脚本复用，不依赖页面 DOM / localStorage。
+     翻译进度判定：translationStatus / translationDetail / translationRows / translationSummary / renderTranslationRows；
+     元数据校验：normalizeAlbumMeta / normalizeMusicMeta / safeMusicLink / cleanMetaText。 */
+  window.StudioTranslation = {
+    ALBUM_META_KEYS: ALBUM_META_KEYS,
+    MUSIC_META_KEYS: MUSIC_META_KEYS,
+    MUSIC_LINK_KEYS: MUSIC_LINK_KEYS,
+    TRANSLATION_SYNC_PREFIX: TRANSLATION_SYNC_PREFIX,
+    TRANSLATION_SYNC_TOLERANCE_MS: TRANSLATION_SYNC_TOLERANCE_MS,
+    TRANSLATION_STATUSES: TRANSLATION_STATUSES,
+    translationStatus: translationStatus,
+    translationDetail: translationDetail,
+    translationRows: translationRows,
+    translationSummary: translationSummary,
+    renderTranslationRows: renderTranslationRows,
+    cleanMetaText: cleanMetaText,
+    safeMusicLink: safeMusicLink,
+    normalizeAlbumMeta: normalizeAlbumMeta,
+    normalizeMusicMeta: normalizeMusicMeta,
+    readTranslationSync: readTranslationSync,
+    writeTranslationSync: writeTranslationSync,
+    rememberTranslationSync: rememberTranslationSync,
+  };
+
+  if (hasStudioPage) init();
 })();

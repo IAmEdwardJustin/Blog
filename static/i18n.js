@@ -129,7 +129,20 @@ window.JournalI18n = (function () {
     "season.autumn": { zh: "秋", en: "Autumn" },
     "season.winter": { zh: "冬", en: "Winter" },
     "season.auto": { zh: " · 自动", en: " · Auto" },
-    "season.title": { zh: "切换四季 · 冬季之后恢复自动", en: "Switch season · after winter return to automatic" }
+    "season.title": { zh: "切换四季 · 冬季之后恢复自动", en: "Switch season · after winter return to automatic" },
+
+    /* V4.1 示例文章标注、阅读导航与移动端目录 */
+    "demo.badge": { zh: "示例 · 合成数据", en: "Demo · synthetic data" },
+    "demo.notice": { zh: "示例文章：文中行情、净值与回测结果均为合成演示数据，不构成任何投资建议。", en: "Demo post: all prices, NAVs and backtests are synthetic sample data, not investment advice." },
+    "demo.noticeLabel": { zh: "示例文章提示", en: "Demo post notice" },
+    "study.library": { zh: "进入阅读中心", en: "Open the reading hub" },
+    "library.label": { zh: "阅读中心", en: "Reading hub" },
+    "pager.prev": { zh: "上一篇", en: "Previous post" },
+    "pager.next": { zh: "下一篇", en: "Next post" },
+    "outline.title": { zh: "本页目录", en: "On this page" },
+    "outline.backTop": { zh: "回到顶部", en: "Back to top" },
+    "chart.scroll": { zh: "图表，可横向滚动查看", en: "Chart, scroll horizontally to explore" },
+    "table.scroll": { zh: "表格，可横向滚动查看", en: "Table, scroll horizontally to explore" }
   };
 
   /* 语言取自 <html lang>，与页面渲染语言保持一致。 */

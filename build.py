@@ -28,6 +28,7 @@ import research
 import revisions as revisions_mod
 import library
 import export_tools
+import media_meta
 
 try:
     import markdown
@@ -125,6 +126,8 @@ class Post:
     sources: list[dict[str, str]] = field(default_factory=list)
     topics: list[str] = field(default_factory=list)
     revisions: list[dict] = field(default_factory=list)
+    album_meta: dict[str, str] = field(default_factory=dict)
+    music_meta: dict[str, str] = field(default_factory=dict)
 
     @property
     def date_iso(self) -> str:
@@ -440,6 +443,8 @@ def post_from_payload(payload: dict[str, object]) -> Post:
         sources=parse_sources(payload.get("sources")),
         topics=parse_topics(payload.get("topics")),
         revisions=revisions_mod.parse_revisions(payload.get("revisions")),
+        album_meta=media_meta.parse_album_meta(payload.get("album_meta")),
+        music_meta=media_meta.parse_music_meta(payload.get("music_meta")),
     )
     return post
 
@@ -502,6 +507,8 @@ def read_post(path: Path) -> Post:
         sources=parse_sources(meta.get("sources")),
         topics=parse_topics(meta.get("topics")),
         revisions=revisions_mod.parse_revisions(meta.get("revisions")),
+        album_meta=media_meta.parse_album_meta(meta.get("album")),
+        music_meta=media_meta.parse_music_meta(meta.get("music")),
     )
 
 
@@ -1598,6 +1605,8 @@ def base_mapping(
         "SECTIONS_URL": root + "sections.html",
         "BOOKSHELF_URL": root + "bookshelf.html",
         "TRACKING_URL": root + "tracking.html",
+        "LIBRARY_URL": root + "library.html",
+        "STUDY_URL": root + "index.html#study",
         "TRACKING_LABEL": ui("追踪", "Tracking"),
         "BOOKSHELF_CURRENT": ' aria-current="page"' if body_class == "page-bookshelf" else "",
         "TRACKING_CURRENT": ' aria-current="page"' if body_class == "page-tracking" else "",
@@ -1959,6 +1968,11 @@ def render_post_page(
         pager = post_pager_markup(posts, index, root)
         related = related_markup(post, posts, root)
 
+    music_html = media_meta.music_markup(post.music_meta)
+    if music_html and root:
+        # 文章页在 posts/ 下，站内相对链接需补上 ../ 前缀。
+        music_html = re.sub(r'href="(?!https?:|/|#)([^"]+)"', lambda m: f'href="{root}{m.group(1)}"', music_html)
+
     content = apply_tokens(
         read_template("post.html"),
         {
@@ -1983,6 +1997,8 @@ def render_post_page(
             "SERIES_NAV": series_nav_markup(post, posts, root),
             "SOURCES_BLOCK": sources_markup(post),
             "TOPICS": topics_markup(post, root),
+            "ALBUM_META": media_meta.album_markup(post.album_meta),
+            "MUSIC_META": music_html,
             "UPDATED": revisions_mod.updated_markup(
                 revisions_mod.updated_iso(post.revisions, post.date_iso), ui=ui)
                 if any(item.get("public") for item in post.revisions) else "",
