@@ -29,6 +29,8 @@ import revisions as revisions_mod
 import library
 import export_tools
 import media_meta
+import references as references_mod
+import portfolio
 
 try:
     import markdown
@@ -130,6 +132,7 @@ class Post:
     music_meta: dict[str, str] = field(default_factory=dict)
     reading_mode: str = ""
     key_points: list[str] = field(default_factory=list)
+    references: list[dict[str, str]] = field(default_factory=list)
 
     @property
     def date_iso(self) -> str:
@@ -449,6 +452,7 @@ def post_from_payload(payload: dict[str, object]) -> Post:
         music_meta=media_meta.parse_music_meta(payload.get("music_meta")),
         reading_mode=str(payload.get("reading_mode") or "").strip(),
         key_points=parse_topics(payload.get("key_points")),
+        references=references_mod.parse_references(payload.get("references")),
     )
     return post
 
@@ -515,6 +519,7 @@ def read_post(path: Path) -> Post:
         music_meta=media_meta.parse_music_meta(meta.get("music")),
         reading_mode=str(meta.get("reading_mode") or "").strip(),
         key_points=parse_topics(meta.get("key_points")),
+        references=references_mod.parse_references(meta.get("references")),
     )
 
 
@@ -1581,8 +1586,10 @@ def base_mapping(
     return {
         "BOOK_LABEL": ui("书架", "Shelf"),
         "STUDY_LABEL": ui("书房", "Study"),
+        "WORKS_LABEL": ui("作品集", "Portfolio"),
         "SEO": metadata(route,page_title,description,og_type,post=post) if not preview and body_class!="page-error" else "",
         "STYLE_FILE": "style.css" if preview else versioned_asset(STATIC_DIR / "style.css"),
+        "PORTFOLIO_CSS": portfolio.portfolio_css(root) if post is not None else "",
         "I18N_FILE": "i18n.js" if preview else versioned_asset(STATIC_DIR / "i18n.js"),
         "PLOT_SCRIPT": (f'<script defer src="{asset_root(root)}static/{("plot.js" if preview else versioned_asset(STATIC_DIR / "plot.js"))}"></script>'
                         if 'class="language-plot"' in content else ""),
@@ -1612,6 +1619,8 @@ def base_mapping(
         "BOOKSHELF_URL": root + "bookshelf.html",
         "TRACKING_URL": root + "tracking.html",
         "LIBRARY_URL": root + "library.html",
+        "WORKS_URL": root + "works.html",
+        "WORKS_CURRENT": ' aria-current="page"' if body_class == "page-portfolio" else "",
         "STUDY_URL": root + "index.html#study",
         "TRACKING_LABEL": ui("追踪", "Tracking"),
         "BOOKSHELF_CURRENT": ' aria-current="page"' if body_class == "page-bookshelf" else "",
@@ -1841,7 +1850,10 @@ def render_bookshelf_page(posts) -> str:
         works = library.load_works(BASE_DIR)
     except ValueError:
         works = []
-    content = bookshelf(posts, "", works=works) + shelf_catalog(posts, "")
+    content = bookshelf(posts, "", works=works) + shelf_catalog(posts, "") + (
+        f'<p class="folio-more"><a class="text-link" href="works.html">'
+        f'{ui("浏览全部作品集", "Browse the full portfolio")} →</a></p>'
+    )
     return render_simple_page(
         content,
         page_title=f"{ui('书架','Bookshelf')} · {SITE_NAME}",
@@ -2088,7 +2100,9 @@ def render_post_page(
             "CONTENT": body_html,
             "SERIES_NAV": series_nav_markup(post, posts, root),
             "SOURCES_BLOCK": sources_markup(post),
+            "REFERENCES_BLOCK": references_mod.references_markup(post, "en" if en() else "zh"),
             "TOPICS": topics_markup(post, root),
+            "WORK_LINKS": "" if preview else portfolio.post_work_links(post, BASE_DIR, root),
             "ALBUM_META": media_meta.album_markup(post.album_meta),
             "MUSIC_META": music_html,
             "READING_MODE": "compact" if is_compact_reading(post) else "",
@@ -2411,16 +2425,34 @@ def build_site(include_drafts: bool = False) -> BuildResult:
                                 if not en_epub.exists():
                                     en_epub.write_bytes(epub_bytes)
                                 work_view["epub"] = f"works/{wid}.epub"
-                    body = library.work_page(work_view, edition, root="../")
-                    if not body:
-                        continue
-                    css_tag, js_tag = library_assets("../")
                     title = (work.get("title_en") if english and work.get("title_en") else work.get("title")) or wid
                     work_description = str((work.get("description_en") or work.get("description") or "") if english else (work.get("description") or ""))
+                    portfolio_body = portfolio.render_work_detail(
+                        work_view, edition, BASE_DIR, "en" if english else "zh", root="../"
+                    )
+                    if portfolio_body is not None:
+                        css_tag, js_tag = portfolio.portfolio_assets("../")
+                        body = css_tag + portfolio_body + js_tag
+                    else:
+                        body = library.work_page(work_view, edition, root="../")
+                        if not body:
+                            continue
+                        css_tag, js_tag = library_assets("../")
+                        body = css_tag + body + js_tag
                     _write(folder / "works" / f"{wid}.html", render_simple_page(
-                        css_tag + body + js_tag, page_title=f"{title} · {SITE_NAME}",
+                        body, page_title=f"{title} · {SITE_NAME}",
                         description=work_description,
                         body_class="page-work", route=f"works/{wid}.html"))
+                # 统一作品集首页（作品 + 已发布文章；草稿不进入）
+                works_body = portfolio.render_index(
+                    BASE_DIR, edition, "en" if english else "zh", root=""
+                )
+                works_css, works_js = portfolio.portfolio_assets("")
+                _write(folder / "works.html", render_simple_page(
+                    works_css + works_body + works_js,
+                    page_title=f"{ui('作品集', 'Portfolio')} · {SITE_NAME}",
+                    description=ui("文学、音乐、摄影、研究与交互作品的统一索引。", "A unified index of writing, music, photography, research and interactive works."),
+                    body_class="page-portfolio", route="works.html", root=""))
                 # 书房页与同语言的 index.html 同级；英文资源前缀由 asset_root("") 自动补 ../。
                 hub_root = ""
                 css_tag, js_tag = library_assets(hub_root)
@@ -2490,6 +2522,12 @@ def build_site(include_drafts: bool = False) -> BuildResult:
 /static/media/*
   Content-Security-Policy: default-src 'none'; sandbox
 
+/static/interactive/*
+  Content-Security-Policy: sandbox allow-scripts; default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: data:; style-src 'self' 'unsafe-inline' blob: data:; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data: blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; worker-src 'self' blob:; child-src 'none'
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  Cache-Control: no-store
+
 """
             + versioned_headers,
         )
@@ -2508,7 +2546,7 @@ def build_site(include_drafts: bool = False) -> BuildResult:
             sitemap_urls.append(site_url + "/sections")
             sitemap_urls.extend(f"{site_url}/sections/{key}" for key in SECTIONS
                                 if any(p.section == key for p in posts))
-            sitemap_urls.extend([f"{site_url}/bookshelf", f"{site_url}/tracking", f"{site_url}/library"])
+            sitemap_urls.extend([f"{site_url}/bookshelf", f"{site_url}/tracking", f"{site_url}/library", f"{site_url}/works"])
             sitemap_urls.extend(
                 f"{site_url}/topics/{sanitize_slug(str(topic.get('id') or ''))}"
                 for topic in topics if sanitize_slug(str(topic.get("id") or "")))

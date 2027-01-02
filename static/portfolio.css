@@ -1,0 +1,1091 @@
+/* ==========================================================================
+   V4.3 作品集 / 作品详情 / 文章↔作品互链 / 参考文献
+   暖纸水墨：沿用 style.css 的 --paper / --ink / --accent 等变量，全部带 fallback。
+   本文件不改动 style.css 的既有规则；深色由 [data-theme="dark"] 变量与少量覆盖完成。
+   ========================================================================== */
+
+.portfolio-page,
+.portfolio-detail,
+.portfolio-related,
+.post-work-links,
+.post-references {
+  --pf-radius: 14px;
+  --pf-radius-sm: 10px;
+}
+
+/* --------------------------------------------------------------------------
+   作品集首页
+   -------------------------------------------------------------------------- */
+
+.portfolio-page {
+  width: 100%;
+  max-width: var(--maxw, 1180px);
+  margin: 0 auto;
+  padding: clamp(2rem, 4vw, 3.4rem) var(--gutter, 1.25rem) clamp(3rem, 6vw, 5rem);
+}
+
+.portfolio-hero {
+  max-width: 780px;
+  margin-bottom: clamp(1.5rem, 3vw, 2.2rem);
+}
+
+.portfolio-hero .eyebrow {
+  margin-bottom: 0.9rem;
+  color: var(--ink-soft, #545d54);
+}
+
+.portfolio-title {
+  margin: 0 0 0.85rem;
+  color: var(--ink, #1b211c);
+  font-family: var(--serif, Georgia, serif);
+  font-size: clamp(2.3rem, 5vw, 3.6rem);
+  font-weight: 600;
+  line-height: 1.12;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+
+.portfolio-lede {
+  margin: 0;
+  max-width: 44rem;
+  color: var(--ink-soft, #545d54);
+  font-size: clamp(0.95rem, 1.1vw, 1.04rem);
+  line-height: 1.85;
+}
+
+/* —— 搜索与筛选面板 —— */
+
+.portfolio-controls {
+  margin: 0 0 1.1rem;
+  padding: clamp(1rem, 2vw, 1.35rem);
+  border: 1px solid var(--line, rgba(27, 33, 28, 0.14));
+  border-radius: var(--pf-radius);
+  background: var(--paper-raised, #faf7ef);
+  box-shadow: var(--shadow-sm, 0 2px 12px rgba(27, 33, 28, 0.06));
+}
+
+.portfolio-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.portfolio-search-input {
+  flex: 1 1 16rem;
+  min-width: 0;
+  height: 46px;
+  padding: 0 1rem;
+  border: 1px solid var(--line-strong, rgba(27, 33, 28, 0.28));
+  border-radius: 999px;
+  background: var(--paper, #f4f0e6);
+  color: var(--ink, #1b211c);
+  font-family: var(--sans, sans-serif);
+  font-size: 0.94rem;
+  line-height: 1.4;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.portfolio-search-input::placeholder {
+  color: var(--ink-faint, #8a9187);
+}
+
+.portfolio-search-input:focus {
+  border-color: var(--accent, #c55336);
+}
+
+.portfolio-search-button,
+.portfolio-search-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  min-height: 46px;
+  padding: 0.6rem 1.35rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-family: var(--sans, sans-serif);
+  font-size: 0.85rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+}
+
+.portfolio-search-button {
+  background: var(--ink, #1b211c);
+  color: var(--paper, #f4f0e6);
+}
+
+.portfolio-search-button:hover {
+  background: var(--accent, #c55336);
+  color: #fff8ed;
+}
+
+.portfolio-search-clear {
+  border-color: var(--line-strong, rgba(27, 33, 28, 0.28));
+  background: transparent;
+  color: var(--ink-soft, #545d54);
+}
+
+.portfolio-search-clear:hover {
+  border-color: var(--ink, #1b211c);
+  color: var(--ink, #1b211c);
+}
+
+.portfolio-search-clear[hidden] {
+  display: none !important;
+}
+
+.portfolio-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  margin-top: 1rem;
+  padding-top: 0.95rem;
+  border-top: 1px solid var(--line, rgba(27, 33, 28, 0.14));
+}
+
+.portfolio-filter-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem 0.7rem;
+}
+
+.portfolio-filter-label {
+  flex: 0 0 auto;
+  min-width: 2.9em;
+  color: var(--ink-faint, #8a9187);
+  font-family: var(--mono, monospace);
+  font-size: 0.68rem;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.portfolio-chips {
+  display: flex;
+  flex: 1 1 12rem;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.portfolio-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  max-width: 100%;
+  padding: 0.34rem 0.78rem;
+  border: 1px solid var(--line, rgba(27, 33, 28, 0.14));
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-soft, #545d54);
+  font-family: var(--sans, sans-serif);
+  font-size: 0.8rem;
+  line-height: 1.5;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  transition: color 0.2s ease, border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.portfolio-chip:hover {
+  border-color: var(--accent, #c55336);
+  color: var(--accent-deep, #9f3c25);
+}
+
+.portfolio-chip[aria-pressed="true"],
+.portfolio-chip.is-active {
+  border-color: var(--accent, #c55336);
+  background: var(--accent, #c55336);
+  color: var(--paper, #f4f0e6);
+}
+
+.portfolio-chip-count {
+  font-family: var(--mono, monospace);
+  font-size: 0.68rem;
+  opacity: 0.68;
+}
+
+.portfolio-status {
+  margin: 0.9rem 0 0;
+  color: var(--ink-faint, #8a9187);
+  font-size: 0.82rem;
+  line-height: 1.6;
+}
+
+.portfolio-section-title {
+  margin: clamp(1.4rem, 3vw, 2rem) 0 0.9rem;
+  color: var(--ink, #1b211c);
+  font-family: var(--serif, Georgia, serif);
+  font-size: clamp(1.3rem, 2.2vw, 1.65rem);
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+}
+
+/* —— 卡片网格 —— */
+
+.portfolio-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 252px), 1fr));
+  gap: clamp(1rem, 2vw, 1.5rem);
+  align-items: stretch;
+  margin: 0;
+}
+
+.portfolio-grid--related {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
+}
+
+.portfolio-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--line, rgba(27, 33, 28, 0.14));
+  border-radius: var(--pf-radius);
+  background: var(--paper-raised, #faf7ef);
+  box-shadow: var(--shadow-sm, 0 2px 12px rgba(27, 33, 28, 0.06));
+  transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+}
+
+.portfolio-card[hidden] {
+  display: none !important;
+}
+
+.portfolio-card:hover {
+  transform: translateY(-4px);
+  border-color: var(--line-strong, rgba(27, 33, 28, 0.28));
+  box-shadow: 0 22px 46px -28px rgba(27, 33, 28, 0.42);
+}
+
+.portfolio-card:focus-within {
+  border-color: var(--accent, #c55336);
+}
+
+.portfolio-card-link {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+}
+
+.portfolio-card-link:focus-visible {
+  outline: 2px solid var(--accent, #c55336);
+  outline-offset: -3px;
+  border-radius: var(--pf-radius);
+}
+
+.portfolio-card-cover {
+  position: relative;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  background: var(--paper-deep, #ece6d8);
+}
+
+.portfolio-card-cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.45s ease;
+}
+
+.portfolio-card:hover .portfolio-card-cover img {
+  transform: scale(1.035);
+}
+
+.portfolio-card-cover--fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background:
+    radial-gradient(circle at 22% 24%, rgba(197, 83, 54, 0.18), transparent 48%),
+    radial-gradient(circle at 82% 76%, rgba(72, 100, 87, 0.2), transparent 54%),
+    var(--paper-deep, #ece6d8);
+}
+
+.portfolio-card-monogram {
+  color: var(--ink-soft, #545d54);
+  font-family: var(--serif, Georgia, serif);
+  font-size: 2.6rem;
+  line-height: 1;
+  opacity: 0.55;
+  user-select: none;
+}
+
+.portfolio-card-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 0.3rem;
+  min-width: 0;
+  padding: 0.95rem 1.1rem 1rem;
+}
+
+.portfolio-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.45rem;
+  min-width: 0;
+  margin: 0 0 0.15rem;
+  color: var(--ink-faint, #8a9187);
+  font-family: var(--mono, monospace);
+  font-size: 0.66rem;
+  letter-spacing: 0.08em;
+  line-height: 1.5;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+
+.portfolio-card-kind {
+  color: var(--accent-deep, #9f3c25);
+  font-weight: 600;
+}
+
+.portfolio-card-dot {
+  opacity: 0.55;
+}
+
+.portfolio-card-title {
+  margin: 0;
+  color: var(--ink, #1b211c);
+  font-family: var(--serif, Georgia, serif);
+  font-size: 1.24rem;
+  font-weight: 600;
+  line-height: 1.38;
+  letter-spacing: -0.005em;
+  overflow-wrap: anywhere;
+}
+
+.portfolio-card-title-alt {
+  margin: 0;
+  color: var(--ink-faint, #8a9187);
+  font-family: var(--serif, Georgia, serif);
+  font-size: 0.84rem;
+  font-style: italic;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.portfolio-card-summary {
+  margin: 0.25rem 0 0;
+  color: var(--ink-soft, #545d54);
+  font-size: 0.86rem;
+  line-height: 1.72;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.portfolio-card-summary--alt {
+  margin-top: 0.1rem;
+  color: var(--ink-faint, #8a9187);
+  font-size: 0.79rem;
+  line-height: 1.6;
+  -webkit-line-clamp: 2;
+}
+
+.portfolio-card-series {
+  margin: 0.35rem 0 0;
+  color: var(--moss, #486457);
+  font-size: 0.76rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.portfolio-card-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.55rem;
+  min-width: 0;
+  padding: 0 1.1rem 1rem;
+}
+
+.portfolio-tag {
+  color: var(--ink-faint, #8a9187);
+  font-size: 0.72rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.portfolio-empty {
+  margin: 1.4rem 0 0;
+  padding: clamp(1.4rem, 4vw, 2.4rem);
+  border: 1px dashed var(--line-strong, rgba(27, 33, 28, 0.28));
+  border-radius: var(--pf-radius);
+  background: var(--paper-raised, #faf7ef);
+  color: var(--ink-soft, #545d54);
+  font-size: 0.92rem;
+  line-height: 1.8;
+  text-align: center;
+}
+
+.portfolio-empty[hidden] {
+  display: none !important;
+}
+
+/* --------------------------------------------------------------------------
+   作品详情
+   -------------------------------------------------------------------------- */
+
+.portfolio-detail {
+  width: 100%;
+  max-width: var(--maxw, 1180px);
+  margin: 0 auto;
+  padding: clamp(1.6rem, 3vw, 2.6rem) var(--gutter, 1.25rem) clamp(3rem, 6vw, 5rem);
+}
+
+.portfolio-back {
+  margin: 0 0 1rem;
+}
+
+.portfolio-back .text-link {
+  font-size: 0.8rem;
+}
+
+.portfolio-detail-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: clamp(1.4rem, 3vw, 2.6rem);
+  align-items: start;
+  padding-bottom: clamp(1.3rem, 3vw, 2rem);
+  border-bottom: 1px solid var(--line, rgba(27, 33, 28, 0.14));
+}
+
+.portfolio-detail-intro {
+  min-width: 0;
+}
+
+.portfolio-detail-title {
+  margin: 0 0 0.5rem;
+  color: var(--ink, #1b211c);
+  font-family: var(--serif, Georgia, serif);
+  font-size: clamp(2rem, 4.4vw, 3.2rem);
+  font-weight: 600;
+  line-height: 1.16;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+
+.portfolio-detail-title-alt {
+  margin: 0 0 0.9rem;
+  color: var(--ink-faint, #8a9187);
+  font-family: var(--serif, Georgia, serif);
+  font-size: clamp(1rem, 1.6vw, 1.2rem);
+  font-style: italic;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.portfolio-detail-lede {
+  margin: 0.6rem 0 0;
+  max-width: 48rem;
+  color: var(--ink-soft, #545d54);
+  font-size: clamp(0.98rem, 1.2vw, 1.08rem);
+  line-height: 1.88;
+  overflow-wrap: anywhere;
+}
+
+.portfolio-detail-lede--alt {
+  margin-top: 0.5rem;
+  color: var(--ink-faint, #8a9187);
+  font-size: 0.9rem;
+  line-height: 1.75;
+}
+
+.portfolio-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+  gap: 0.8rem 1.3rem;
+  margin: 1.35rem 0 0;
+  padding: 1rem 1.2rem;
+  border: 1px solid var(--line, rgba(27, 33, 28, 0.14));
+  border-radius: 12px;
+  background: var(--paper-raised, #faf7ef);
+}
+
+.portfolio-fact {
+  min-width: 0;
+}
+
+.portfolio-fact dt {
+  margin: 0 0 0.15rem;
+  color: var(--ink-faint, #8a9187);
+  font-family: var(--mono, monospace);
+  font-size: 0.64rem;
+  letter-spacing: 0.12em;
+  line-height: 1.5;
+  text-transform: uppercase;
+}
+
+.portfolio-fact dd {
+  margin: 0;
+  color: var(--ink, #1b211c);
+  font-size: 0.86rem;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.portfolio-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.6rem;
+  margin-top: 1rem;
+}
+
+.portfolio-tags .portfolio-tag {
+  padding: 0.18rem 0.55rem;
+  border: 1px solid var(--line, rgba(27, 33, 28, 0.14));
+  border-radius: 999px;
+  color: var(--ink-soft, #545d54);
+  font-size: 0.74rem;
+}
+
+.portfolio-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.8rem;
+  min-width: 0;
+  margin-top: 1.25rem;
+}
+
+.portfolio-detail-cover {
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--line, rgba(27, 33, 28, 0.14));
+  border-radius: var(--pf-radius);
+  background: var(--paper-deep, #ece6d8);
+  box-shadow: var(--shadow-sm, 0 2px 12px rgba(27, 33, 28, 0.06));
+}
+
+.portfolio-detail-cover img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 520px;
+  object-fit: cover;
+}
+
+/* —— 交互作品舞台 —— */
+
+.portfolio-stage {
+  margin-top: clamp(1.4rem, 3vw, 2.2rem);
+}
+
+.portfolio-stage-frame {
+  position: relative;
+  width: 100%;
+  min-height: 360px;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  border: 1px solid var(--line-strong, rgba(27, 33, 28, 0.28));
+  border-radius: var(--pf-radius);
+  background: var(--paper-deep, #ece6d8);
+  box-shadow: var(--shadow-lg, 0 28px 80px -30px rgba(27, 33, 28, 0.38));
+}
+
+.portfolio-stage-frame iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: transparent;
+}
+
+.portfolio-stage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.7rem 1rem;
+  margin-top: 0.9rem;
+}
+
+.portfolio-stage-note {
+  flex: 1 1 16rem;
+  min-width: 0;
+  color: var(--ink-faint, #8a9187);
+  font-size: 0.78rem;
+  line-height: 1.65;
+}
+
+/* —— 详情正文区块 —— */
+
+.portfolio-detail-section {
+  margin-top: clamp(1.6rem, 3vw, 2.4rem);
+}
+
+.portfolio-detail-section > .portfolio-section-title {
+  margin-top: 0;
+}
+
+.portfolio-detail-prose p {
+  margin: 0 0 1rem;
+  color: var(--ink, #1b211c);
+  font-size: 0.98rem;
+  line-height: 1.92;
+  overflow-wrap: anywhere;
+}
+
+.portfolio-detail-prose p:last-child {
+  margin-bottom: 0;
+}
+
+.portfolio-detail-prose p[lang="en"] {
+  color: var(--ink-soft, #545d54);
+}
+
+.portfolio-download-list {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.portfolio-download-link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.8rem;
+  min-width: 0;
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--line, rgba(27, 33, 28, 0.14));
+  border-radius: var(--pf-radius-sm);
+  background: var(--paper-raised, #faf7ef);
+  color: var(--ink, #1b211c);
+  font-size: 0.9rem;
+  line-height: 1.6;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  transition: border-color 0.2s ease, transform 0.2s ease;
+}
+
+.portfolio-download-link:hover {
+  border-color: var(--accent, #c55336);
+  transform: translateY(-1px);
+}
+
+.portfolio-download-label {
+  font-weight: 600;
+}
+
+.portfolio-download-meta {
+  color: var(--ink-faint, #8a9187);
+  font-family: var(--mono, monospace);
+  font-size: 0.7rem;
+  letter-spacing: 0.04em;
+}
+
+.portfolio-download-arrow {
+  margin-left: auto;
+  color: var(--accent, #c55336);
+}
+
+.portfolio-license-text {
+  margin: 0;
+  color: var(--ink-soft, #545d54);
+  font-size: 0.9rem;
+  line-height: 1.85;
+  overflow-wrap: anywhere;
+}
+
+/* —— 相关作品 —— */
+
+.portfolio-related {
+  margin-top: clamp(2rem, 4vw, 3rem);
+  padding-top: clamp(1.2rem, 3vw, 1.8rem);
+  border-top: 1px solid var(--line, rgba(27, 33, 28, 0.14));
+}
+
+.portfolio-related-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+.portfolio-related-head .portfolio-section-title {
+  margin: 0 0 0.9rem;
+}
+
+.portfolio-related-head .text-link {
+  font-size: 0.8rem;
+}
+
+/* --------------------------------------------------------------------------
+   文章页：收录于作品集 / 参考文献
+   -------------------------------------------------------------------------- */
+
+.post-work-links,
+.post-references {
+  margin: 2.2rem 0 0;
+  padding: 1.25rem 1.4rem;
+  border: 1px solid var(--line, rgba(27, 33, 28, 0.14));
+  border-left: 3px solid var(--accent, #c55336);
+  border-radius: 12px;
+  background: var(--paper-raised, #faf7ef);
+}
+
+.post-work-links .eyebrow {
+  margin-bottom: 0.5rem;
+  color: var(--ink-soft, #545d54);
+}
+
+.post-work-links-title,
+.post-references h2 {
+  margin: 0 0 0.8rem;
+  color: var(--ink, #1b211c);
+  font-family: var(--serif, Georgia, serif);
+  font-size: 1.12rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.post-work-links-list {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.post-work-link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.3rem 0.7rem;
+  padding: 0.65rem 0.85rem;
+  border: 1px solid var(--line, rgba(27, 33, 28, 0.14));
+  border-radius: var(--pf-radius-sm);
+  background: var(--paper, #f4f0e6);
+  color: var(--ink, #1b211c);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  transition: border-color 0.2s ease, transform 0.2s ease;
+}
+
+.post-work-link:hover {
+  border-color: var(--accent, #c55336);
+  transform: translateY(-1px);
+}
+
+.post-work-link-kind {
+  color: var(--accent-deep, #9f3c25);
+  font-family: var(--mono, monospace);
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.post-work-link-title {
+  flex: 1 1 12rem;
+  min-width: 0;
+  font-family: var(--serif, Georgia, serif);
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.post-work-link-arrow {
+  margin-left: auto;
+  color: var(--accent, #c55336);
+}
+
+.post-references h2 {
+  margin-bottom: 0.7rem;
+}
+
+.post-references-list {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0;
+  padding-left: 1.4rem;
+  color: var(--ink-soft, #545d54);
+}
+
+.post-reference {
+  padding-left: 0.15rem;
+  font-size: 0.88rem;
+  line-height: 1.78;
+  overflow-wrap: anywhere;
+}
+
+.post-reference-author {
+  color: var(--ink, #1b211c);
+  font-weight: 600;
+}
+
+.post-reference-title {
+  color: var(--ink, #1b211c);
+}
+
+.post-reference-title a {
+  color: var(--ink, #1b211c);
+  text-decoration: underline;
+  text-decoration-color: var(--accent, #c55336);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  transition: color 0.2s ease;
+}
+
+.post-reference-title a:hover {
+  color: var(--accent-deep, #9f3c25);
+}
+
+.post-reference-year {
+  color: var(--ink-soft, #545d54);
+  font-family: var(--mono, monospace);
+  font-size: 0.78rem;
+}
+
+.post-reference-note {
+  color: var(--ink-faint, #8a9187);
+  font-size: 0.82rem;
+}
+
+/* --------------------------------------------------------------------------
+   键盘焦点
+   -------------------------------------------------------------------------- */
+
+.portfolio-page a:focus-visible,
+.portfolio-page button:focus-visible,
+.portfolio-page input:focus-visible,
+.portfolio-detail a:focus-visible,
+.portfolio-detail button:focus-visible,
+.portfolio-related a:focus-visible,
+.post-work-links a:focus-visible,
+.post-references a:focus-visible,
+.portfolio-stage-frame iframe:focus-visible {
+  outline: 2px solid var(--accent, #c55336);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+.portfolio-search-input:focus-visible {
+  outline-offset: 1px;
+}
+
+/* --------------------------------------------------------------------------
+   深色主题（变量已在 style.css 的 [data-theme="dark"] 中切换，这里补阴影/底色）
+   -------------------------------------------------------------------------- */
+
+[data-theme="dark"] .portfolio-controls,
+[data-theme="dark"] .portfolio-facts,
+[data-theme="dark"] .portfolio-empty,
+[data-theme="dark"] .post-work-links,
+[data-theme="dark"] .post-references {
+  background: var(--paper-raised, #181f19);
+  box-shadow: none;
+}
+
+[data-theme="dark"] .portfolio-card {
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset;
+}
+
+[data-theme="dark"] .portfolio-card:hover {
+  box-shadow: 0 22px 48px -26px rgba(0, 0, 0, 0.78);
+}
+
+[data-theme="dark"] .portfolio-card-cover--fallback {
+  background:
+    radial-gradient(circle at 22% 24%, rgba(225, 122, 91, 0.16), transparent 48%),
+    radial-gradient(circle at 82% 76%, rgba(157, 185, 168, 0.14), transparent 54%),
+    var(--paper-deep, #0c110d);
+}
+
+[data-theme="dark"] .portfolio-search-input {
+  background: var(--paper-deep, #0c110d);
+  color: var(--ink, #eee8da);
+}
+
+[data-theme="dark"] .portfolio-search-button {
+  background: var(--ink, #eee8da);
+  color: var(--paper, #111612);
+}
+
+[data-theme="dark"] .portfolio-search-button:hover {
+  background: var(--accent, #e17a5b);
+  color: #111612;
+}
+
+[data-theme="dark"] .portfolio-stage-frame {
+  background: #080c09;
+  box-shadow: 0 30px 80px -30px rgba(0, 0, 0, 0.8);
+}
+
+[data-theme="dark"] .portfolio-detail-cover {
+  background: var(--paper-deep, #0c110d);
+}
+
+[data-theme="dark"] .portfolio-download-link,
+[data-theme="dark"] .post-work-link {
+  background: var(--paper-raised, #181f19);
+}
+
+[data-theme="dark"] .portfolio-download-link:hover,
+[data-theme="dark"] .post-work-link:hover {
+  background: var(--paper-deep, #0c110d);
+}
+
+/* --------------------------------------------------------------------------
+   响应式：390px 不横向溢出
+   -------------------------------------------------------------------------- */
+
+@media (min-width: 900px) {
+  .portfolio-detail-hero--with-cover {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.75fr);
+  }
+}
+
+@media (max-width: 720px) {
+  .portfolio-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
+    gap: 1rem;
+  }
+
+  .portfolio-grid--related {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr));
+  }
+
+  .portfolio-stage-frame {
+    min-height: 260px;
+    aspect-ratio: 4 / 3;
+  }
+
+  .portfolio-detail-hero {
+    gap: 1.3rem;
+  }
+}
+
+@media (max-width: 390px) {
+  .portfolio-page,
+  .portfolio-detail {
+    padding-left: 1rem;
+    padding-right: 1rem;
+  }
+
+  .portfolio-grid,
+  .portfolio-grid--related {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .portfolio-card-title {
+    font-size: 1.12rem;
+  }
+
+  .portfolio-detail-title {
+    font-size: clamp(1.7rem, 9vw, 2.2rem);
+  }
+
+  .portfolio-search-input {
+    flex-basis: 100%;
+  }
+
+  .portfolio-search-button {
+    flex: 1 1 100%;
+  }
+
+  .portfolio-search-clear {
+    flex: 1 1 100%;
+  }
+
+  .portfolio-filter-group {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 0.35rem;
+  }
+
+  .portfolio-chips {
+    flex-basis: auto;
+    width: 100%;
+  }
+
+  .portfolio-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 0.9rem 1rem;
+  }
+
+  .portfolio-stage-frame {
+    min-height: 220px;
+  }
+
+  .portfolio-download-link {
+    flex-wrap: wrap;
+  }
+
+  .post-work-links,
+  .post-references {
+    padding: 1rem 1.05rem;
+  }
+
+  .portfolio-card-body {
+    padding: 0.9rem 0.95rem 0.95rem;
+  }
+
+  .portfolio-card-foot {
+    padding: 0 0.95rem 0.95rem;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   动效偏好与打印
+   -------------------------------------------------------------------------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .portfolio-card,
+  .portfolio-card-cover img,
+  .portfolio-search-input,
+  .portfolio-search-button,
+  .portfolio-search-clear,
+  .portfolio-chip,
+  .portfolio-download-link,
+  .post-work-link,
+  .post-reference-title a {
+    transition: none !important;
+    animation: none !important;
+  }
+
+  .portfolio-card:hover,
+  .portfolio-download-link:hover,
+  .post-work-link:hover {
+    transform: none;
+  }
+
+  .portfolio-card:hover .portfolio-card-cover img {
+    transform: none;
+  }
+}
+
+@media print {
+  .portfolio-controls,
+  .portfolio-back,
+  .portfolio-stage-actions,
+  .portfolio-detail-actions,
+  .portfolio-related-head .text-link {
+    display: none !important;
+  }
+
+  .portfolio-card,
+  .portfolio-facts,
+  .post-work-links,
+  .post-references {
+    box-shadow: none !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .portfolio-card:hover {
+    transform: none;
+  }
+}

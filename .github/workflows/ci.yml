@@ -33,6 +33,10 @@ jobs:
           python -m py_compile \
             build.py studio.py publisher.py languages.py management.py \
             desk.py console_tools.py books.py launcher.py workbench.py \
+            creation_common.py platform_schema.py platform_api.py \
+            interactive.py media_library.py creation_inbox.py creation_importers.py \
+            works_registry.py creation_templates.py references.py portfolio.py \
+            creation_drafts.py platform_ops.py platform_backup.py platform_schedule.py \
             tools/check_site.py tools/make_image_variants.py \
             tools/check_live.py tools/audit_performance.py \
             tools/check_public_assets.py
@@ -61,6 +65,8 @@ jobs:
             studio/find.js \
             studio/books.js \
             studio/research.js \
+            studio/platform.js \
+            static/portfolio.js \
             functions/api/comments.js; do
             node --check "$file"
             echo "ok $file"
@@ -75,6 +81,10 @@ jobs:
       # 放在构建之前，逻辑回归能先失败，也避免用坏产物再跑一遍产物检查。
       - name: 单元测试
         run: python -m unittest discover -s tests -t . -v
+
+      # 模拟 PyYAML 不可用：验证回退分支不反断言、不误报（本地/CI 均执行）。
+      - name: 无 PyYAML 回退分支
+        run: python -m unittest tests.test_v43_ci -v
 
       - name: 构建站点
         run: python build.py
@@ -94,4 +104,4 @@ jobs:
       # 构建后的 dist 契约与严格隐私边界审计：dist 不入库，单元测试阶段相关用例会 skip，
       # 因此在这里真正运行。只读、不联网；V4.2 起让 dist 契约在 CI 实际生效。
       - name: 构建产物契约与隐私边界测试
-        run: python -m unittest tests.test_v41_build_contract tests.test_v42_security -v
+        run: python -m unittest tests.test_v41_build_contract tests.test_v42_security tests.test_v43_security -v

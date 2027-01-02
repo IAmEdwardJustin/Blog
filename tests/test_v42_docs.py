@@ -2,15 +2,15 @@
 
 覆盖三件事：
 
-1. README.md / HANDOFF.md 顶部版本标题是 V4.2「研究可信度与阅读细节」，并保留
-   V4.1 / V4.0.x 历史记录，不把已清理的过时“当前/仍未完成”描述带回来。
+1. README.md / HANDOFF.md 顶部版本标题是当前 V4.3「创作平台定型版」，并保留
+   V4.2 / V4.1 / V4.0.x 历史记录，不把已清理的过时“当前/仍未完成”描述带回来。
 2. 外部主交接文档（固定在作者本机 ``Blog\\Dependencies\\Edward-Notes-AI-Handoff.md``，
    不在公开仓库内；可用环境变量 ``EDWARD_EXTERNAL_HANDOFF`` 覆盖路径）：
-   顶部有唯一的「当前基线 · V4.2」，写明已上线基线 V4.1 `c04db69`；V3.6 等过时的
+   顶部有唯一的「当前基线 · V4.3」，写明上一稳定基线 V4.2 `0c3bd0c`；V3.6 等过时的
    “当前基线”原文移入「历史归档」区并标注历史；V4.0.x / V4.1 / V4.2 记录保留。
    外部文档在 CI / 其它机器上不存在时，相关用例 skip（不视为失败）。
 3. CI 工作流在 ``python build.py`` 之后新增并只新增一步
-   ``python -m unittest tests.test_v41_build_contract tests.test_v42_security -v``，
+    ``python -m unittest tests.test_v41_build_contract tests.test_v42_security tests.test_v43_security -v``，
    让依赖 ``dist/`` 的契约与隐私边界审计在 CI 中真正运行；既有步骤保留。
 
 PyYAML 只是测试期可选依赖：可用时解析 ci.yml 做结构断言，缺失时退回文本断言。
@@ -29,6 +29,7 @@ HANDOFF_PATH = REPO_ROOT / "HANDOFF.md"
 CI_PATH = REPO_ROOT / ".github" / "workflows" / "ci.yml"
 
 V42_KEYWORD = "研究可信度与阅读细节"
+V43_KEYWORD = "创作平台定型版"
 
 # 外部主交接文档：仓库在 Blog\Edward-Notes-Publish\my-blog，文档在 Blog\Dependencies\。
 # 可用环境变量覆盖；不存在时外部文档用例 skip。
@@ -42,7 +43,7 @@ EXTERNAL_SKIP_REASON = (
 )
 
 DIST_CONTRACT_COMMAND = (
-    "python -m unittest tests.test_v41_build_contract tests.test_v42_security -v"
+    "python -m unittest tests.test_v41_build_contract tests.test_v42_security tests.test_v43_security -v"
 )
 
 try:  # PyYAML 只是测试期的可选依赖
@@ -89,19 +90,19 @@ class RepoDocsV42Tests(unittest.TestCase):
         cls.readme = README_PATH.read_text(encoding="utf-8")
         cls.handoff = HANDOFF_PATH.read_text(encoding="utf-8")
 
-    def test_readme_top_heading_is_v42(self) -> None:
+    def test_readme_top_heading_is_v43(self) -> None:
         lineno, heading = first_version_heading(self.readme)
         self.assertTrue(heading, "README.md 顶部 20 行内找不到版本标题")
-        self.assertLessEqual(lineno, 10, f"README.md 的 V4.2 标题应位于顶部，实际在第 {lineno} 行")
-        self.assertRegex(heading, r"V4\.2", f"README.md 顶部版本应为 V4.2，实际：{heading}")
-        self.assertIn(V42_KEYWORD, heading, f"README.md 顶部标题应含「{V42_KEYWORD}」：{heading}")
+        self.assertLessEqual(lineno, 10, f"README.md 的 V4.3 标题应位于顶部，实际在第 {lineno} 行")
+        self.assertRegex(heading, r"V4\.3", f"README.md 顶部版本应为 V4.3，实际：{heading}")
+        self.assertIn(V43_KEYWORD, heading, f"README.md 顶部标题应含「{V43_KEYWORD}」：{heading}")
 
-    def test_handoff_top_heading_is_v42(self) -> None:
+    def test_handoff_top_heading_is_v43(self) -> None:
         lineno, heading = first_version_heading(self.handoff)
         self.assertTrue(heading, "HANDOFF.md 顶部 20 行内找不到版本标题")
-        self.assertLessEqual(lineno, 10, f"HANDOFF.md 的 V4.2 标题应位于顶部，实际在第 {lineno} 行")
-        self.assertRegex(heading, r"V4\.2", f"HANDOFF.md 顶部版本应为 V4.2，实际：{heading}")
-        self.assertIn(V42_KEYWORD, heading, f"HANDOFF.md 顶部标题应含「{V42_KEYWORD}」：{heading}")
+        self.assertLessEqual(lineno, 10, f"HANDOFF.md 的 V4.3 标题应位于顶部，实际在第 {lineno} 行")
+        self.assertRegex(heading, r"V4\.3", f"HANDOFF.md 顶部版本应为 V4.3，实际：{heading}")
+        self.assertIn(V43_KEYWORD, heading, f"HANDOFF.md 顶部标题应含「{V43_KEYWORD}」：{heading}")
 
     def test_v42_section_records_v41_baseline(self) -> None:
         readme_section = section_text(self.readme, r"^## V4\.2\b")
@@ -193,27 +194,27 @@ class ExternalHandoffTests(unittest.TestCase):
         self.assertNotEqual(resolved, repo)
         self.assertEqual(resolved.parent.name, "Dependencies")
 
-    def test_top_has_unique_v42_current_baseline(self) -> None:
+    def test_top_has_unique_v43_current_baseline(self) -> None:
         top_index = self._top_index()
         archive_index = self._archive_index()
         self.assertLess(top_index, archive_index, "「当前基线」必须位于「历史归档」之前")
-        # 顶部当前基线只出现一次，且标题就是 V4.2。
+        # 顶部当前基线只出现一次，且标题就是 V4.3。
         current_headings = [
             line for line in self.lines[:archive_index] if re.match(r"^## 当前基线", line)
         ]
         self.assertEqual(len(current_headings), 1, f"顶部应只有一个「当前基线」标题：{current_headings}")
-        self.assertRegex(current_headings[0], r"V4\.2", f"顶部当前基线应为 V4.2：{current_headings[0]}")
+        self.assertRegex(current_headings[0], r"V4\.3", f"顶部当前基线应为 V4.3：{current_headings[0]}")
         self.assertNotRegex(current_headings[0], r"V3\.|V4\.0", "顶部当前基线标题不应还是 V3.x / V4.0.x")
 
         top = "\n".join(self.lines[:archive_index])
-        self.assertIn(V42_KEYWORD, top, "顶部 V4.2 基线应写明本轮主题")
-        self.assertIn("V4.1", top, "顶部应写明已上线基线 V4.1")
-        self.assertIn("c04db69", top, "顶部应写明已上线基线提交 c04db69")
-        self.assertRegex(top, r"V4\.2", "顶部应写明本轮版本 V4.2")
+        self.assertIn(V43_KEYWORD, top, "顶部 V4.3 基线应写明本轮主题")
+        self.assertIn("V4.2", top, "顶部应写明上一稳定基线 V4.2")
+        self.assertIn("0c3bd0c", top, "顶部应写明上一稳定基线提交 0c3bd0c")
+        self.assertRegex(top, r"V4\.3", "顶部应写明本轮版本 V4.3")
         self.assertRegex(
             top,
             r"开发中|本地|尚未部署|尚未提交|未部署|已上线|已部署",
-            "顶部应说明 V4.2 当前状态（开发中/本地已验证/未部署或已上线）",
+            "顶部应说明 V4.3 当前状态（开发中/本地已验证/未部署或已上线）",
         )
         # 顶部必须明确“唯一当前基线”的约定，避免旧段落再冒充现状。
         self.assertIn("唯一", top, "顶部应声明这是唯一有效的当前基线")
@@ -330,9 +331,10 @@ class CiDistContractTests(unittest.TestCase):
             build_indexes[0],
             "dist 契约与隐私边界测试必须在 python build.py 之后运行（dist 不入库，之前跑会 skip）",
         )
-        # 步骤本身要运行 V4.2 的安全审计与 V4.1 dist 契约两个模块。
+        # 步骤本身要运行 V4.3/V4.2 的安全审计与 V4.1 dist 契约。
         self.assertIn("tests.test_v41_build_contract", DIST_CONTRACT_COMMAND)
         self.assertIn("tests.test_v42_security", DIST_CONTRACT_COMMAND)
+        self.assertIn("tests.test_v43_security", DIST_CONTRACT_COMMAND)
 
     def test_existing_ci_steps_are_preserved(self) -> None:
         commands = " ".join(run for _, run in self._runs()) if yaml is not None else self.ci_text

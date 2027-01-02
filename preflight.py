@@ -99,9 +99,11 @@ INLINE_TEX_RE = re.compile(r"(?<!\$)\$(?![\s$])((?:\\\$|[^$\n])+?)(?<![\s\\])\$(
 LEFT_RIGHT_RE = re.compile(r"(?<!\\)\\(left|right)(?![A-Za-z])")
 ENV_RE = re.compile(r"(?<!\\)\\(begin|end)\{([^{}]+)\}")
 
-PHONE_RE = re.compile(r"(?<!\d)1[3-9]\d(?:[-\s]?\d{4}){2}(?!\d)")
-ID_RE = re.compile(r"(?<![0-9A-Za-z])\d{17}[\dXx](?![0-9A-Za-z])")
-BANK_RE = re.compile(r"(?<!\d)\d{16,19}(?!\d)")
+# 数字边界必须排除小数/版本号：例如 JS/JSON 里的 3.3196041666666667 不应被当成卡号。
+# 真正的独立 16–19 位卡号、18 位身份证号与手机号仍按原规则命中；不削弱隐私检查。
+PHONE_RE = re.compile(r"(?<![\d.])1[3-9]\d(?:[-\s]?\d{4}){2}(?!\d|\.\d)")
+ID_RE = re.compile(r"(?<![0-9A-Za-z.])\d{17}[\dXx](?![0-9A-Za-z]|\.\d)")
+BANK_RE = re.compile(r"(?<![\d.])\d{16,19}(?!\d|\.\d)")
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+\-]+@(?:[A-Za-z0-9\-]+\.)+[A-Za-z]{2,}")
 
 SOURCE_URL_RE = re.compile(r"^https?://[^\s\"'<>]+$", re.IGNORECASE)

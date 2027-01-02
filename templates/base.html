@@ -16,6 +16,7 @@
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="{{ASSET_ROOT}}static/images/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="{{ASSET_ROOT}}static/{{STYLE_FILE}}">
+  {{PORTFOLIO_CSS}}
   {{THEME_SCRIPT}}
 </head>
 <body class="{{BODY_CLASS}}">
@@ -84,6 +85,7 @@
           <p class="footer-label">NAVIGATE</p>
           <a href="{{HOME_URL}}#study">首页 · {{STUDY_LABEL}}</a>
           <a href="{{LIBRARY_URL}}" data-footer-library>{{STUDY_LABEL}}</a>
+          <a href="{{WORKS_URL}}"{{WORKS_CURRENT}}>{{WORKS_LABEL}}</a>
           <a href="{{ROOT}}feed.xml">RSS ↗</a>
           <a href="{{HOME_URL}}">首页</a>
           <a href="{{HOME_URL}}#writing">全部文章</a>

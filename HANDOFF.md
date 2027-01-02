@@ -1,5 +1,47 @@
 # HANDOFF — Edward's Notes
 
+## V4.3 · 创作平台定型版
+
+> 基线：V4.2 稳定版 `0c3bd0c`（CI 已通过）。本轮在本地分支 `v4.3` 完成并通过全量验收；**真实 Glade 仅本地隔离验收，不公开、不进入正式 `works.json`/`static/`/dist**。上线状态与最终提交号以文首记录及外部主交接为准；部署授权仅在本轮全量验收通过后使用。
+
+### 分工与交付
+
+- **Agent interactive · 交互作品导入与沙箱**：`interactive.py`（单 HTML/资源 ZIP 安全导入、ZIP 路径/符号链接/加密/重复条目/zip bomb/可执行扩展名检查、静态资源白名单、相对路径修复、大 base64 拆分与 `__edwardResolveData` resolver、CSP + referrer + 合成 submit shim、预检/显式公开资源/发布/版本/回滚/下架、`player_attrs`、R2 可选接口说明）、`docs/R2-optional.md`、`tests/test_v43_interactive.py`。真实 Glade 拆分：入口 6.66 MB + 11 段音频，最大 18.22 MB，总量 27.62 MB，均 <25 MiB；源文件 SHA-256 前后一致。**关键修复**：真实点击 Glade“循环播放”提交按钮在 `form-action 'none'`（以及 sandbox 下 `'self'`）不会触发 `onsubmit`；注入在原始脚本前运行的 form shim，捕获 submit 按钮 click 并派发可取消的合成 `SubmitEvent`，同时覆盖 `requestSubmit`；CSP 保持 `form-action 'none'`，真实循环按钮恢复可用。
+- **Agent media · 素材库、收件箱与批量导入**：`media_library.py`（本地图片/音频/视频/PDF/乐谱/EPUB，SHA-256 去重，Pillow 去 EXIF/限边压缩，ffmpeg 可选音视频，源件保留，显式公开/取消公开引用保护，引用/孤儿/体积/25 MiB 报告，安全预览路径）、`creation_inbox.py`（灵感/图片/草稿/参考文献，图片自动入素材库，promote 到草稿/素材）、`creation_importers.py`（Markdown 文件夹非破坏导入、Word 复用既有 DOCX 解析、图片合集去重），测试 `test_v43_media/inbox/importers.py`（62 项）。
+- **Agent portfolio · 作品集元数据、模板、参考文献与公开前台**：`works_registry.py`（`works.json` 兼容、私有记录、发布/下架/版本/回滚、未知字段保留、扩展 kind、相关作品）、`creation_templates.py`（8 类模板，复用图表/公式/引文/脚注/媒体/双语，默认 references）、`references.py`（五段式参考文献解析与文末 HTML，仅 http(s) 可点，与 sources 并存）、`portfolio.py`（作品+已发布文章统一目录、中英文索引/详情、搜索/分类/年份/系列专题/相关、iframe 沙箱、文章↔作品互链、legacy 回退）、`static/portfolio.js|css`，测试 `test_v43_works/templates/references/portfolio.py`（108 项）。
+- **Agent ops · 私有草稿、发布检查、版本、备份与排期**：`creation_drafts.py`（私有草稿 CRUD/版本/回滚、无脚本预览、检查、确认发布到 `posts/` 与公开图片、发布快照、文章回滚；同一草稿同 slug 再发布为修订，其他 slug 冲突 409）、`platform_ops.py`（统一检查、交互/非交互作品发布、下架、资源+元数据回滚、JSON/Markdown/HTML/ZIP 导出）、`platform_backup.py`（完整 ZIP+manifest/CRC/哈希校验、恢复到新目录、冲突/穿越/符号链接保护、排除凭据/排期/备份自身）、`platform_schedule.py`（持久队列+锁+内容哈希；到期只做本地发布，不 push/deploy；内容变化暂停；下次启动补发），测试 `test_v43_drafts/ops/backup/schedule.py`（128 项，2 项符号链接用例在无权限 Windows 上 skip）。
+- **Agent studio-ui · Studio 创作中心**：`studio/platform.js|css`（创作档案、收件箱、素材库、导入、交互作品、作品集、发布与迁移七个页签；私有草稿编辑器/预览/检查/发布/版本；媒体上传/预览/压缩/显式公开/引用与体积；交互作品导入、预检、资源显式勾选、预览、发布/回滚；备份/导出/本地排期；确认与状态反馈、键盘/移动端、无外部资源/无危险 HTML 注入），测试 `test_v43_studio_ui.py`（48 项）。
+- **Agent qa · 独立验收**：独立全流程、真实 Glade 浏览器/沙箱、Studio UI、隐私/文档/CI 回退测试；不修改实现、不放宽断言。
+- **Lead · 公共接口与集成**：`creation_common.py`（本机状态/原子写/路径安全/25 MiB 常量）、`platform_schema.py`（统一可扩展元数据）、`platform_api.py`（`/api/manage/platform` 调度、备份下载）、`studio.py`（大 JSON 导入上限、预览 Range+CSP/sandbox 响应头、平台锁、排期线程）、`studio/studio.html`（创作中心入口与资源）、`build.py`（`/works` 中英文索引、作品详情新/旧回退、文章↔作品互链、参考文献、`/static/interactive/*` CSP/sandbox 响应头、sitemap）、`library.py` 兼容、`tools/check_public_assets.py` 既有审计、README/HANDOFF/外部主交接/日常创作指南。
+
+### 本轮验证（lead 最终集成实测）
+
+- 基线：V4.2 `python -m unittest discover -s tests -t .` → **948 tests OK（skipped=2）**；本机需先安装 `markdown`、Pillow、PyYAML，并把 TEMP/TMP 指向可写目录（原首轮失败均为环境缺依赖/临时目录权限，不是代码回归）。
+- 最终全量：`python -m unittest discover -s tests -t .` → **Ran 1394 tests — OK（skipped=5）**；V4.2 基线 948 项全部通过，新增 V4.3 模块 445 项 + 既有 `test_preflight` 新增 1 项小数/卡号边界回归（共 446 项）。分项：interactive 33、media+inbox+importers 62、works+templates+references+portfolio 108、drafts+ops+backup+schedule 128、studio-ui 50、QA acceptance 11 + browser 2 + security 22 + ci 3 + docs 26 = 64。5 项 skip 为：Windows 符号链接权限（interactive 2、backup 2）与既有基线 1 项环境 skip；无失败。
+- 真实 Glade（临时副本、无头 Edge，`tests/test_v43_browser.py` 2 项 OK，约 98s）：源文件 SHA-256 前后一致；预检 0 error/0 warn；入口 6.66 MB、11 段音频（最大 18.22 MB）、总量 27.62 MB；音频 `duration=476.979688`、点击播放后 `currentTime` 前进、跳到 60s 后跟谱小节变化；真实点击“循环播放”提交按钮后 `repeat=[1,4]`、越过 5 小节边界回绕到第 1 小节；点击“听华彩”后 `currentTime≈startBar(173)`、标题“华彩 · 右手下行”；沙箱内 `localStorage`/`document.cookie` 均 `SecurityError`；无外部网络请求（CDP 仅 127.0.0.1/blob/data）。Studio 创作中心七页签、390px 无横向溢出、Esc 关闭且焦点归还触发按钮、无外部请求。
+- 独立 QA acceptance 11 项（约 105s）通过：文章全流程/不自动 commit、研究报告（图表+回测+公式+参考文献）、真实 Glade 导入→平台发布→构建→升级（少选音频）→回滚、摄影合集去重/压缩去 EXIF/显式公开/发布、双语作品与草稿更新/回滚、完整备份/校验/新目录恢复/冲突/篡改拒绝、本地排期（到期发布/变更暂停/不 push）、交互与非交互作品回滚、作品集页签改交互元数据发布不丢改动。
+- 构建与检查：`build.py` → 122 文件 / 52 页 / 1772 处站内引用 / 32 条 sitemap；`check_site.py dist` 通过；`check_public_assets.py dist` 0 error / 0 warn；`audit_performance.py dist` 提示“无”；`check_i18n` 163 条双语；18 个 JS `node --check` 通过；Python `py_compile` 新模块与 `build.py`/`studio.py` 通过；无 PyYAML 回退 15 项（8 skip、7 文本断言通过、无 FAIL/ERROR）。
+- 待上线后回填：GitHub Actions CI、官网 `/studio-version.txt` 与 `tools/check_live.py` 结果。
+
+### 仍存在的限制（V4.3）
+
+- **真实 Glade 不公开**：只在临时副本完成本地导入/预览/发布/回滚验收，未加入正式 `works.json`、`static/`、dist 或线上；是否公开、公开哪个版本由作者日后明确选择并确认。
+- **R2 仅接口/文档**：默认本地；未开通 R2、未实现上传、未产生费用/计费配置。单个公开文件 >25 MiB 时本地发布会阻止并提示；需要 R2 时由作者另行配置，本轮未验证真实 R2。
+- **音视频压缩**：本机未安装 ffmpeg，真实转码命令未实跑，仅覆盖缺失/失败/成功 mock；实际 ffmpeg 不可用时明确 skipped 并保留源件。GIF/动图、AVIF 解码失败、压缩未变小也 skipped；PDF/EPUB/乐谱不压缩。
+- **Word 导入**：复用既有 `books.docx` 限制（≤8 MB；常见标题/段落/列表/简单表格/脚注/JPEG PNG GIF；复杂分页/样式/公式可能降级）；图片作为私有草稿素材，不自动公开；仅被引用素材在发布时复制到公开图片目录。
+- **本地排期**：仅在 Studio 运行时每 15 秒检查；关机/休眠/退出不执行，下次启动补发本地发布；不做远程 push/deploy；不替代既有 Studio 定时发布，也不修改其队列/凭据。POSIX 文件锁分支本机未运行，待 Linux CI/后续验证。
+- **备份**：单 ZIP 全量、不加密、不分卷；包含私有草稿/作品/素材/收件箱/交互作品/版本历史，请妥善保管；不包含凭据、排期、备份自身或真实私稿目录。恢复默认写新目录，不覆盖当前工作区；跨机恢复需手动合并。
+- **回滚语义**：作品回滚到 `public=False` 快照时会恢复私有草稿并从 `works.json` 移除该 id；交互作品同时恢复当时公开资源与元数据；回滚只增历史、不删除当前文件。文章草稿修订若改变日期会改变目标文件名，同 slug 不同日期会被拒绝；`rollback_post` 不删除人工另建的同 slug 文件。
+- **旧式作品**：现有两条 `works.json` 条目仍走旧版 `library.work_page`（章节/EPUB）；经 Studio 保存并发布后会写入新字段并切到新式详情（不再显示旧章节目录，但保留文章链接）。
+- **模板占位符**：模板中的示例图片/音频引用是待替换占位符，未替换即发布会由检查提示缺失资源。
+- **浏览器/设备**：真实 Glade 与 Studio UI 在无头 Edge 验证；Firefox/Safari、真实移动设备与真实 EPUB 阅读器未验证；Linux CI 的无 PyYAML 回退在本地以 import hook 模拟，真实 Linux CI 结果以推送后 Actions 为准。
+- **既有 V4.2 限制延续**：回测 CSV 行格式、`~~~chart` 标签换行、翻译同步哈希判断、隐私审计为只读静态扫描（不替代人工审阅）、EXIF 仅 JPEG/PNG 等，见下方 V4.2 记录。
+
+### 下一步
+
+1. 作者在 Studio 创作中心按日常创作指南试用；真实 Glade 是否公开、公开版本由作者确认。
+2. 建议 V4.3 后进入**功能冻结**：只修影响实际创作的问题（导入失败、检查误报/漏报、发布/回滚/恢复可靠性、阅读/移动端可用性），不再为“可能有用的新功能”扩面。
+
 ## V4.2 · 研究可信度与阅读细节（已上线，`e2020ce`）
 
 > 基线：V4.1 `c04db69`。本轮 4 个 subagent 分工交付、lead 统一集成，**已合并 `main` 并部署上线：`e2020ce`（`e2020ce26d1496bcab8e945a274e7e0981ac49f1`）**；线上 `check_live.py` 79/79 通过。外部主交接文档顶部已整理为唯一 V4.2 当前基线，历史记录归档保留。

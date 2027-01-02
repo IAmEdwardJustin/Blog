@@ -606,6 +606,14 @@ class PrivacyTests(unittest.TestCase):
         content = "本文提到 2027 年、123456 个读者与 3.14159，但没有隐私信息。\n"
         self.assertEqual(codes(preflight.run(payload(content=content))), [])
 
+    def test_long_decimal_fractions_are_not_mistaken_for_bank_cards(self):
+        content = '数据 {"split":3.3196041666666667,"length":7.624770833333334}。\n'
+        issues = preflight.run(payload(content=content))
+        self.assertEqual(codes(issues), [], f"小数不应命中卡号/手机号/身份证：{issues}")
+        # 独立卡号仍然必须命中（防止边界修正削弱真实检测）。
+        issues = preflight.run(payload(content="卡号 6222021234567890 请核对。\n"))
+        self.assertEqual(len(by_code(issues, "privacy-bank")), 1, f"真实卡号仍应命中：{issues}")
+
 
 class SummaryAndTextTests(unittest.TestCase):
     def test_summarize_counts_levels(self):

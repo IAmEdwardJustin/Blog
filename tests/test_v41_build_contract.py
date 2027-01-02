@@ -68,8 +68,8 @@ RAW_DATA_SUFFIXES = frozenset({".csv", ".tsv", ".xlsx", ".parquet"})
 LONG_CACHE_MIN_AGE = 31_536_000  # 一年（秒）
 MAX_AGE_RE = re.compile(r"max-age\s*=\s*(\d+)", re.I)
 
-# 顶部版本描述：V4.0.3 或更新；V4.1、V4.2 也接受。V4.0.1/V4.0.2 视为过时。
-VERSION_RE = re.compile(r"V4\.(0\.3|1|2)")
+# 顶部版本描述：V4.0.3 或更新；V4.1、V4.2、V4.3 也接受。V4.0.1/V4.0.2 视为过时。
+VERSION_RE = re.compile(r"V4\.(0\.3|1|2|3)")
 
 UNITTEST_COMMAND_RE = r"python\s+-m\s+unittest\s+discover\s+-s\s+tests\s+-t\s+\.\s+-v"
 PUBLIC_ASSETS_COMMAND_RE = r"python\s+tools/check_public_assets\.py\s+dist"
@@ -351,7 +351,7 @@ class EngineeringContractTests(unittest.TestCase):
                 self.assertRegex(
                     heading,
                     VERSION_RE,
-                    f"{label} 顶部版本过时：应包含 V4.0.3、V4.1 或 V4.2，实际标题为「{heading}」",
+                    f"{label} 顶部版本过时：应包含 V4.0.3、V4.1、V4.2 或 V4.3，实际标题为「{heading}」",
                 )
 
 

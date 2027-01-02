@@ -20,6 +20,7 @@ import re
 import secrets
 import sys
 import threading
+import time
 import traceback
 import webbrowser
 from datetime import date, datetime, timedelta, timezone
@@ -40,6 +41,9 @@ import charts
 import workbench
 import books
 import launcher
+import platform_api
+import creation_common
+import platform_schedule
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -49,6 +53,8 @@ STATIC_DIR = BASE_DIR / "static"
 DIST_DIR = BASE_DIR / "dist"
 
 MAX_JSON_BYTES = 16 * 1024 * 1024
+#: 交互作品导入允许更大的本机 JSON（36 MB 的 HTML 经 base64 约 48 MB）。
+MAX_PLATFORM_JSON_BYTES = 160 * 1024 * 1024
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 ALLOWED_HOSTS = {"localhost", "127.0.0.1", "::1"}
 MUTATION_LOCK = threading.Lock()
@@ -739,7 +745,76 @@ class StudioHandler(BaseHTTPRequestHandler):
             except (BrokenPipeError, ConnectionResetError):
                 pass
 
-    def _read_json(self, required: bool = True) -> dict[str, object]:
+    def _serve_preview(self, path: Path, *, content_type: str | None = None, headers: dict[str, str] | None = None) -> None:
+        """Serve a private preview file with byte-range support and no-store headers."""
+        try:
+            resolved = path.resolve()
+        except OSError:
+            self._error(404, "文件不存在")
+            return
+        if not resolved.is_file() or resolved.is_symlink():
+            self._error(404, "文件不存在")
+            return
+        mime = content_type or MIME_OVERRIDES.get(
+            resolved.suffix.lower(),
+            mimetypes.guess_type(resolved.name)[0] or "application/octet-stream",
+        )
+        try:
+            size = resolved.stat().st_size
+            start, end = 0, max(0, size - 1)
+            status = 200
+            range_header = self.headers.get("Range", "")
+            if range_header.startswith("bytes=") and size > 0:
+                spec = range_header[len("bytes="):].split(",", 1)[0].strip()
+                if spec:
+                    left, _, right = spec.partition("-")
+                    try:
+                        if left:
+                            start = max(0, int(left))
+                            end = min(size - 1, int(right)) if right else size - 1
+                        elif right:
+                            start = max(0, size - int(right))
+                            end = size - 1
+                    except ValueError:
+                        start, end = 0, size - 1
+                    if start > end or start >= size:
+                        self.send_response(416)
+                        self.send_header("Content-Range", f"bytes */{size}")
+                        self.send_header("Content-Length", "0")
+                        self.end_headers()
+                        return
+                    status = 206
+        except OSError:
+            self._error(404, "文件不存在")
+            return
+        length = end - start + 1 if size else 0
+        self.send_response(status)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(length))
+        self.send_header("Accept-Ranges", "bytes")
+        if status == 206:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.send_header("Cache-Control", "no-store")
+        for key, value in (headers or {}).items():
+            self.send_header(key, value)
+        self._common_headers()
+        self.end_headers()
+        if self.command == "HEAD" or not length:
+            return
+        try:
+            with open(resolved, "rb") as handle:
+                handle.seek(start)
+                remaining = length
+                while remaining > 0:
+                    chunk = handle.read(min(256 * 1024, remaining))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    remaining -= len(chunk)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def _read_json(self, required: bool = True, max_bytes: int | None = None) -> dict[str, object]:
         content_type = self.headers.get("Content-Type", "")
         if required and "application/json" not in content_type.lower():
             raise ApiError(415, "请求格式错误", "请使用 application/json。")
@@ -754,8 +829,9 @@ class StudioHandler(BaseHTTPRequestHandler):
             raise ApiError(400, "Content-Length 不正确") from exc
         if length < 0:
             raise ApiError(400, "Content-Length 不正确")
-        if length > MAX_JSON_BYTES:
-            raise ApiError(413, "请求内容过大", "JSON 请求最大 16MB。")
+        limit = MAX_JSON_BYTES if max_bytes is None else max_bytes
+        if length > limit:
+            raise ApiError(413, "请求内容过大", f"JSON 请求最大 {limit // (1024 * 1024)}MB。")
         if length == 0:
             if required:
                 raise ApiError(400, "请求内容为空")
@@ -801,6 +877,21 @@ class StudioHandler(BaseHTTPRequestHandler):
             return
         if path == "/api/publish":
             self._json(200, publisher.settings())
+            return
+        if path.startswith("/api/manage/platform/backup/"):
+            backup_id = path[len("/api/manage/platform/backup/"):]
+            try:
+                target, filename = platform_api.backup_download(BASE_DIR, backup_id)
+            except platform_api.PlatformApiError as exc:
+                raise ApiError(exc.status, exc.message, exc.detail) from exc
+            self._serve_preview(
+                target,
+                content_type="application/zip",
+                headers={
+                    "Content-Disposition": f'attachment; filename="{filename}"',
+                    "X-Content-Type-Options": "nosniff",
+                },
+            )
             return
         if path == "/api/comments":
             query = parse_qs(urlsplit(self.path).query)
@@ -848,6 +939,52 @@ class StudioHandler(BaseHTTPRequestHandler):
         raise ApiError(404, "接口不存在")
 
     def _handle_static_get(self, path: str) -> None:
+        if path.startswith("/interactive-preview/"):
+            import interactive
+
+            rest = path[len("/interactive-preview/"):]
+            work_id, _, rel = rest.partition("/")
+            if not work_id or not rel:
+                self._error(404, "文件不存在")
+                return
+            try:
+                target = interactive.preview_file(BASE_DIR, work_id, rel)
+            except Exception as exc:
+                self._error(404, "文件不存在", str(exc))
+                return
+            csp = (
+                "sandbox allow-scripts; default-src 'none'; "
+                "script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: data:; "
+                "style-src 'self' 'unsafe-inline' blob: data:; "
+                "img-src 'self' data: blob:; media-src 'self' data: blob:; "
+                "font-src 'self' data: blob:; connect-src 'none'; frame-src 'none'; "
+                "object-src 'none'; base-uri 'none'; form-action 'none'; "
+                "worker-src 'self' blob:; child-src 'none'"
+            )
+            self._serve_preview(
+                target,
+                headers={
+                    "Content-Security-Policy": csp,
+                    "Referrer-Policy": "no-referrer",
+                    "X-Content-Type-Options": "nosniff",
+                },
+            )
+            return
+        if path.startswith("/media-preview/"):
+            import media_library
+
+            asset_id = path[len("/media-preview/"):].strip("/")
+            query = parse_qs(urlsplit(self.path).query)
+            variant = (query.get("variant") or ["original"])[0]
+            if variant not in {"original", "derivative"}:
+                variant = "original"
+            try:
+                target = media_library.preview_path(BASE_DIR, asset_id, variant)
+            except Exception as exc:
+                self._error(404, "文件不存在", str(exc))
+                return
+            self._serve_preview(target, headers={"Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff"})
+            return
         if path in {"/", "/studio", "/studio/"}:
             self._serve_file(STUDIO_DIR / "studio.html", STUDIO_DIR)
             return
@@ -884,7 +1021,22 @@ class StudioHandler(BaseHTTPRequestHandler):
             if path.startswith("/api/manage/"):
                 if self.headers.get("Origin") != "http://" + self.headers.get("Host", ""):
                     raise ApiError(403, "只能从本机 Studio 操作。")
-                data = self._read_json()
+                data = self._read_json(
+                    max_bytes=MAX_PLATFORM_JSON_BYTES if path == "/api/manage/platform" else None
+                )
+                if path == "/api/manage/platform":
+                    if not publisher.LOCK.acquire(False):
+                        raise ApiError(409, "正在同步，请稍后再试创作平台操作。")
+                    try:
+                        with MUTATION_LOCK:
+                            try:
+                                result = platform_api.handle(BASE_DIR, data)
+                            except platform_api.PlatformApiError as exc:
+                                raise ApiError(exc.status, exc.message, exc.detail) from exc
+                    finally:
+                        publisher.LOCK.release()
+                    self._json(200, result)
+                    return
                 if path == "/api/manage/online":
                     self._json(200, management.online())
                     return
@@ -1208,6 +1360,17 @@ def print_banner(port: int) -> None:
     print()
 
 
+def platform_schedule_loop() -> None:
+    """Run local-only scheduled publishes while Studio is open (never pushes/deploys)."""
+    while True:
+        time.sleep(15)
+        try:
+            with publisher.LOCK, MUTATION_LOCK:
+                platform_schedule.tick(BASE_DIR)
+        except Exception as exc:  # pragma: no cover - background safety
+            print("创作平台本地排期读取失败", type(exc).__name__)
+
+
 def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
@@ -1239,6 +1402,7 @@ def main(argv: list[str] | None = None) -> int:
 
     threading.Thread(target=console_tools.daily, args=(MUTATION_LOCK,), daemon=True).start()
     threading.Thread(target=desk.run, args=(MUTATION_LOCK,), daemon=True).start()
+    threading.Thread(target=platform_schedule_loop, daemon=True).start()
     print_banner(args.port)
     if not args.no_browser:
         threading.Timer(
