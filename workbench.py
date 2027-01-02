@@ -3,6 +3,7 @@ import difflib
 import hashlib
 import io
 import json
+import os
 from datetime import datetime
 from pathlib import Path
 
@@ -18,55 +19,122 @@ def record(base, source):
     return base / ".studio-state" / "variants" / (source.name+".json")
 
 
+COMPRESS_MAX_EDGE = 2000      # 原图最长边超过它就缩到 2000 像素
+COMPRESS_QUALITY = 82         # JPEG / WebP 有损压缩质量
+COMPRESS_MIN_SAVING = 0.05    # 至少省 5% 才替换原图
+
+
+def _encode_web(im, suffix):
+    """按原扩展名重新编码为适合网页的文件，返回 bytes。"""
+
+    buf = io.BytesIO()
+    if suffix in (".jpg", ".jpeg"):
+        out = im if im.mode in ("RGB", "L") else im.convert("RGB")
+        out.save(buf, "JPEG", quality=COMPRESS_QUALITY, optimize=True, progressive=True)
+    elif suffix == ".webp":
+        out = im if im.mode in ("RGB", "RGBA") else im.convert("RGBA" if im.mode in ("LA", "P") else "RGB")
+        out.save(buf, "WEBP", quality=COMPRESS_QUALITY, method=4)
+    elif suffix == ".png":
+        out = im.convert("RGBA") if im.mode == "P" else im
+        out.save(buf, "PNG", optimize=True)
+    else:
+        return b""
+    return buf.getvalue()
+
+
 def optimize(base, source):
-    """Only called on freshly uploaded images. Never replace existing files."""
+    """兼容旧调用：只返回派生图文件名列表。"""
+    return optimize_ex(base, source)["variants"]
+
+
+def optimize_ex(base, source):
+    """上传后的自动优化：先压缩过大的原图，再生成 WebP/AVIF 响应式变体。
+
+    - 只有确实更小（至少省 5%）才替换原图；替换前把原始文件备份到
+      `.studio-state/originals/`，不会丢失用户原始照片。
+    - 重新编码会去掉 EXIF/GPS 等元数据，这是自动压缩的附带隐私收益；
+      未被替换的小图仍保留原样。
+    - 只在新上传 / 私稿转出时调用，绝不回头修改已有图片。
+    """
+
+    result = {"variants": [], "compressed": None}
     if source.suffix.lower() not in build.WEBP_SOURCE_SUFFIXES:
-        return []
+        return result
     made = {}
     try:
         from PIL import Image, ImageOps, features
         with Image.open(source) as original:
             if original.width*original.height > 32000000 or getattr(original,"is_animated",False):
-                return []
+                return result
             im = ImageOps.exif_transpose(original)
-            modes = [("webp",82)]
-            if features.check("avif"):
-                modes.append(("avif",58))
-            for width in (480,960,1440):
-                if width>im.width:
+            im.load()
+        suffix = source.suffix.lower()
+        if suffix in (".jpg", ".jpeg", ".png", ".webp"):
+            before = source.stat().st_size
+            candidate = im
+            if max(im.size) > COMPRESS_MAX_EDGE:
+                ratio = COMPRESS_MAX_EDGE / max(im.size)
+                candidate = im.resize((max(1, round(im.width*ratio)), max(1, round(im.height*ratio))), Image.Resampling.LANCZOS)
+            try:
+                data = _encode_web(candidate, suffix)
+            except (OSError, ValueError, KeyError):
+                data = b""
+            if data and before >= 8192 and len(data) <= before * (1 - COMPRESS_MIN_SAVING):
+                backup = base / ".studio-state" / "originals" / source.name
+                if backup.resolve() != backup:
+                    raise OSError("unsafe path")
+                backup.parent.mkdir(parents=True, exist_ok=True)
+                if not backup.exists():
+                    backup.write_bytes(source.read_bytes())
+                temporary = source.with_name(source.name + ".tmp")
+                try:
+                    temporary.write_bytes(data)
+                    os.replace(temporary, source)
+                finally:
+                    if temporary.exists():
+                        temporary.unlink(missing_ok=True)
+                result["compressed"] = {"before": before, "after": len(data), "width": candidate.width, "height": candidate.height}
+                im = candidate
+        current_size = source.stat().st_size
+        modes = [("webp",82)]
+        if features.check("avif"):
+            modes.append(("avif",58))
+        for width in (480,960,1440):
+            if width>im.width:
+                continue
+            thumb=im.resize((width,max(1,round(width*im.height/im.width))),Image.Resampling.LANCZOS)
+            thumb.info.clear()
+            for fmt, quality in modes:
+                dest=source.with_name(f"{source.stem}-w{width}.{fmt}")
+                if dest.exists():
                     continue
-                thumb=im.resize((width,max(1,round(width*im.height/im.width))),Image.Resampling.LANCZOS)
-                thumb.info.clear()
-                for fmt, quality in modes:
-                    dest=source.with_name(f"{source.stem}-w{width}.{fmt}")
-                    if dest.exists():
+                buf=io.BytesIO()
+                try:
+                    thumb.save(buf,fmt.upper(),quality=quality)
+                    if buf.tell()>=current_size:
                         continue
-                    buf=io.BytesIO()
-                    try:
-                        thumb.save(buf,fmt.upper(),quality=quality)
-                        if buf.tell()>=source.stat().st_size:
-                            continue
-                        with dest.open("xb") as stream:
-                            stream.write(buf.getvalue())
-                        made[dest.name]=digest(dest)
-                    except (OSError,ValueError,KeyError):
-                        continue
-        if made:
+                    with dest.open("xb") as stream:
+                        stream.write(buf.getvalue())
+                    made[dest.name]=digest(dest)
+                except (OSError,ValueError,KeyError):
+                    continue
+        if made or result["compressed"]:
             info=record(base,source)
             if info.resolve()!=info:
                 raise OSError("unsafe path")
             info.parent.mkdir(parents=True,exist_ok=True)
-            info.write_text(json.dumps(dict(source=digest(source),files=made)),"utf8")
+            info.write_text(json.dumps(dict(source=digest(source),files=made,compressed=result["compressed"])),"utf8")
     except Exception:
         # A missing local codec must not break original uploads.
         for name in made:
             path=source.with_name(name)
             if path.is_file() and digest(path)==made[name]:
                 path.unlink()
-        return []
+        return {"variants": [], "compressed": result["compressed"]}
     finally:
         build.image_variants.cache_clear()
-    return list(made)
+    result["variants"] = list(made)
+    return result
 
 
 def verified(base,source):

@@ -430,9 +430,10 @@ def save_upload(payload: dict[str, object]) -> dict[str, str]:
     target = target_dir / filename
     with MUTATION_LOCK:
         target.write_bytes(binary)
-        variants=workbench.optimize(BASE_DIR,target)
+        optimized=workbench.optimize_ex(BASE_DIR,target)
     return {
-        "variants":variants,
+        "variants":optimized["variants"],
+        "compressed":optimized["compressed"],
         "path": f"images/{filename}",
         "url": f"/static/images/{filename}",
         "filename": filename,

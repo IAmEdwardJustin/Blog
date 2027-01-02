@@ -88,6 +88,8 @@ window.JournalI18n = (function () {
     "reader.paperDark": { zh: "夜间", en: "Dark" },
     "reader.focusOff": { zh: "关", en: "Off" },
     "reader.focusOn": { zh: "开", en: "On" },
+  "reader.fullscreen": { zh: "全屏", en: "Fullscreen" },
+  "reader.exitFullscreen": { zh: "退出全屏", en: "Exit fullscreen" },
 
     /* 留言 */
     "comments.loading": { zh: "正在翻找留言…", en: "Loading comments…" },

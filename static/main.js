@@ -1008,6 +1008,28 @@ var i18n = window.JournalI18n || { dict: {}, t: function (key) { return key; }, 
     preference("width",i18n.t("reader.width"),[i18n.t("reader.widthSlim"),i18n.t("reader.widthBook"),i18n.t("reader.widthWide")]);
     preference("paper",i18n.t("reader.page"),[i18n.t("reader.paperIvory"),i18n.t("reader.paperWhite"),i18n.t("reader.paperSage"),i18n.t("reader.paperDark")]);
     preference("focus",i18n.t("reader.focus"),[i18n.t("reader.focusOff"),i18n.t("reader.focusOn")]);
+    // 全屏阅读：浏览器支持 Fullscreen API 时才显示；按 Esc 或再点一次退出。
+    (function fullscreenRow(){
+      const doc=document, rootEl=doc.documentElement;
+      const supported=!!(rootEl.requestFullscreen||rootEl.webkitRequestFullscreen);
+      if(!supported)return;
+      const row=doc.createElement("div");row.className="reader-pref";
+      const title=doc.createElement("span"),group=doc.createElement("div");
+      title.textContent=i18n.t("reader.fullscreen");
+      const b=doc.createElement("button");b.type="button";b.dataset.fullscreen="";
+      group.append(b);row.append(title,group);
+      $(".reader-local:not(.note-tools)",dialog).before(row);
+      const active=()=>!!(doc.fullscreenElement||doc.webkitFullscreenElement);
+      const sync=()=>{b.textContent=active()?i18n.t("reader.exitFullscreen"):i18n.t("reader.fullscreen");b.setAttribute("aria-pressed",String(active()));};
+      b.onclick=()=>{
+        if(active()){(doc.exitFullscreen||doc.webkitExitFullscreen||function(){}).call(doc);return;}
+        const request=rootEl.requestFullscreen||rootEl.webkitRequestFullscreen;
+        try{const p=request.call(rootEl);if(p&&p.catch)p.catch(()=>{});}catch(_){}
+      };
+      doc.addEventListener("fullscreenchange",sync);
+      doc.addEventListener("webkitfullscreenchange",sync);
+      sync();
+    })();
     function layout(persist) {
       const inset=(header?.offsetHeight||0)+16;
       const point=persist && prose.getBoundingClientRect().top<=inset ? pointAt(inset):null;

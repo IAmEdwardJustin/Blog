@@ -34,6 +34,7 @@
     workspaceTitle: $("[data-workspace-title]"),
     viewModeButtons: $$("[data-view-mode]"),
     themeToggle: $("[data-theme-toggle]"),
+    fullscreenToggle: $("[data-studio-fullscreen]"),
     detailsToggles: $$("[data-toggle-details]"),
     saveButton: $("[data-save]"),
     saveButtonLabel: $("[data-save-button-label]"),
@@ -1725,7 +1726,13 @@
         method: "POST",
         body: { filename: file.name, data: dataUrl },
       });
-      if(data.variants?.length)toast("图片优化完成","已生成 "+data.variants.length+" 个响应式文件","success");
+      var notes = [];
+      if (data.compressed && data.compressed.before > data.compressed.after) {
+        var kb = function (n) { return n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.round(n / 1024) + " KB"; };
+        notes.push("原图 " + kb(data.compressed.before) + " → " + kb(data.compressed.after));
+      }
+      if (data.variants?.length) notes.push("已生成 " + data.variants.length + " 个响应式文件");
+      if (notes.length) toast("图片已优化", notes.join("，"), "success");
       return data;
     } catch (error) {
       toast("图片上传失败", formatError(error), "error");
@@ -2391,6 +2398,28 @@
       });
     });
     els.themeToggle.addEventListener("click", toggleTheme);
+    if (els.fullscreenToggle) {
+      var fsRoot = document.documentElement;
+      var fsActive = function () { return !!(document.fullscreenElement || document.webkitFullscreenElement); };
+      var syncFullscreen = function () {
+        var on = fsActive();
+        els.fullscreenToggle.setAttribute("aria-pressed", String(on));
+        els.fullscreenToggle.title = on ? "退出全屏（Esc）" : "全屏（F11 也可）";
+        els.fullscreenToggle.setAttribute("aria-label", on ? "退出全屏" : "全屏");
+      };
+      els.fullscreenToggle.addEventListener("click", function () {
+        if (fsActive()) {
+          (document.exitFullscreen || document.webkitExitFullscreen || function () {}).call(document);
+          return;
+        }
+        var request = fsRoot.requestFullscreen || fsRoot.webkitRequestFullscreen;
+        if (!request) { toast("浏览器不支持全屏", "可以按 F11 使用浏览器自带全屏。", "info"); return; }
+        try { var p = request.call(fsRoot); if (p && p.catch) p.catch(function () {}); } catch (_) {}
+      });
+      document.addEventListener("fullscreenchange", syncFullscreen);
+      document.addEventListener("webkitfullscreenchange", syncFullscreen);
+      syncFullscreen();
+    }
     els.detailsToggles.forEach(function (button) {
       button.addEventListener("click", function () {
         toggleDetails();

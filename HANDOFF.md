@@ -1,5 +1,20 @@
 # HANDOFF — Edward's Notes
 
+## V3.7.1 · 全屏阅读与上传自动压缩
+
+### 全屏
+
+- **站点**：文章页「阅读设置」弹层新增一行「全屏 / 退出全屏」（`data-fullscreen`，仅在浏览器支持 Fullscreen API 时显示）。点击对 `document.documentElement` 请求全屏，按 Esc 或再点一次退出；状态由 `fullscreenchange` 同步。文案键 `reader.fullscreen` / `reader.exitFullscreen`（`static/i18n.js`）。
+- **Studio**：顶栏保存状态旁新增全屏图标按钮（`data-studio-fullscreen`），行为同上；浏览器不支持时提示可用 F11。实现位于 `studio/studio.js` 的 `bindEvents`，样式沿用 `.icon-btn`。
+
+### 自动压缩图片
+
+- `workbench.optimize_ex(base, source)`：上传与私稿转出时调用（`studio.py save_upload` 与 `books.py` 转出）。顺序是**先压缩原图，再生成 WebP/AVIF 变体**。
+- 规则：最长边超过 2000 px 先等比缩到 2000；JPEG/WebP 质量 82、PNG `optimize=True`；**至少省 5% 且原图 ≥ 8 KB 才替换**。替换前把原始文件备份到 `.studio-state/originals/<文件名>`（gitignore，本机保留）；重新编码会去掉 EXIF/GPS 等元数据。没有被替换的小图保持原样。
+- 记录 `.studio-state/variants/<文件名>.json` 增加 `compressed: {before, after, width, height}`；`/api/upload` 返回新增 `compressed` 字段，Studio 上传后的提示会显示「原图 3.1 MB → 759 KB」。
+- 只作用于新上传 / 新转出的图片，**不会回头修改 `static/images` 里已有的图片**；Pillow 或 AVIF 编码器不可用时优雅跳过，上传仍成功。
+- 新增 `tests/test_image_compress.py`（4 个用例：大图压缩+备份+去 EXIF、小图不动、GIF 跳过、小 JPEG 保留元数据），合计 114 个单测。实测 3000×2000 JPEG 从 3.26 MB 压到 0.78 MB（省 76%）。
+
 ## V3.7.0 · 栏目写作字段：数据截止、来源卡片、系列导航、数据图表与跟踪稿
 
 为经济金融、时评、量化与市场跟踪类文章准备的写作能力。**全部是可选字段，旧文章不写这些字段时渲染结果与之前一致。**
