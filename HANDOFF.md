@@ -1,5 +1,19 @@
 # HANDOFF — Edward's Notes
 
+## V4.0.1 · 独立书架页与「市场追踪」页
+
+- **书架独立成页**：新增 `/bookshelf`（中文）与 `/en/bookshelf`；首页不再渲染书架区（保留书房区 `#study` 与文章列表）。主导航「书架」改为指向 `bookshelf.html`。
+  - 书架页没有首页文章卡片，因此页面内置一份隐藏目录 `[data-shelf-catalog]`；`static/main.js` 的 `refreshShelf()` 在没有 `.post-card` 时改读它，保证「我的收藏」与续读进度仍正常。
+  - 长文页底部的「返回书架」链接由 `../index.html#bookshelf` 改为 `../bookshelf.html`。
+- **新增「市场追踪」页**：`/tracking` 与 `/en/tracking`，页面标题「市场追踪 / Market Watch」，导航新增「追踪」入口。内容来自经济与金融（`economics`）栏目：
+  - **追踪系列**：所有带 `series` 的经济类文章按系列分组，显示最新数据截止日、篇数、每期标题/日期/`as_of`，并链接到系列汇总页与文章。
+  - **研究专题**：读取 `research/topics.json`，显示专题标题、摘要、最新更新与专题页链接。
+  - 空状态有中文/英文提示；无新数据时不会报错。
+- **sitemap**：加入 bookshelf、tracking、library、topics、works 的中英文地址（共 30 条）。
+- **样式**：`static/style.css` 新增 `.tracking-page/.track-card/.track-list` 等与独立页顶部留白；桌面 1360、1024（7 项导航不换行）与手机 390 均检查过；`/tracking` 高亮「追踪」、`/bookshelf` 高亮「书架」。
+- **验证**：549 个 unittest 全过；构建 116 文件 / 50 页 / 1572 处站内引用 / 30 条 sitemap；`check_site` 通过；截图确认书架页（《晴空的叹息》7 章节目录）与追踪页（市场观察示例系列 + 专题卡片）排版正常。
+- **文章管理核对**：用无头浏览器打开 Studio「文章管理」面板，显示「已核对官网 · 48e8ddc5 · 8 篇公开」，8 篇状态均为「已上线」，无冲突提示；`management.edit_metadata` 对含 `topics/revisions/sources/as_of/series` 的示例文章执行置顶改写后，新字段仍能正确解析。**用户提到「后端文章管理也有一些冲突」但未给出具体提示，本轮未复现；如下一轮仍出现，请提供截图或提示文字。**
+
 ## V3.8–V4.0 第二轮 · Studio 接入补齐 + 金融栏目示例文章
 
 在 V3.8–V4.0 第一轮集成基础上补齐了 Studio 侧接入，并新增一篇示例文章（本轮按用户「先补齐，再上线」授权部署）。

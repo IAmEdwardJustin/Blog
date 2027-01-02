@@ -641,7 +641,9 @@ var i18n = window.JournalI18n || { dict: {}, t: function (key) { return key; }, 
     function refreshShelf(){
       const list=$("[data-saved-list]",shelf);
       list.replaceChildren();
-      for(const card of $all("a.post-card")){
+      // 书架独立页没有首页文章卡片，改读页面里的隐藏目录。
+      const cards=$all("a.post-card").length?$all("a.post-card"):$all("[data-shelf-catalog] a");
+      for(const card of cards){
         if(!recall("saved:"+card.dataset.slug))continue;
         const a=document.createElement("a");
         a.href=card.href;
@@ -652,7 +654,7 @@ var i18n = window.JournalI18n || { dict: {}, t: function (key) { return key; }, 
       const library=$("[data-my-notes]");
       if(library){
         library.querySelectorAll("a").forEach(a=>a.remove());
-        for(const card of $all("a.post-card")){
+        for(const card of cards){
           const entries=recall("marginalia:"+positionKey(card.dataset.slug,card.dataset.language));
           if(!Array.isArray(entries)||!entries.length)continue;
           const link=document.createElement("a");
@@ -777,7 +779,7 @@ var i18n = window.JournalI18n || { dict: {}, t: function (key) { return key; }, 
       const end=$(".post-end",article);
       if(end){
         const shelfLink=document.createElement("a");
-        shelfLink.href="../index.html#bookshelf";
+        shelfLink.href="../bookshelf.html";
         shelfLink.className="text-link";
         shelfLink.textContent=i18n.t("notes.shelf");
         end.append(shelfLink);

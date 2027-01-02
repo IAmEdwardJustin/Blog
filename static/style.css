@@ -4132,3 +4132,27 @@ img[role=button]{cursor:zoom-in}
 .topic-chip{display:inline-flex;align-items:center;gap:5px;padding:4px 12px;border:1px solid var(--line-strong);border-radius:999px;font:12px var(--sans);letter-spacing:.04em;color:var(--accent-deep);text-decoration:none;background:var(--paper-raised)}
 .topic-chip::before{content:"◆";font-size:8px;color:var(--accent)}
 .topic-chip:hover{border-color:var(--accent);color:var(--accent)}
+
+/* —— 独立书架页与市场追踪页 —— */
+.page-bookshelf main, .page-tracking main{padding-top:clamp(96px,11vw,132px)}
+.page-bookshelf .bookroom{margin-bottom:clamp(64px,9vw,120px)}
+.page-bookshelf .bookroom>h2{font:400 clamp(34px,5vw,56px)/1.25 var(--serif)}
+.tracking-page{width:min(calc(100% - var(--gutter) * 2),1080px);margin:0 auto clamp(64px,9vw,120px)}
+.tracking-page h1{font:400 clamp(34px,5vw,56px)/1.25 var(--serif);margin:.3rem 0 .8rem}
+.tracking-lede{color:var(--ink-soft);font:15px/1.9 var(--sans);max-width:44rem;margin:0 0 2rem}
+.tracking-section{font:600 12px var(--sans);letter-spacing:.14em;text-transform:uppercase;color:var(--ink-soft);margin:2.2rem 0 1rem}
+.tracking-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:18px}
+.track-card{padding:20px 22px;border:1px solid var(--line);border-radius:16px;background:var(--paper-raised);display:flex;flex-direction:column;gap:10px}
+.track-card header{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 12px}
+.track-card h2{margin:0;font:600 1.25rem var(--serif)}
+.track-card h2 a{color:var(--ink);text-decoration:none}
+.track-card h2 a:hover{color:var(--accent)}
+.track-card header small{color:var(--ink-faint);font:11px var(--mono)}
+.track-card p{margin:0;color:var(--ink-soft);font:14px/1.8 var(--sans)}
+.track-list{margin:0;padding-left:1.2em;display:grid;gap:6px;font-size:13px;color:var(--ink)}
+.track-list a{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+.track-list time{color:var(--ink-faint);font:11px var(--mono);margin-left:6px}
+.track-more{align-self:flex-start;font:13px var(--sans);color:var(--accent-deep);text-decoration:none}
+.track-more:hover{text-decoration:underline}
+.tracking-empty{color:var(--ink-soft);font:14px var(--sans)}
+@media(max-width:640px){.track-card{padding:16px}}

@@ -1596,6 +1596,11 @@ def base_mapping(
         "ROOT": root,
         "HOME_URL": root + "index.html",
         "SECTIONS_URL": root + "sections.html",
+        "BOOKSHELF_URL": root + "bookshelf.html",
+        "TRACKING_URL": root + "tracking.html",
+        "TRACKING_LABEL": ui("追踪", "Tracking"),
+        "BOOKSHELF_CURRENT": ' aria-current="page"' if body_class == "page-bookshelf" else "",
+        "TRACKING_CURRENT": ' aria-current="page"' if body_class == "page-tracking" else "",
         "SECTION_CURRENT": ' aria-current="page"' if body_class == "page-sections" else "",
         "BODY_CLASS": body_class,
         "CONTENT": content,
@@ -1751,20 +1756,20 @@ def study(posts):
     </section>"""
 
 
-def bookshelf(posts):
+def bookshelf(posts, root: str = ""):
     """Keep chapter links on the original article and share its comment thread."""
     books=[]
     for post in sorted(posts,key=lambda p:p.published,reverse=True):
         if post.draft or (post.reading_minutes < 15 and not {"书架","Bookshelf"}.intersection(post.tags)):
             continue
-        body,_=markdown_to_html(post.content,asset_root(""))
+        body,_=markdown_to_html(post.content,asset_root(root))
         chapters=re.findall(r'<h2\b[^>]* id="([^"]+)"[^>]*>(.*?)</h2>',body,re.S)
-        url=f"posts/{quote(post.slug)}.html"
+        url=f"{root}posts/{quote(post.slug)}.html"
         links=[]
         for i,(anchor,title) in enumerate(chapters,1):
             title=html.escape(html.unescape(re.sub("<[^>]+>","",title)))
             links.append(f'<a href="{url}#{anchor}"><small>{i:02}</small>{title}</a>')
-        cover=html.escape(article_cover(post,"") or asset_root("")+"static/images/journal-desk.jpg",quote=True)
+        cover=html.escape(article_cover(post,root) or asset_root(root)+"static/images/journal-desk.jpg",quote=True)
         title=html.escape(post.title)
         books.append(f"""
         <article class="folio" data-book="{post.slug}" data-lang="{text_language(post)}">
@@ -1795,11 +1800,107 @@ def bookshelf(posts):
     </section>"""
 
 
+def shelf_catalog(posts, root: str = "") -> str:
+    """书架独立页没有首页卡片，这里放一份隐藏目录供 main.js 显示「我的收藏」。"""
+
+    rows = []
+    for post in posts:
+        if post.draft:
+            continue
+        rows.append(
+            f'<a data-slug="{html.escape(post.slug, quote=True)}" data-language="{text_language(post)}" '
+            f'href="{root}posts/{quote(post.slug)}.html"><span class="card-title">{html.escape(post.title)}</span></a>'
+        )
+    return '<div data-shelf-catalog hidden>' + "".join(rows) + "</div>"
+
+
+def render_bookshelf_page(posts) -> str:
+    content = bookshelf(posts, "") + shelf_catalog(posts, "")
+    return render_simple_page(
+        content,
+        page_title=f"{ui('书架','Bookshelf')} · {SITE_NAME}",
+        description=ui("长篇与连载作品的书架，带章节目录与续读进度。", "Long reads with chapter lists and reading progress."),
+        body_class="page-bookshelf", route="bookshelf.html", root="")
+
+
+def tracking_markup(posts, root: str = "") -> str:
+    """市场追踪页：经济与金融栏目的系列、专题与最新数据截止日。"""
+
+    visible = [p for p in posts if not p.draft]
+    econ = [p for p in visible if p.section == "economics"]
+    series_names: list[str] = []
+    for post in sorted(econ, key=lambda p: p.published, reverse=True):
+        if post.series and post.series not in series_names:
+            series_names.append(post.series)
+    cards = []
+    for name in series_names:
+        members = sorted([p for p in econ if p.series == name],
+                         key=lambda p: (p.series_order or 10**6, p.published, p.title))
+        latest = max(members, key=lambda p: p.published)
+        slug = sanitize_slug(name) or "series"
+        badge = f'<span class="as-of">最新数据截至 {html.escape(latest.as_of)}</span>' if latest.as_of else ""
+        rows = "".join(
+            f'<li><a href="{root}posts/{quote(p.slug)}.html">{html.escape(p.title)}</a>'
+            f' <time datetime="{p.date_iso}">{p.date_iso}</time>'
+            + (f' <span class="as-of">数据截至 {html.escape(p.as_of)}</span>' if p.as_of else "")
+            + "</li>"
+            for p in members
+        )
+        cards.append(
+            f'<article class="track-card" data-series="{html.escape(name, quote=True)}">'
+            f'<header><h2><a href="{root}series/{slug}.html">{html.escape(name)}</a></h2>{badge}'
+            f'<small>共 {len(members)} 篇</small></header>'
+            f'<p>{html.escape(latest.summary)}</p><ol class="track-list">{rows}</ol>'
+            f'<a class="track-more" href="{root}series/{slug}.html">查看系列汇总 ↗</a></article>'
+        )
+    topic_cards = []
+    try:
+        topics = research.load_topics(BASE_DIR)
+    except research.ResearchError:
+        topics = []
+    for topic in topics:
+        tid = sanitize_slug(str(topic.get("id") or ""))
+        if not tid:
+            continue
+        title = (topic.get("title_en") if en() and topic.get("title_en") else topic.get("title")) or tid
+        summary = (topic.get("summary_en") if en() and topic.get("summary_en") else topic.get("summary")) or topic.get("description") or ""
+        updates = topic.get("updates") or []
+        latest_update = ""
+        if isinstance(updates, list) and updates:
+            last = updates[-1]
+            latest_update = (last.get("note") or last.get("date") or "") if isinstance(last, dict) else str(last)
+        topic_cards.append(
+            f'<article class="track-card track-topic" data-topic="{tid}">'
+            f'<header><h2><a href="{root}topics/{tid}.html">{html.escape(str(title))}</a></h2>'
+            + (f"<small>{html.escape(str(latest_update))}</small>" if latest_update else "")
+            + f'</header><p>{html.escape(str(summary))}</p>'
+            f'<a class="track-more" href="{root}topics/{tid}.html">进入专题 ↗</a></article>'
+        )
+    empty = "" if cards or topic_cards else f'<p class="tracking-empty">{ui("暂无追踪中的系列或专题。","No tracked series or topics yet.")}</p>'
+    return (
+        f'<section class="tracking-page" id="tracking" aria-labelledby="tracking-title">'
+        f'<p class="eyebrow">MARKET WATCH</p><h1 id="tracking-title">{ui("市场追踪","Market Watch")}</h1>'
+        f'<p class="tracking-lede">{ui("把经济与金融栏目里的连续观察、专题与数据截止日集中在一处。","Follow ongoing market notes, topics and their data cut-off dates in one place.")}</p>'
+        + (f'<h2 class="tracking-section">{ui("追踪系列","Tracked series")}</h2><div class="tracking-grid">{"".join(cards)}</div>' if cards else "")
+        + (f'<h2 class="tracking-section">{ui("研究专题","Research topics")}</h2><div class="tracking-grid">{"".join(topic_cards)}</div>' if topic_cards else "")
+        + empty + "</section>"
+    )
+
+
+def render_tracking_page(posts) -> str:
+    return render_simple_page(
+        tracking_markup(posts, ""),
+        page_title=f"{ui('市场追踪','Market Watch')} · {SITE_NAME}",
+        description=ui("经济与金融栏目的追踪系列、研究专题与最新数据截止日。", "Tracked series, research topics and latest data cut-offs."),
+        body_class="page-tracking", route="tracking.html", root="")
+
+
 def render_index(posts: list[Post], search_file: str = "") -> str:
     root = ""
     content = apply_tokens(read_template("index.html"), {
         "LIBRARY": home_library(posts),
-        "BOOKSHELF": bookshelf(posts)+study(posts),
+        # 书架已独立成 /bookshelf 页；首页保留书房区与文章列表。
+        "BOOKSHELF": study(posts),
         "WRITING": render_writing(posts, root, ui("文章手记","Latest writing"), search_file),
         "ART": asset_root(root) + "static/images/",
         "HERO_PICTURE": picture_markup(
@@ -2209,6 +2310,9 @@ def build_site(include_drafts: bool = False) -> BuildResult:
                     css_tag + library.library_page(hub_root, posts=edition) + js_tag,
                     page_title=f"书房 · {SITE_NAME}", description="收藏、摘录、批注与阅读进度",
                     body_class="page-library", route="library.html", root=hub_root))
+                # 独立书架页与市场追踪页（与同语言 index.html 同级）
+                _write(folder / "bookshelf.html", render_bookshelf_page(edition))
+                _write(folder / "tracking.html", render_tracking_page(edition))
 
         # Do not distribute uploads belonging only to drafts.
         public_html = "\n".join(p.read_text("utf8") for p in temp_dir.rglob("*.html"))
@@ -2285,6 +2389,13 @@ def build_site(include_drafts: bool = False) -> BuildResult:
             sitemap_urls.append(site_url + "/sections")
             sitemap_urls.extend(f"{site_url}/sections/{key}" for key in SECTIONS
                                 if any(p.section == key for p in posts))
+            sitemap_urls.extend([f"{site_url}/bookshelf", f"{site_url}/tracking", f"{site_url}/library"])
+            sitemap_urls.extend(
+                f"{site_url}/topics/{sanitize_slug(str(topic.get('id') or ''))}"
+                for topic in topics if sanitize_slug(str(topic.get("id") or "")))
+            sitemap_urls.extend(
+                f"{site_url}/works/{sanitize_slug(str(work.get('id') or ''))}"
+                for work in works if sanitize_slug(str(work.get("id") or "")))
             sitemap_urls += [site_url + "/en" + url[len(site_url):] for url in sitemap_urls
                              if "/posts/" not in url]
             sitemap_urls.extend(f"{site_url}/en/posts/{quote(post.slug)}" for post in posts if post.content_en)
