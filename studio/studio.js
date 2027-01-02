@@ -730,7 +730,7 @@
       var tags = Array.isArray(post.tags) ? post.tags : [];
       var tagText = tags.length
         ? tags.slice(0, 2).map(function (tag) { return "#" + tag; }).join("  ")
-        : "未添加标签";
+        : "";
       meta.appendChild(node("span", "post-item-tags", tagText));
       meta.appendChild(
         node("span", "post-item-words", formatNumber(post.word_count) + " 字")

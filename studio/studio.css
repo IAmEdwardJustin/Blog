@@ -2645,9 +2645,10 @@ mjx-assistive-mml {position:absolute!important;clip-path:inset(50%)!important;cl
 .pin-tag {font:11px var(--sans);padding:2px 5px;margin-right:6px;border-radius:4px;color:#ffbf9e;background:#e7997524;vertical-align:middle}
 .state-tabs {gap:3px}
 .state-tabs button {padding-inline:7px}
-.writing-tools {display:flex;gap:6px;padding:7px 16px;border-bottom:1px solid var(--line);background:var(--surface);align-items:center;overflow:auto;flex:none}
+.writing-tools {display:flex;flex-wrap:wrap;gap:6px;row-gap:2px;padding:7px 16px;border-bottom:1px solid var(--line);background:var(--surface);align-items:center;overflow:visible;flex:none}
+.tools-sep {flex:none;align-self:stretch;width:1px;margin:3px 5px;background:var(--line)}
 .outline-label {display:flex;align-items:center;gap:10px;font:13px var(--sans);color:var(--ink-soft);white-space:nowrap}
-.outline-label select {width:clamp(145px,20vw,270px);background:var(--surface-2);color:var(--ink);border:1px solid var(--line);text-overflow:ellipsis}
+.outline-label select {width:clamp(120px,15vw,200px);background:var(--surface-2);color:var(--ink);border:1px solid var(--line);text-overflow:ellipsis}
 .writing-tools button:hover,.pin-choice:hover {background:var(--surface-2);color:var(--accent)}
 .writing-tools [data-focus-mode] {margin-left:auto;border:1px solid var(--line)}
 .snippet-grid {display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:18px}
@@ -2775,3 +2776,11 @@ mjx-assistive-mml {position:absolute!important;clip-path:inset(50%)!important;cl
 .activity-calendar [data-active=many]{background:var(--moss);color:white}
 @media(max-width:530px){.activity-calendar{grid-template-columns:repeat(7,1fr)}}
 @media(max-width:720px){#parallel main{grid-template-columns:1fr}#parallel textarea{height:28vh}}
+
+/* 预览页脚原本重复显示正文字数（与编辑器底部计量是同一组数字），
+   还把「共享 style.css」这类工程说明摆给写作者看。只保留一处渲染来源。 */
+.preview-pane .pane-foot [data-preview-meta],
+.preview-pane .pane-foot .preview-theme-note {display:none}
+
+/* 文章列表：没有标签时留空，不再显示「未添加标签」占位。 */
+.post-item-tags:empty {display:none}
