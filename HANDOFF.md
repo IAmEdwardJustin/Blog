@@ -2,7 +2,7 @@
 
 ## V4.3 · 创作平台定型版
 
-> 基线：V4.2 稳定版 `0c3bd0c`（CI 已通过）。本轮在本地分支 `v4.3` 完成并通过全量验收；**真实 Glade 仅本地隔离验收，不公开、不进入正式 `works.json`/`static/`/dist**。上线状态与最终提交号以文首记录及外部主交接为准；部署授权仅在本轮全量验收通过后使用。
+> 基线：V4.2 稳定版 `0c3bd0c`（CI 已通过）。本轮在本地分支 `v4.3` 完成并通过全量验收，**已合并 `main`、推送并部署上线：上线代码提交 `97adf9f`（功能提交 `21e7d1b`；CI 诊断 `27a3445`；Linux 符号链接修复 `97adf9f`）**；**真实 Glade 仅本地隔离验收，不公开、不进入正式 `works.json`/`static/`/dist**。部署后文档提交与最终 HEAD 见外部主交接及 Git 历史。
 
 ### 分工与交付
 
@@ -21,7 +21,7 @@
 - 真实 Glade（临时副本、无头 Edge，`tests/test_v43_browser.py` 2 项 OK，约 98s）：源文件 SHA-256 前后一致；预检 0 error/0 warn；入口 6.66 MB、11 段音频（最大 18.22 MB）、总量 27.62 MB；音频 `duration=476.979688`、点击播放后 `currentTime` 前进、跳到 60s 后跟谱小节变化；真实点击“循环播放”提交按钮后 `repeat=[1,4]`、越过 5 小节边界回绕到第 1 小节；点击“听华彩”后 `currentTime≈startBar(173)`、标题“华彩 · 右手下行”；沙箱内 `localStorage`/`document.cookie` 均 `SecurityError`；无外部网络请求（CDP 仅 127.0.0.1/blob/data）。Studio 创作中心七页签、390px 无横向溢出、Esc 关闭且焦点归还触发按钮、无外部请求。
 - 独立 QA acceptance 11 项（约 105s）通过：文章全流程/不自动 commit、研究报告（图表+回测+公式+参考文献）、真实 Glade 导入→平台发布→构建→升级（少选音频）→回滚、摄影合集去重/压缩去 EXIF/显式公开/发布、双语作品与草稿更新/回滚、完整备份/校验/新目录恢复/冲突/篡改拒绝、本地排期（到期发布/变更暂停/不 push）、交互与非交互作品回滚、作品集页签改交互元数据发布不丢改动。
 - 构建与检查：`build.py` → 122 文件 / 52 页 / 1772 处站内引用 / 32 条 sitemap；`check_site.py dist` 通过；`check_public_assets.py dist` 0 error / 0 warn；`audit_performance.py dist` 提示“无”；`check_i18n` 163 条双语；18 个 JS `node --check` 通过；Python `py_compile` 新模块与 `build.py`/`studio.py` 通过；无 PyYAML 回退 15 项（8 skip、7 文本断言通过、无 FAIL/ERROR）。
-- 待上线后回填：GitHub Actions CI、官网 `/studio-version.txt` 与 `tools/check_live.py` 结果。
+- 上线核验：`main` 推送后 GitHub Actions run #21（id `53271652398`，提交 `97adf9f`）**success**；Cloudflare Pages `/studio-version.txt` = `97adf9f7ceb3081f125777e5983df617c85b47cb`；`tools/check_live.py --base https://edwardjustin.com --sha 97adf9f…` → **81/81 通过**（含 `/works`、`/en/works` 与 sitemap）。首次 Linux CI 暴露“恢复到符号链接目标未拒绝”的真实安全缺陷（Windows 无权限跳过），已修复并重跑通过；失败诊断步骤保留用于后续 CI 失败时输出可读注释。
 
 ### 仍存在的限制（V4.3）
 
