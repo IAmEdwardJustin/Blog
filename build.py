@@ -1684,8 +1684,6 @@ def render_sections(posts: list[Post], key: str = "", search_file: str = "") -> 
             "photography":(ui("摄影画廊","Photo gallery"),ui("按相册浏览 · 点击照片放大","Browse albums · Select a photograph to enlarge")),
             "math":(ui("数学手记","Mathematical notes"),ui("定义、证明与竞赛题解","Definitions, proofs and problems"))}[key]
         pieces=[]
-        if key=="math":
-            pieces.append('<pre><code class="language-plot">range: -6 6 -3.5 3.5\na: 1\na*sin(x)\ncos(x)</code></pre>')
         for post in groups[key]:
             root_prefix=asset_root(root)
             rendered=markdown_to_html(post.content,root_prefix)[0]

@@ -1,5 +1,11 @@
 # HANDOFF — Edward's Notes
 
+## V4.0.3 · 移除数学栏目页的示例函数图像
+
+- 删除 `build.py` 的 `render_sections()` 中为 `math` 栏目页硬编码追加的示例 `~~~plot`（`a*sin(x)` 与 `cos(x)`）。数学栏目页不再渲染「函数图像」演示卡片，也不再加载 `plot.js`。
+- 文章正文里的 `~~~plot` 函数图能力保留（`static/plot.js`、Studio 的函数绘图/数学试卷均未改动）。
+- 验证：中英文 `/sections/math` 均无 `language-plot` / `function-plot` / `plot.js` / `a*sin`；构建 116 文件 / 50 页 / 1570 处引用通过；549 项单测通过。
+
 ## V4.0.2 · 发布确认合并为一层
 
 - 问题：单篇「发布到网站」会先弹「发布前预览」窗口，点「继续发布」后又弹一个确认框，一次操作连续出现两层窗口。
