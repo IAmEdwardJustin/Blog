@@ -475,6 +475,9 @@ function createArticleManager({api,formatError,onEdit,onChange,columns,target}) 
       if(slug&&!p) throw new Error("该文章已变更，请刷新列表。");
       setBusy(false);
       if(p) removing?ask("delete",[p]):options(p);
+      else if (panel.open && window.matchMedia && window.matchMedia("(pointer: fine)").matches) {
+        query.focus({preventScroll:true});
+      }
       verify(id);
     } catch(e) {notice(formatError(e),"error");}
     finally {setBusy(false);}

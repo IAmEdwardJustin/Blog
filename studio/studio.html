@@ -79,8 +79,8 @@
           <button type="button" data-import title="导入 Word、Markdown 或 TXT">↑ 导入文章</button>
           <button type="button" data-translation-progress title="查看每篇文章的中英翻译状态">翻译进度</button>
         </div>
-        <button class="console-open" type="button" data-private>私稿室 · Word 导入</button>
-        <button class="console-open" type="button" data-console>站点管理 · 留言与备份</button>
+        <button class="console-open" type="button" data-private><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h6l2 2h8v11H4z M8 13h8 M8 16h5"/></svg>私稿室 · Word 导入</button>
+        <button class="console-open" type="button" data-console><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 17h16 M9 4v6 M15 14v6"/></svg>站点管理 · 留言与备份</button>
         <input type="file" data-import-file accept=".md,.markdown,.txt,.docx" hidden>
       </div>
 
@@ -198,6 +198,13 @@
 
       <section class="editor-shell" data-editor-shell hidden>
         <div class="document-head">
+          <svg class="paper-hills" viewBox="0 0 480 152" aria-hidden="true" fill="currentColor">
+            <circle cx="331" cy="49" r="22" fill="var(--accent)" opacity=".46"/>
+            <path opacity=".12" d="M0 143L88 113 124 116 206 73 240 81 280 53 337 84 371 73 411 37 435 51 480 28V152H0Z"/>
+            <path opacity=".15" d="M55 152L148 121 184 128 228 108 263 112 305 89 345 100 410 68 439 76 480 48V152Z"/>
+            <path opacity=".22" d="M153 152Q234 137 279 125T361 121L389 108 410 111 480 85V152Z"/>
+            <path d="M232 44q6 0 9 5 3-6 11-7m-44 16q4-1 7 3 3-5 8-5" fill="none" stroke="currentColor" opacity=".65" stroke-width="1.4"/>
+          </svg>
           <div class="publish-result" data-publish-result role="status" hidden>
             <span data-publish-text></span><a data-publish-link hidden target="_blank" rel="noopener">查看文章 ↗</a>
             <button type="button" data-dismiss-publish aria-label="关闭发布结果">×</button>
@@ -324,23 +331,36 @@
         </div>
 
         <div class="writing-tools">
-          <button type="button" data-graph>函数绘图</button>
-          <button type="button" data-paper>数学试卷</button>
-          <button type="button" data-chart-tool title="把本机 CSV 的选定列转成内联图表">数据图表</button>
-          <button type="button" data-parallel>双语 · 查找替换</button>
-          <button type="button" data-translation-progress title="查看每篇文章的中英翻译状态">翻译进度</button>
-          <button type="button" data-snippets title="插入模板（Ctrl + /）">插入模板</button>
-          <button type="button" data-digest title="从当前语言的正文提取一段摘要">提取摘要</button>
-          <span class="tools-sep" aria-hidden="true"></span>
+          <details class="tool-group" name="studio-tools">
+            <summary>插入</summary>
+            <div class="tool-options">
+              <button type="button" data-snippets title="插入模板（Ctrl + /）">插入模板</button>
+              <button type="button" data-graph>函数绘图</button>
+              <button type="button" data-paper>数学试卷</button>
+              <button type="button" data-chart-tool title="把本机 CSV 的选定列转成内联图表">数据图表</button>
+            </div>
+          </details>
+          <details class="tool-group" name="studio-tools">
+            <summary>编辑</summary>
+            <div class="tool-options">
+              <button type="button" data-parallel>双语 · 查找替换</button>
+              <button type="button" data-translation-progress title="查看每篇文章的中英翻译状态">翻译进度</button>
+              <button type="button" data-digest title="从当前语言的正文提取一段摘要">提取摘要</button>
+              <button type="button" data-desk>写作工具</button>
+              <button type="button" data-tracking-next title="以当前文章为上期，新建一篇同系列跟踪稿">跟踪稿</button>
+            </div>
+          </details>
+          <details class="tool-group" name="studio-tools">
+            <summary>发布与导出</summary>
+            <div class="tool-options">
+              <button type="button" data-diff>发布对比</button>
+              <button type="button" data-plan>定时发布</button>
+              <button type="button" data-export-book>导出 EPUB</button>
+              <button type="button" data-export-tool title="导出当前文章为 Markdown、打印 HTML 或 EPUB">导出</button>
+            </div>
+          </details>
           <label class="outline-label"><span>大纲</span><select data-outline aria-label="跳转到文章标题"></select></label>
           <button type="button" data-follow aria-pressed="true" title="光标移动到不同章节时，预览跟随">联动预览</button>
-          <button type="button" data-diff>发布对比</button>
-          <span class="tools-sep" aria-hidden="true"></span>
-          <button type="button" data-export-book>导出 EPUB</button>
-          <button type="button" data-export-tool title="导出当前文章为 Markdown、打印 HTML 或 EPUB">导出</button>
-          <button type="button" data-plan>定时发布</button>
-          <button type="button" data-desk>写作工具</button>
-          <button type="button" data-tracking-next title="以当前文章为上期，新建一篇同系列跟踪稿">跟踪稿</button>
           <button type="button" data-focus-mode aria-pressed="false" title="专注写作（Ctrl + Shift + F）">专注写作</button>
         </div>
         <div class="split-view" data-split-view data-view="split">

@@ -326,7 +326,25 @@ function initBooks({api,formatError,collectPayload,loadPosts,openPost,state,toas
   const capture=()=>{draft["title"+lang]=title.value;draft["content"+lang]=content.value;};
   const meta=document.createElement("nav");
   meta.innerHTML='<input placeholder="文件夹" maxlength="60"><input placeholder="标签，用逗号分隔" maxlength="200"><label><input type="checkbox"> 星标</label><select aria-label="排序"><option>最近更新</option><option>标题排序</option><option>星标优先</option><option>文件夹</option></select><button type="button">移入回收站</button><button type="button">回收站</button>';
-  meta.className="private-meta";nav.after(meta);
+  meta.className="private-meta";
+  meta.querySelectorAll("input[placeholder]").forEach(input=>{
+    input.setAttribute("aria-label",input.placeholder);
+  });
+  const organize=document.createElement("button");
+  organize.type="button";
+  organize.textContent="整理与回收站";
+  organize.setAttribute("aria-controls","private-organization");
+  const organization=document.createElement("div");
+  organization.id="private-organization";
+  function showOrganization(open){
+    organization.hidden=!open;
+    organize.setAttribute("aria-expanded",String(open));
+  }
+  organize.onclick=()=>showOrganization(organization.hidden);
+  nav.append(organize);
+  nav.after(organization);
+  organization.append(meta);
+  showOrganization(false);
   const [folder,labels,star,sort,remove,bin]=meta.querySelectorAll("input,select,button");
   const binList=document.createElement("div");meta.after(binList);
   for(const input of [folder,labels,star])input.oninput=()=>{
@@ -409,7 +427,7 @@ function initBooks({api,formatError,collectPayload,loadPosts,openPost,state,toas
   for(const b of box.querySelectorAll("[data-lang]"))b.onclick=()=>{capture();lang=b.dataset.lang;display();};
   function close(){
     if(busy||dirty&&!confirm("尚有未保存的私稿内容，确定放弃？"))return;
-    reset();binList.replaceChildren();clearSearch();box.close();
+    reset();showOrganization(false);binList.replaceChildren();clearSearch();box.close();
   }
   box.oncancel=e=>{e.preventDefault();close();};
   $("[data-private-close]").onclick=close;

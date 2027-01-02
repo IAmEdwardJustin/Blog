@@ -3466,7 +3466,28 @@
     });
   }
 
+  function setupWritingMenus() {
+    const toolbar = document.querySelector(".writing-tools");
+    if (!toolbar) return;
+    function closeOutside(event) {
+      const group = toolbar.querySelector(".tool-group[open]");
+      if (group && (!group.contains(event.target) || (event.type === "click" && event.target.closest("button")))) {
+        group.open = false;
+      }
+    }
+    document.addEventListener("click", closeOutside);
+    document.addEventListener("focusin", closeOutside);
+    toolbar.addEventListener("keydown", event => {
+      const group = toolbar.querySelector(".tool-group[open]");
+      if (event.key !== "Escape" || !group) return;
+      event.stopPropagation();
+      group.open = false;
+      group.querySelector("summary").focus();
+    });
+  }
+
   async function init() {
+    setupWritingMenus();
     setTheme(els.root.getAttribute("data-theme") || "light", {
       persist: false,
       refresh: false,

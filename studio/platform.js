@@ -1229,6 +1229,9 @@
         tab.setAttribute("aria-selected", on ? "true" : "false");
         tab.tabIndex = on ? 0 : -1;
         tab.classList.toggle("is-active", on);
+        if (on && tab.scrollIntoView && hub.open) {
+          tab.scrollIntoView({block: "nearest", inline: "nearest"});
+        }
         if (on && opts.focus) { try { tab.focus(); } catch (error) { /* 忽略 */ } }
       });
       Array.prototype.forEach.call(hub.querySelectorAll("[data-pf-panel]"), function (panel) {
