@@ -166,6 +166,8 @@ def files_for(post):
         if file.suffix.lower() not in {".jpg", ".jpeg", ".gif", ".png", ".webp"}:
             raise PublishError("自动发布仅支持新增的 PNG、JPEG、GIF 和 WebP 图片。")
         paths.append(name)
+        from workbench import verified
+        paths.extend(verified(BASE,file))
     # Only include rendered attachments, never examples inside code fences.
     rendered = body + (build.markdown_to_html(post.content_en, "../")[0] if post.content_en else "")
     media = set(re.findall(r'<a href="\.\./static/media/(asset-[a-f0-9]{24}\.(?:mp3|pdf|mid|musicxml))" download>',rendered))
@@ -178,7 +180,7 @@ def files_for(post):
             paths.append(path)
         elif git("diff","--name-only","HEAD","--",path):
             raise PublishError("已发布附件有变化，请另存新文件")
-    return paths
+    return list(dict.fromkeys(paths))
 
 
 def _page_rows(post):

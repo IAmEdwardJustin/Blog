@@ -324,7 +324,36 @@ function initBooks({api,formatError,collectPayload,loadPosts,openPost,state,toas
     if(first)first.click();
   };
   const capture=()=>{draft["title"+lang]=title.value;draft["content"+lang]=content.value;};
+  const meta=document.createElement("nav");
+  meta.innerHTML='<input placeholder="文件夹" maxlength="60"><input placeholder="标签，用逗号分隔" maxlength="200"><label><input type="checkbox"> 星标</label><select aria-label="排序"><option>最近更新</option><option>标题排序</option><option>星标优先</option><option>文件夹</option></select><button type="button">移入回收站</button><button type="button">回收站</button>';
+  meta.className="private-meta";nav.after(meta);
+  const [folder,labels,star,sort,remove,bin]=meta.querySelectorAll("input,select,button");
+  const binList=document.createElement("div");meta.after(binList);
+  for(const input of [folder,labels,star])input.oninput=()=>{
+    Object.assign(draft,{folder:folder.value,labels:labels.value,star:star.checked});changed();
+  };
+  sort.onchange=()=>refresh().catch(report);
+  remove.onclick=()=>run(async()=>{
+    if(!draft.id||dirty)throw Error("请先保存当前私稿");
+    if(!confirm("移入本机私稿回收站？普通稿与官网不受影响。"))return;
+    await request("trash",{id:draft.id,version:draft.version,confirm:true});
+    reset();clearSearch();await refresh();
+  });
+  bin.onclick=()=>run(async()=>{
+    if(binList.childElementCount){binList.replaceChildren();return;}
+    const {items}=await request("bin");
+    if(!items.length){status.textContent="私稿回收站为空";return;}
+    for(const item of items){
+      const b=document.createElement("button");b.type="button";b.textContent="恢复 · "+item.title;
+      b.onclick=()=>run(async()=>{
+        await request("recover",{id:item.id,version:item.version,confirm:true});
+        await refresh();b.remove();status.textContent="已恢复至私稿列表";
+      });
+      binList.append(b);
+    }
+  });
   function display(){
+    folder.value=draft.folder||"";labels.value=draft.labels||"";star.checked=!!draft.star;
     title.value=draft["title"+lang]||"";
     content.value=draft["content"+lang]||"";
     for(const b of box.querySelectorAll("[data-lang]"))b.setAttribute("aria-pressed",String(b.dataset.lang===lang));
@@ -348,7 +377,10 @@ function initBooks({api,formatError,collectPayload,loadPosts,openPost,state,toas
     applyCryptoLabels();
     const result=await request("list");
     select.replaceChildren(new Option("＋ 新建私稿",""));
-    for(const item of result.items)select.add(new Option(item.title||"English · "+item.id.slice(0,6),item.id));
+    if(sort.selectedIndex===1)result.items.sort((a,b)=>a.title.localeCompare(b.title));
+    if(sort.selectedIndex===2)result.items.sort((a,b)=>Number(b.star)-Number(a.star));
+    if(sort.selectedIndex===3)result.items.sort((a,b)=>a.folder.localeCompare(b.folder));
+    for(const item of result.items)select.add(new Option((item.star?"★ ":"")+(item.folder?"["+item.folder+"] ":"")+item.title+(item.tags?" · "+item.tags:""),item.id));
     select.value=draft.id||"";
     $("details p").textContent="普通草稿 "+result.drafts.length+" 篇，未移动。"+result.drafts.join(" · ");
   }
@@ -377,7 +409,7 @@ function initBooks({api,formatError,collectPayload,loadPosts,openPost,state,toas
   for(const b of box.querySelectorAll("[data-lang]"))b.onclick=()=>{capture();lang=b.dataset.lang;display();};
   function close(){
     if(busy||dirty&&!confirm("尚有未保存的私稿内容，确定放弃？"))return;
-    reset();box.close();
+    reset();binList.replaceChildren();clearSearch();box.close();
   }
   box.oncancel=e=>{e.preventDefault();close();};
   $("[data-private-close]").onclick=close;

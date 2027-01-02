@@ -3,6 +3,21 @@ window.JournalI18n = (function () {
   "use strict";
 
   var DICT = {
+    "notes.shelf": { zh: "返回书架 ↗", en: "Back to bookshelf ↗" },
+    "notes.title": { zh: "读书笔记", en: "Notebook" },
+    "notes.full": { zh: "浏览器存储不可用，请先复制笔记。", en: "Local storage unavailable." },
+    "notes.hint": { zh: "选中正文可摘录，阅读设置中可添加书签。仅保存在当前浏览器。", en: "Select text to quote, or bookmark from reading options. Saved in this browser only." },
+    "notes.goto": { zh: "回到原文", en: "Go to passage" },
+    "notes.moved": { zh: "原文已变化", en: "Text changed" },
+    "notes.edit": { zh: "编辑批注", en: "Edit" },
+    "notes.memo": { zh: "添加批注（可留空，最多 2000 字）", en: "Add a note (optional, 2000 characters max)" },
+    "notes.delete": { zh: "移除", en: "Remove" },
+    "notes.confirm": { zh: "从此浏览器移除这条记录？", en: "Remove this entry from this browser?" },
+    "notes.place": { zh: "在此处加书签", en: "Bookmark here" },
+    "notes.clip": { zh: "＋ 摘录选中文字", en: "＋ Save quotation" },
+    "notes.foot": { zh: "脚注", en: "Footnote" },
+    "notes.formula": { zh: "公式", en: "Formula" },
+    "notes.copy": { zh: "复制 LaTeX", en: "Copy LaTeX" },
     /* 主题切换 */
     "theme.switchToLight": { zh: "切换到浅色主题", en: "Switch to light mode" },
     "theme.switchToDark": { zh: "切换到深色主题", en: "Switch to dark mode" },

@@ -1701,6 +1701,7 @@
         method: "POST",
         body: { filename: file.name, data: dataUrl },
       });
+      if(data.variants?.length)toast("图片优化完成","已生成 "+data.variants.length+" 个响应式文件","success");
       return data;
     } catch (error) {
       toast("图片上传失败", formatError(error), "error");
@@ -2097,7 +2098,14 @@
 
 
   const books=initBooks({api,formatError,collectPayload,loadPosts,openPost,state,toast});
-  initConsole({api,formatError,state});
+  initConsole({api,formatError,state,openPost,closeSidebar});
+  setupWorkbench({api,state,formatError,toast,collectPayload,savePost,
+    apply(pair){
+      editions=pair;
+      selectEdition(edition);
+      notifyEditorChanged();
+    }
+  });
   const desk = initDesk({api,els,state,collectPayload,savePost,formatError,insertBlock,notifyEditorChanged,
     uploadImage,target:()=>target,restore(p){
       fillForm(normalizePost({...p,slug:currentSlug(),date:els.dateInput.value,draft:true}));

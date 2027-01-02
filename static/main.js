@@ -30,7 +30,7 @@ var i18n = window.JournalI18n || { dict: {}, t: function (key) { return key; }, 
   if (switcher) {
     function updateLanguageLink() {
       if (document.body.classList.contains("page-error")) return;
-      switcher.hash = ["#writing", "#about", "#comments", "#bookshelf", "#archive"].includes(location.hash) ? location.hash : "";
+      switcher.hash = ["#writing", "#about", "#comments", "#bookshelf", "#archive", "#study"].includes(location.hash) ? location.hash : "";
     }
     window.addEventListener("hashchange", updateLanguageLink);
     updateLanguageLink();
@@ -629,6 +629,18 @@ var i18n = window.JournalI18n || { dict: {}, t: function (key) { return key; }, 
         list.append(a);
       }
       $(".my-shelf",shelf).hidden=!list.childElementCount;
+      const library=$("[data-my-notes]");
+      if(library){
+        library.querySelectorAll("a").forEach(a=>a.remove());
+        for(const card of $all("a.post-card")){
+          const entries=recall("marginalia:"+positionKey(card.dataset.slug,card.dataset.language));
+          if(!Array.isArray(entries)||!entries.length)continue;
+          const link=document.createElement("a");
+          link.textContent=$(".card-title",card).textContent+" · "+entries.length;
+          link.href=card.href+"#notebook";library.append(link);
+        }
+        library.hidden=!library.querySelector("a");
+      }
       for(const book of $all("[data-book]",shelf)){
         const saved=recall(positionKey(book.dataset.book,book.dataset.lang));
         const link=$("[data-book-resume]",book);
@@ -740,6 +752,17 @@ var i18n = window.JournalI18n || { dict: {}, t: function (key) { return key; }, 
       }
     }
     const chapters=headings.filter(h=>h.tagName==="H2" && blocks.includes(h));
+    if(Number(article.dataset.minutes)>=15 && chapters.length>1){
+      article.classList.add("bound-volume");
+      const end=$(".post-end",article);
+      if(end){
+        const shelfLink=document.createElement("a");
+        shelfLink.href="../index.html#bookshelf";
+        shelfLink.className="text-link";
+        shelfLink.textContent=i18n.t("notes.shelf");
+        end.append(shelfLink);
+      }
+    }
     const initialChapter=chapters.find(h=>"#"+encodeURIComponent(h.id)===location.hash);
     if(initialChapter)window.addEventListener("load",()=>{
       if(location.hash==="#"+encodeURIComponent(initialChapter.id))
@@ -814,6 +837,116 @@ var i18n = window.JournalI18n || { dict: {}, t: function (key) { return key; }, 
       const delta = (point?.fraction || 0) * r.height;
       window.scrollBy({top:r.top + delta - offset,behavior:smooth && !reduceMotion ? "smooth" : "instant"});
     }
+    // Annotations are scoped to the article and its actual language, not the UI.
+    const localKey="marginalia:"+key;
+    const notebook=document.createElement("dialog");
+    notebook.className="reader-dialog notebook";
+    document.body.append(notebook);
+    const button=(parent,text,fn)=>{
+      const b=document.createElement("button");b.type="button";b.textContent=text;b.onclick=fn;parent.append(b);return b;
+    };
+    function notes(){
+      const saved=recall(localKey);
+      return Array.isArray(saved)?saved:[];
+    }
+    function persist(items){
+      try{localStorage.setItem(localKey,JSON.stringify(items));return true;}
+      catch{alert(i18n.t("notes.full"));return false;}
+    }
+    function passage(item){
+      const text=b=>b?.textContent.trim().slice(0,72);
+      const original=blocks[item.index];
+      return text(original)===item.lead?original:blocks.find(b=>text(b)===item.lead);
+    }
+    function showNotes(){
+      notebook.replaceChildren();
+      const top=document.createElement("header"),title=document.createElement("strong");
+      title.textContent=i18n.t("notes.title")+" · "+notes().length;
+      notebook.append(top);top.append(title);button(top,"×",()=>notebook.close()).setAttribute("aria-label",labels.close);
+      const hint=document.createElement("p");hint.textContent=i18n.t("notes.hint");notebook.append(hint);
+      for(const item of notes()){
+        const row=document.createElement("article"),q=document.createElement("blockquote"),p=document.createElement("p");
+        q.textContent=item.quote||item.lead;p.textContent=item.comment;
+        notebook.append(row);row.append(q,p);
+        const block=passage(item);
+        button(row,block?i18n.t("notes.goto"):i18n.t("notes.moved"),()=>{
+          notebook.close();goTo({index:blocks.indexOf(block),fraction:item.fraction},false);
+          block.classList.add("noted");setTimeout(()=>block.classList.remove("noted"),2000);
+        }).disabled=!block;
+        button(row,i18n.t("notes.edit"),()=>{
+          const value=prompt(i18n.t("notes.memo"),item.comment);
+          if(value!==null&&persist(notes().map(n=>n.id===item.id?{...n,comment:value.slice(0,2000)}:n)))showNotes();
+        });
+        button(row,i18n.t("notes.delete"),()=>{
+          if(confirm(i18n.t("notes.confirm"))&&persist(notes().filter(n=>n.id!==item.id)))showNotes();
+        });
+      }
+      if(!notebook.open)notebook.showModal();
+    }
+    function addNote(point,quote=""){
+      if(!point||!blocks[point.index])return;
+      const comment=prompt(i18n.t("notes.memo"),"");
+      if(comment===null)return;
+      const item={...point,id:Date.now(),lead:blocks[point.index].textContent.trim().slice(0,72),
+        quote:quote.slice(0,2000),comment:comment.slice(0,2000)};
+      if(persist([item,...notes()]))showNotes();
+    }
+    button(actions,i18n.t("notes.title"),showNotes).className="open-notes";
+    if(location.hash==="#notebook")showNotes();
+    const tools=document.createElement("div");tools.className="reader-local note-tools";
+    dialog.querySelector("header").after(tools);
+    button(tools,i18n.t("notes.place"),()=>{
+      const inset=(header?.offsetHeight||0)+18;
+      const point=pointAt(inset);
+      dialog.close();addNote(point||{index:0,fraction:0});
+    });
+    button(tools,i18n.t("notes.title"),()=>{dialog.close();showNotes();});
+    const clip=button(document.body,i18n.t("notes.clip"),()=>{
+      const value=selectedText;clip.hidden=true;getSelection()?.removeAllRanges();
+      if(value)addNote({index:value.index,fraction:0},value.quote);
+    });
+    clip.className="clip-note";clip.hidden=true;
+    let selectedText;
+    document.addEventListener("selectionchange",()=>{
+      const s=getSelection();
+      clip.hidden=true;
+      if(!s?.rangeCount||s.isCollapsed||!prose.contains(s.anchorNode)||!prose.contains(s.focusNode))return;
+      const range=s.getRangeAt(0),index=blocks.findIndex(b=>b.contains(range.startContainer));
+      const quote=s.toString().trim();
+      if(index<0||!quote)return;
+      selectedText={index,quote};
+      clip.hidden=false;
+    });
+    clip.onmousedown=e=>e.preventDefault();
+    function peek(label,paragraph,formula){
+      notebook.replaceChildren();
+      const top=document.createElement("header"),h=document.createElement("strong");
+      h.textContent=label;top.append(h);notebook.append(top);
+      button(top,"×",()=>notebook.close()).setAttribute("aria-label",labels.close);
+      if(formula)notebook.append(formula.cloneNode(true));
+      const p=document.createElement("p");p.textContent=paragraph;notebook.append(p);
+      if(formula)button(notebook,i18n.t("notes.copy"),async e=>{
+        try{await navigator.clipboard.writeText(paragraph);e.target.textContent=i18n.t("code.copied");}
+        catch{prompt(i18n.t("notes.copy"),paragraph);}
+      });
+      notebook.showModal();
+    }
+    for(const ref of prose.querySelectorAll("a.footnote-ref")){
+      const foot=document.getElementById(decodeURIComponent(ref.hash.slice(1)));
+      if(!foot)continue;
+      const copy=foot.cloneNode(true);copy.querySelectorAll(".footnote-backref").forEach(b=>b.remove());
+      ref.title=copy.textContent.trim();
+      ref.onclick=e=>{
+        if(e.ctrlKey||e.metaKey||e.shiftKey)return;
+        e.preventDefault();peek(i18n.t("notes.foot")+" "+ref.textContent,ref.title);
+        button(notebook,i18n.t("notes.goto"),()=>{notebook.close();location.hash=ref.hash;});
+      };
+    }
+    for(const formula of prose.querySelectorAll(".formula")){
+      formula.tabIndex=0;formula.setAttribute("role","button");
+      formula.onclick=()=>peek(i18n.t("notes.formula"),formula.title||formula.textContent,formula);
+      formula.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();formula.click();}};
+    }
     let prefs = recall("notes-type") || {};
     function applyType(step, face, preserve) {
       const inset = (header?.offsetHeight || 0) + 16;
@@ -842,7 +975,7 @@ var i18n = window.JournalI18n || { dict: {}, t: function (key) { return key; }, 
       const title=document.createElement("span"), group=document.createElement("div");
       title.textContent=label;
       row.append(title,group);
-      $(".reader-local",dialog).before(row);
+      $(".reader-local:not(.note-tools)",dialog).before(row);
       choices.forEach((name,index)=>{
         const b=document.createElement("button");
         b.textContent=name;
@@ -1411,6 +1544,14 @@ var i18n = window.JournalI18n || { dict: {}, t: function (key) { return key; }, 
   function render(){
     const i=Number.isInteger(selected)&&selected>=0&&selected<4?selected:Math.floor(((month+10)%12)/3);
     root.dataset.season=["spring","summer","autumn","winter"][i];
+    if(heading){
+      const icon=document.querySelector(".bar [aria-current] .volume-art svg");
+      if(icon&&!heading.querySelector(".study-emblem")){
+        const emblem=icon.cloneNode(true);
+        emblem.classList.add("study-emblem");emblem.setAttribute("aria-hidden","true");
+        heading.prepend(emblem);
+      }
+    }
     const auto=selected<0;
     const label=names[i]+(auto?i18n.t("season.auto"):"");
     control.innerHTML='<svg aria-hidden="true" viewBox="0 0 64 64">'+paths[i]+'</svg><span>'+label+'</span>';

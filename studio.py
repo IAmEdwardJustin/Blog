@@ -32,6 +32,7 @@ import publisher
 import management
 import desk
 import console_tools
+import workbench
 import books
 import launcher
 
@@ -362,7 +363,9 @@ def save_upload(payload: dict[str, object]) -> dict[str, str]:
     target = target_dir / filename
     with MUTATION_LOCK:
         target.write_bytes(binary)
+        variants=workbench.optimize(BASE_DIR,target)
     return {
+        "variants":variants,
         "path": f"images/{filename}",
         "url": f"/static/images/{filename}",
         "filename": filename,
@@ -774,6 +777,9 @@ class StudioHandler(BaseHTTPRequestHandler):
                     self._json(200, {"verified": management.verify_pages(data)})
                     return
                 # 以下三个接口只读：不写文件、不提交、不推送，因此不占用发布锁。
+                if path == "/api/manage/compare":
+                    self._json(200,workbench.compare(data))
+                    return
                 if path == "/api/manage/impact":
                     self._json(200, publisher.impact(str(data.get("slug") or "")))
                     return

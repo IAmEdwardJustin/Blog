@@ -107,7 +107,7 @@ class Audit(HTMLParser):
 
     def handle_starttag(self, tag, attrs):
         item=dict(attrs)
-        url=item.get("src") or item.get("href")
+        url=item.get("src") or item.get("href") or item.get("action")
         if not url:
             return
         value=urlsplit(url)
@@ -126,6 +126,17 @@ def handle(data):
         return moderate(data)
     if op=="backup":
         return backup()
+    if op=="verify-backup":
+        archives=sorted(ARCHIVES.glob("*.zip"))
+        if not archives or archives[-1].resolve()!=archives[-1]:
+            raise m.Error("没有安全可读的普通备份")
+        try:
+            with zipfile.ZipFile(archives[-1]) as z:
+                if z.testzip():
+                    raise m.Error("备份 CRC 校验失败")
+                return dict(name=archives[-1].name,count=sum(n.startswith("posts/") for n in z.namelist()))
+        except (OSError,zipfile.BadZipFile):
+            raise m.Error("普通备份不可读")
     if op=="audit":
         build.build_site()
         errors=[]
@@ -145,7 +156,8 @@ def handle(data):
                     status=z.read("status.txt").decode()
             except (KeyError,ValueError,OSError,zipfile.BadZipFile):
                 status="无法读取备份状态，请检查压缩包"
-        return dict(posts=len(posts),words=sum(p.word_count for p in posts),drafts=sum(p.draft for p in posts),
+        from workbench import activity
+        return dict(**activity(posts),posts=len(posts),words=sum(p.word_count for p in posts),drafts=sum(p.draft for p in posts),
                     sections={v[0]:sum(p.section==k for p in posts) for k,v in build.SECTIONS.items()},
                     admin=bool(os.environ.get("COMMENTS_ADMIN_TOKEN")),folder=str(ARCHIVES),status=status,
                     last=archives[-1].name if archives else "",size=sum(p.stat().st_size for p in archives))

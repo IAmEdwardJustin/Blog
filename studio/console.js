@@ -1,5 +1,5 @@
 "use strict";
-function initConsole({api,formatError,state}){
+function initConsole({api,formatError,state,openPost,closeSidebar}){
   const modal=document.createElement("dialog");
   modal.id="site-console";
   modal.setAttribute("aria-label","站点管理");
@@ -49,6 +49,25 @@ function initConsole({api,formatError,state}){
         el("span",row,k);const bar=el("meter",row);bar.max=max;bar.value=v;el("small",row,v.toLocaleString());
       }
     }
+    el("p",panel,"待发布排期 "+data.scheduled+" · 暂停 "+data.paused+" · 缺译 "+data.missing+" 篇"+(data.pending?" · 有待推送提交":""));
+    el("h3",panel,"近 28 天 · 普通稿历史快照");
+    const calendar=el("div",panel);calendar.className="activity-calendar";
+    for(const [day,count] of Object.entries(data.days)){
+      const cell=el("span",calendar,day.slice(8));
+      cell.title=day+" · "+count+" 份历史快照";
+      cell.setAttribute("aria-label",cell.title);
+      if(count)cell.dataset.active=count>5?"many":"some";
+    }
+    el("small",panel,"按保留的历史快照统计，不包含私稿。");
+    el("h3",panel,"最近编辑");
+    for(const post of data.recent){
+      button(panel,post.date+"　"+(post.draft?"草稿 · ":"")+post.title,async()=>{
+        modal.close();closeSidebar();await openPost(post.slug);
+      }).className="recent-entry";
+    }
+    el("h3",panel,"按文章日期统计字数 · 不含草稿");
+    chart(panel,data.months);
+    el("h3",panel,"栏目分布");
     chart(panel,Object.entries(data.sections));
     el("h3",panel,"访问统计 · 本机分析");
     el("p",panel,"导入 UTF-8 CSV，表头用 path,views 或 路径,浏览量。仅在此窗口汇总，不上传。");
@@ -135,6 +154,20 @@ function initConsole({api,formatError,state}){
       status.textContent="正在打包校验…";
       const r=await request("backup");status.textContent="已校验 "+r.archive+"\n"+r.status;
     });
+    el("h3",panel,"网站健康");
+    button(panel,"检查版本、备份和链接",async()=>{
+      status.textContent="正在核对官网和构建结果…";
+      const [git,online]=await Promise.allSettled([
+        api("/api/manage/list",{method:"POST",body:{}}),
+        api("/api/manage/online",{method:"POST",body:{}})]);
+      const [audit]=await Promise.allSettled([request("audit")]);
+      const [backup]=await Promise.allSettled([request("verify-backup")]);
+      const head=git.value?.head,live=online.value?.revision;
+      status.textContent=["本机 "+(head?.slice(0,8)||"未知")+" · 官网 "+(live?.slice(0,8)||"未知"),
+        head&&live?(head===live?"版本一致":"版本不同，请核对发布记录"):"无法确认版本",
+        backup.value?"普通备份校验通过 · "+backup.value.count+" 篇 · "+backup.value.name:"普通备份缺失或未通过校验",
+        audit.value?audit.value.pages+" 页 · 路径异常 "+audit.value.errors.length:"站内检查失败"].join("\n");
+    });
     el("h3",panel,"站内链接检查");
     el("p",panel,"本机构建公开页面并检查站内链接与静态文件，不推送，不请求外部网址。");
     button(panel,"构建并检查",async()=>{
@@ -174,7 +207,7 @@ function initConsole({api,formatError,state}){
     if(id!==sequence)return;
     status.textContent="";actions[i](el("div",body),data);
   }
-  const tabs=["内容统计","评论管理","备份与检查"].map((name,i)=>button(nav,name,()=>open(i)));
+  const tabs=["写作仪表盘","评论管理","备份与检查"].map((name,i)=>button(nav,name,()=>open(i)));
   document.querySelector("[data-console]").onclick=()=>open(0).catch(e=>status.textContent=formatError(e));
   modal.onclose=()=>{sequence++;body.replaceChildren();};
 }

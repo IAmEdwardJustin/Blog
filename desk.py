@@ -35,7 +35,7 @@ def images():
     posts = [p.read_text("utf8") for p in m.POSTS.glob("*.md")]
     return [dict(name=p.name, size=p.stat().st_size, uses=sum(p.name in text for text in posts))
             for p in sorted((m.BASE / "static/images").iterdir(), key=lambda p:p.stat().st_mtime, reverse=True)
-            if p.is_file() and not p.is_symlink() and p.suffix.lower() in {".jpg",".jpeg",".png",".gif",".webp"}]
+            if p.is_file() and not p.is_symlink() and not build.VARIANT_NAME_RE.search(p.stem) and p.suffix.lower() in {".jpg",".jpeg",".png",".gif",".webp"}]
 
 
 def assets(post):

@@ -28,7 +28,7 @@ jobs:
         run: |
           python -m py_compile \
             build.py studio.py publisher.py languages.py management.py \
-            desk.py console_tools.py books.py launcher.py \
+            desk.py console_tools.py books.py launcher.py workbench.py \
             tools/check_site.py tools/make_image_variants.py
 
       - name: 准备 Node
@@ -48,6 +48,8 @@ jobs:
             studio/manager.js \
             studio/desk.js \
             studio/console.js \
+            studio/workbench.js \
+            studio/find.js \
             studio/books.js \
             functions/api/comments.js; do
             node --check "$file"

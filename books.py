@@ -605,6 +605,7 @@ def _search_entry(path,info):
         obj={}
     # 顺序：中文标题、英文标题、中文正文、英文正文、标签（若将来加了这个字段）
     texts=[_search_text(obj.get(name)) for name in ("title","title_en","content","content_en","tags")]
+    texts[4]+=" "+str(obj.get("folder",""))+" "+str(obj.get("labels",""))
     entry=dict(key=key,title=texts[0].strip(),title_en=texts[1].strip(),
                updated=datetime.fromtimestamp(info.st_mtime).isoformat(timespec="seconds"),
                texts=texts,lowered=[t.lower() for t in texts])
@@ -681,13 +682,21 @@ def handle(data,studio):
             raise m.Error("加密备份操作失败，请检查备份目录权限与磁盘空间") from exc
     if op=="search-manuscripts":
         return search_manuscripts(data)
+    trash=VAULT/"trash"
+    if trash.resolve()!=trash:
+        raise m.Error("回收站路径异常")
+    if op=="bin":
+        return dict(items=[dict(id=p.stem,title=o["title"] or o["title_en"],version=m.digest(p))
+            for p in trash.glob("*.json") if p.resolve()==p and re.fullmatch("[a-f0-9]{32}",p.stem)
+            for o in [m.read(p)]])
     if op=="list":
         entries=[]
         for file in sorted(VAULT.glob("*.json"),key=lambda f:f.stat().st_mtime,reverse=True):
             if file.is_symlink() or not re.fullmatch("[a-f0-9]{32}",file.stem):
                 continue
             obj=m.read(file)
-            entries.append(dict(id=file.stem,title=obj["title"] or obj["title_en"]))
+            entries.append(dict(id=file.stem,title=obj["title"] or obj["title_en"],
+                                folder=obj.get("folder",""),star=obj.get("star",False),tags=obj.get("labels","")))
         return dict(items=entries,
                     drafts=[p.title or p.title_en for p in build.load_posts()[0] if p.draft])
     key=data.get("id") or secrets.token_hex(16)
@@ -697,6 +706,15 @@ def handle(data,studio):
     history=VAULT/"history"/key
     if f.resolve()!=f or history.resolve()!=history:
         raise m.Error("私稿路径异常")
+    if op in ("trash","recover"):
+        item=trash/f.name
+        source,target=(f,item) if op=="trash" else (item,f)
+        if (data.get("confirm") is not True or item.resolve()!=item or target.exists()
+                or not source.is_file() or m.digest(source)!=data.get("version")):
+            raise m.Error("版本变化或重名，未移动私稿")
+        target.parent.mkdir(parents=True,exist_ok=True)
+        source.rename(target)
+        return {"ok":True}
     if op=="versions":
         return dict(entries=[dict(id=p.stem,at=p.stat().st_mtime) for p in
                     sorted(history.glob("*.json"),key=lambda p:p.stat().st_mtime,reverse=True)
@@ -712,6 +730,8 @@ def handle(data,studio):
     if op=="save":
         checked_assets(data)
         obj={k:data.get(k,"") for k in ("title","content","title_en","content_en")}
+        obj.update(folder=str(data.get("folder","")).strip()[:60],labels=str(data.get("labels","")).strip()[:200],
+                   star=data.get("star") is True)
         obj["assets"]=data.get("assets",{})
         if not (obj["title"].strip() or obj["title_en"].strip()):
             raise m.Error("请先填写标题")
@@ -735,6 +755,8 @@ def handle(data,studio):
                 raise m.Error("图片路径冲突")
             if not image.exists():
                 m.write(image,raw)
+                from workbench import optimize
+                optimize(ROOT,image)
         studio.write_post_file(target,studio.serialize_post(post))
         return {"slug":post["slug"]}
     raise m.Error("私稿操作无效")

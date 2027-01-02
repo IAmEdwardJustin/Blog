@@ -2748,3 +2748,30 @@ mjx-assistive-mml {position:absolute!important;clip-path:inset(50%)!important;cl
   .editor-meters {gap:2px 8px}
   .editor-meter {gap:4px}
 }
+
+#parallel{width:min(1200px,96vw);max-height:94dvh;overflow:auto;border:1px solid var(--line);border-radius:16px;background:var(--surface);color:var(--ink);margin:auto;padding:clamp(14px,2.4vw,30px)}
+#parallel::backdrop{background:#12191299;backdrop-filter:blur(6px)}
+#parallel [hidden]{display:none!important}
+#parallel :is(header,nav,footer,section div){display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+#parallel header,#parallel section div{justify-content:space-between;font:24px var(--serif)}
+#parallel section div{font:16px var(--sans);color:var(--accent-deep)}
+#parallel :is(input,button,select,textarea),#manuscripts .private-meta input:not([type=checkbox]){color:inherit;background:var(--surface-2);border:1px solid var(--line);border-radius:8px;padding:9px 12px;max-width:100%;font:14px var(--sans)}
+#parallel button{cursor:pointer}
+#parallel button:hover,#parallel [data-apply]{color:white;background:var(--moss)}
+#parallel main{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+#parallel section{min-width:0}
+#parallel section :is(input,textarea){width:100%;display:block;margin-bottom:8px}
+#parallel textarea{height:43vh;font:16px/1.85 var(--serif);background:var(--surface);resize:vertical}
+#parallel :is(output,small,label){font:13px var(--sans);color:var(--ink-soft)}
+#parallel output{display:block;margin:10px 0 18px}
+#parallel footer{justify-content:flex-end;margin:0}
+#parallel pre{font:14px/1.7 var(--mono);white-space:pre-wrap;word-break:break-word;max-height:65vh;overflow:auto}
+#parallel .plus{background:#528a5622;color:var(--moss)}
+#parallel .minus{background:#c65a3d19;color:var(--accent-deep)}
+#site-console .recent-entry{display:block;width:100%;text-align:left;margin:5px 0}
+.activity-calendar{display:grid;grid-template-columns:repeat(14,1fr);gap:4px;margin:14px 0 8px}
+.activity-calendar span{padding:10px 0;background:var(--surface-3);text-align:center;font:12px var(--mono);border-radius:5px}
+.activity-calendar [data-active=some]{background:var(--accent-soft)}
+.activity-calendar [data-active=many]{background:var(--moss);color:white}
+@media(max-width:530px){.activity-calendar{grid-template-columns:repeat(7,1fr)}}
+@media(max-width:720px){#parallel main{grid-template-columns:1fr}#parallel textarea{height:28vh}}

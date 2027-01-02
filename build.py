@@ -1166,6 +1166,7 @@ def base_mapping(
         html_attrs += f' data-deploy="{revision}"'
     return {
         "BOOK_LABEL": ui("书架", "Shelf"),
+        "STUDY_LABEL": ui("书房", "Study"),
         "SEO": metadata(route,page_title,description,og_type,post=post) if not preview and body_class!="page-error" else "",
         "STYLE_FILE": "style.css" if preview else versioned_asset(STATIC_DIR / "style.css"),
         "I18N_FILE": "i18n.js" if preview else versioned_asset(STATIC_DIR / "i18n.js"),
@@ -1313,6 +1314,30 @@ def home_library(posts):
     return f'{icons}<nav class="home-library" aria-label="{ui("栏目","Collections")}"><div><a href="sections.html">{ui("按栏目阅读","Collections")} →</a>{random}</div><section>{"".join(links)}</section></nav>'
 
 
+def study(posts):
+    visible = [p for p in posts if not p.draft]
+    rows = []
+    for year in sorted({p.published.year for p in visible},reverse=True):
+        group = sorted((p for p in visible if p.published.year==year),key=lambda p:p.published,reverse=True)
+        items = "".join(f'<a href="posts/{quote(p.slug)}.html"><time>{p.published:%m.%d}</time>{html.escape(p.title)}</a>' for p in group)
+        words = sum(p.word_count for p in group)
+        rows.append(f'<details><summary>{year} <small>{len(group)} {ui("篇","post" if len(group)==1 else "posts")} · {words:,} {ui("字","words")}</small></summary>{items}</details>')
+    collections = []
+    for zh,english,tag in [("近况","Now","Now"),("阅读书单","Reading list","Books"),("唱片收藏","Records","Records")]:
+        matches = [p for p in visible if {zh,tag}.intersection(p.tags)]
+        if matches:
+            links = "".join(f'<a href="posts/{quote(p.slug)}.html">{html.escape(p.title)} ↗</a>' for p in matches)
+            collections.append(f'<details><summary>{ui(zh,english)}</summary>{links}</details>')
+    return f"""
+    <section class="study" id="study">
+      <div><p class="eyebrow">THE STUDY</p><h2>{ui("书房","Study")}</h2>
+        <p>{ui("按年份重读，或翻看自己的笔记。","Browse the years or revisit your notes.")}</p>
+        <a href="sections.html#archive">{ui("查看归档","Full archive")} ↗</a>
+      </div>
+      <div>{"".join(collections+rows)}<details data-my-notes hidden><summary>{ui("我的读书笔记","My notebook")}</summary></details></div>
+    </section>"""
+
+
 def bookshelf(posts):
     """Keep chapter links on the original article and share its comment thread."""
     books=[]
@@ -1361,7 +1386,7 @@ def render_index(posts: list[Post], search_file: str = "") -> str:
     root = ""
     content = apply_tokens(read_template("index.html"), {
         "LIBRARY": home_library(posts),
-        "BOOKSHELF": bookshelf(posts),
+        "BOOKSHELF": bookshelf(posts)+study(posts),
         "WRITING": render_writing(posts, root, ui("文章手记","Latest writing"), search_file),
         "ART": asset_root(root) + "static/images/",
         "HERO_PICTURE": picture_markup(
@@ -1543,6 +1568,25 @@ def _write(path: Path, content: str) -> None:
     path.write_text(content, encoding="utf-8")
 
 
+def legacy_routes(posts):
+    """Curated aliases only. Never infer renames from deleted source files."""
+    routes = []
+    slugs = {p.slug for p in posts if not p.draft}
+    mapping = BASE_DIR / "redirects.json"
+    aliases = json.loads(mapping.read_text("utf8")) if mapping.exists() else {}
+    if not isinstance(aliases,dict):
+        raise BuildError("redirects.json 必须是旧标识到新标识的映射")
+    for prefix in ("", "/en"):
+        routes.extend([f"{prefix}/archive {prefix}/sections#archive 302",
+                       f"{prefix}/posts {prefix}/#writing 302"])
+        for old,new in aliases.items():
+            if (not re.fullmatch("[a-z0-9_-]+",old) or old in slugs or
+                    not isinstance(new,str) or new not in slugs):
+                raise BuildError("旧链接冲突或目标不存在："+old)
+            routes.append(f"{prefix}/posts/{old} {prefix}/posts/{quote(new)} 301")
+    return "\n".join(routes)+"\n"
+
+
 def build_site(include_drafts: bool = False) -> BuildResult:
     started = time.perf_counter()
     posts, draft_count = load_posts(include_drafts=include_drafts)
@@ -1650,6 +1694,8 @@ def build_site(include_drafts: bool = False) -> BuildResult:
 """
             + versioned_headers,
         )
+        aliases=legacy_routes(posts)
+        _write(temp_dir / "_redirects",aliases)
         revision = deployment_revision()
         if revision:
             _write(temp_dir / "studio-version.txt", revision)
