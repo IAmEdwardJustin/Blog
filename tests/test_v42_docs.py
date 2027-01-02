@@ -309,7 +309,7 @@ class CiDistContractTests(unittest.TestCase):
     def test_dist_contract_and_security_step_runs_after_build(self) -> None:
         if yaml is None:
             self.assertIn(DIST_CONTRACT_COMMAND, self.ci_text)
-            self.assertLess(
+            self.assertGreater(
                 self.ci_text.index(DIST_CONTRACT_COMMAND),
                 self.ci_text.rindex("python build.py"),
                 "dist 契约与隐私边界测试应在构建之后",
