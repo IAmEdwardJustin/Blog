@@ -17,8 +17,7 @@ manuscripts (``books.VAULT`` lives outside the repository and is never read).
 
 Restores always go to a *new* directory — by default
 ``state/creation/restores/<timestamp>/`` — and never overwrite the live tree
-unless an explicit ``target_dir`` inside the base or the system temp directory
-is given together with ``overwrite=True``.  Every file is re-hashed after
+and reject all non-empty destinations, including legacy overwrite requests.  Every file is re-hashed after
 writing; path traversal and symlinks are rejected.  No git, no network.
 """
 
@@ -689,8 +688,7 @@ def restore_backup(base, backup_id, *, target_dir=None, confirm=False, overwrite
     * An explicit ``target_dir`` must resolve inside the base or the system temp
       directory, must not be the base root, ``posts/``, ``static/`` or the live
       state tree (only ``state/creation/restores/`` is allowed there).
-    * Non-empty targets and existing files are conflicts unless
-      ``overwrite=True``.  Symlinks and traversal entries are rejected.
+    * Non-empty targets always conflict. The legacy overwrite argument is ignored.  Symlinks and traversal entries are rejected.
     * Every extracted file is re-hashed; the result reports ``verified: True``
       only after all checks pass.
     """
@@ -710,9 +708,9 @@ def restore_backup(base, backup_id, *, target_dir=None, confirm=False, overwrite
         if not target.is_dir():
             raise BackupError("恢复目标已存在且不是目录，已拒绝。", code="bad-target", status=400)
         existing = sorted(entry.name for entry in target.iterdir())
-        if existing and not overwrite:
+        if existing:
             error = BackupError(
-                f"恢复目标目录非空（{len(existing)} 项：{'、'.join(existing[:5])}…），默认不覆盖；请换一个新目录，或显式 overwrite=True。",
+                f"恢复目标目录非空（{len(existing)} 项：{'、'.join(existing[:5])}…），请换一个新目录或空目录。",
                 code="restore-conflict",
                 status=409,
             )
@@ -779,7 +777,7 @@ def restore_backup(base, backup_id, *, target_dir=None, confirm=False, overwrite
         "note": manifest.get("note", ""),
         "manifest_path": str(target / MANIFEST_NAME),
         "target_existed": existed_before,
-        "overwritten": bool(existed_before and overwrite),
+        "overwritten": False,
         "explicit_target": explicit,
         "restored_at": _now_iso(),
     }

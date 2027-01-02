@@ -1218,6 +1218,11 @@ def title_markup(title: str) -> str:
     return html.escape(title)
 
 
+def is_demo(post: Post) -> bool:
+    return any(tag.strip().lstrip("#").lower() in {"示例", "demo", "sample", "合成数据", "演示"}
+               for tag in post.tags)
+
+
 def card_markup(post: Post, root: str, index: int, featured: bool = False) -> str:
     cover_url = article_cover(post, root)
     tone = (sum(ord(char) for char in post.slug) % 5) + 1
@@ -1257,7 +1262,7 @@ def card_markup(post: Post, root: str, index: int, featured: bool = False) -> st
     search_blob = " ".join([post.title, post.summary, section_name(post.section), " ".join(post.tags)]).lower()
     return f"""
 <a class="{classes}" href="{root}posts/{quote(post.slug)}.html"
-   data-pinned="{int(post.pinned)}" data-slug="{post.slug}" data-language="{text_language(post)}" data-words="{post.word_count}" data-tags="{html.escape('|'.join(post.tags), quote=True)}"
+   data-demo="{str(is_demo(post)).lower()}" data-pinned="{int(post.pinned)}" data-slug="{post.slug}" data-language="{text_language(post)}" data-words="{post.word_count}" data-tags="{html.escape('|'.join(post.tags), quote=True)}"
    data-search="{html.escape(search_blob, quote=True)}"
    data-index="{index}">
   {cover}
@@ -1268,7 +1273,7 @@ def card_markup(post: Post, root: str, index: int, featured: bool = False) -> st
       <span class="card-date"><time datetime="{post.date_iso}">{post.date_short}</time></span>
       <span class="card-dot" aria-hidden="true"></span>
       <span class="card-reading">{post.reading_label}</span>
-      {pin_badge(post) or ('<span class="card-latest">LATEST</span>' if featured and index == 1 else '')}
+      {('<span class="demo-badge">' + ui("示例 · 合成数据","Demo · synthetic data") + '</span>') if is_demo(post) else pin_badge(post) or ('<span class="card-latest">LATEST</span>' if featured and index == 1 else '')}
     </div>
     <{heading_tag} class="card-title">{title_markup(post.title)}</{heading_tag}>
     <p class="card-excerpt">{html.escape(post.summary)}</p>
@@ -1643,10 +1648,11 @@ def text_language(post: Post) -> str:
 
 
 def render_writing(posts: list[Post], root: str, heading: str, search_file: str) -> str:
-    cards = "\n".join(card_markup(post, root, i + 1, featured=(i == 0))
-                      for i, post in enumerate(sorted(posts, key=lambda p: not p.pinned)))
+    ordered = sorted(posts, key=lambda p: (is_demo(p), not p.pinned))
+    cards = "\n".join(card_markup(post, root, i + 1, featured=(i == 0 and not is_demo(post)))
+                      for i, post in enumerate(ordered))
     if not cards:
-        return f'<div class="shelf-empty"><p>{ui("暂无公开文章","No posts yet")}</p><a class="text-link" href="{root}index.html#writing">{ui("浏览全部文章","Browse all posts")} →</a></div>'
+        return f'<div class="shelf-empty"><p>{ui("本栏暂无公开文章","No posts in this section yet")}</p><a class="text-link" href="{root}works.html">{ui("浏览作品集","Browse portfolio")} →</a></div>'
     return apply_tokens(read_template("writing.html"), {
         "SEARCH_FILE": root + search_file,
         "LIST_HEADING": heading, "POSTS": cards, "TAG_FILTERS": tag_filters_markup(posts),
@@ -1936,6 +1942,7 @@ def render_tracking_page(posts) -> str:
 def render_index(posts: list[Post], search_file: str = "") -> str:
     root = ""
     content = apply_tokens(read_template("index.html"), {
+        "READING_HUB": ui("进入阅读中心", "Open the reading hub"),
         "LIBRARY": home_library(posts),
         # 书架已独立成 /bookshelf 页；首页保留书房区与文章列表。
         "BOOKSHELF": study(posts),

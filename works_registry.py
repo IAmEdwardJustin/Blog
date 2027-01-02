@@ -224,7 +224,7 @@ def _write_public(base: str | Path | None, doc: dict, entries: list[dict]) -> No
 # ---------------------------------------------------------------------------
 
 
-def load_public(base: str | Path | None = None) -> list[dict]:
+def load_public(base: str | Path | None = None, *, linked_categories=None) -> list[dict]:
     """读取并规范化 ``works.json``（公开视图，不修改文件、不写状态）。
 
     旧条目缺少的字段由 ``platform_schema`` 补默认值；未知扩展字段不会出现在公开
@@ -233,7 +233,14 @@ def load_public(base: str | Path | None = None) -> list[dict]:
 
     root = _root(base)
     _, entries = _read_works(root)
-    return [normalize_work(entry, base=root, public=True) for entry in entries]
+    result = []
+    for entry in entries:
+        work = normalize_work(entry, base=root, public=True)
+        category = (linked_categories or {}).get(work.get("post"))
+        if category and not entry.get("category") and work["category"] == "writing":
+            work["category"] = category
+        result.append(work)
+    return result
 
 
 def list_private(base: str | Path | None) -> list[dict]:

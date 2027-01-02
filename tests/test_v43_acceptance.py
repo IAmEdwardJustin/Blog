@@ -1357,8 +1357,10 @@ try:
     out["conflict"] = {"raised": False}
 except Exception as exc:
     out["conflict"] = {"raised": True, "code": getattr(exc, "code", ""), "status": getattr(exc, "status", None)}
-r3 = platform_backup.restore_backup(BASE, backup["id"], target_dir=str(explicit), confirm=True, overwrite=True)
-out["overwrite"] = {"overwritten": r3.get("overwritten"), "verified": r3.get("verified")}
+try:
+    platform_backup.restore_backup(BASE, backup["id"], target_dir=str(explicit), confirm=True, overwrite=True)
+except platform_backup.BackupError as exc:
+    out["overwrite"] = exc.code
 # 恢复到 live 树被拒绝。
 for bad in ("posts", "static", ".studio-state/creation", "."):
     try:
@@ -1433,7 +1435,7 @@ emit(out)
         self.assertTrue(result["conflict"]["raised"], "非空目标默认应报冲突")
         self.assertEqual(result["conflict"]["code"], "restore-conflict")
         self.assertEqual(result["conflict"]["status"], 409)
-        self.assertTrue(result["overwrite"]["overwritten"] and result["overwrite"]["verified"])
+        self.assertEqual(result["overwrite"], "restore-conflict")
         for bad, info in result["bad_targets"].items():
             with self.subTest(bad_target=bad):
                 self.assertTrue(info["raised"], f"恢复到 live 树（{bad}）应被拒绝")

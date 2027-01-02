@@ -509,6 +509,8 @@ def work_page(work: dict, posts: list, root: str = "", *, lang: object = None) -
     parts.append('    <div class="work-hero-text">')
     parts.append('      <p class="eyebrow"><span></span>EDWARD’S LIBRARY</p>')
     parts.append(f'      <h1 class="work-title" lang="{heading_lang}">{html.escape(heading_text)}</h1>')
+    if english and (not title_en or (description and not _text(work.get("description_en")))):
+        parts.append('      <p class="source-lang" lang="en">Chinese original</p>')
     if show_title_en:
         parts.append(f'      <p class="work-title-en" lang="en">{html.escape(title_en)}</p>')
     if subtitle:
@@ -517,7 +519,8 @@ def work_page(work: dict, posts: list, root: str = "", *, lang: object = None) -
         f'      <p class="work-byline">{_t("作者：", "By ")}<strong>{html.escape(author)}</strong></p>'
     )
     if description:
-        parts.append(f'      <p class="work-description">{html.escape(description)}</p>')
+        description_lang = ' lang="zh-CN"' if english and not _text(work.get("description_en")) else ""
+        parts.append(f'      <p class="work-description"{description_lang}>{html.escape(description)}</p>')
 
     facts: list[tuple[str, str]] = []
     if kind_label:

@@ -540,7 +540,8 @@ class WorkPageEnglishTests(unittest.TestCase):
         self.assertNotIn("一部关于归途的长篇小说", out)
         # 没有 description_en 时退回 description，不会丢简介。
         fallback = library.work_page(self.work, [self.post], lang="en")
-        self.assertIn('<p class="work-description">写在冬夜里的故事。</p>', fallback)
+        self.assertIn('<p class="work-description" lang="zh-CN">写在冬夜里的故事。</p>', fallback)
+        self.assertIn("Chinese original", fallback)
 
     def test_english_status_mapping_and_unknown_values(self):
         for raw, expected in (("连载", "Ongoing"), ("连载中", "Ongoing"), ("完结", "Completed"), ("已完结", "Completed")):

@@ -508,7 +508,7 @@ def _dispatch(base: Path, action: str, data: dict[str, Any]) -> dict[str, Any]:
 
             _require_confirm(data, "恢复备份")
             target = data.get("target_dir")
-            return {"ok": True, **platform_backup.restore_backup(base, str(data.get("id") or ""), target_dir=str(target) if target else None, confirm=True, overwrite=bool(data.get("overwrite")))}
+            return {"ok": True, **platform_backup.restore_backup(base, str(data.get("id") or ""), target_dir=str(target) if target else None, confirm=True)}
         if op == "export":
             import platform_ops
 

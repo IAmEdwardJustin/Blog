@@ -441,7 +441,7 @@ var i18n = window.JournalI18n || { dict: {}, t: function (key) { return key; }, 
         if (matchesTag && matchesQuery) visible += 1;
       });
 
-      var first = $(".post-card:not(.is-hidden)", postGrid);
+      var first = $(".post-card:not(.is-hidden):not([data-demo=true])", postGrid);
       var latest = $(".card-latest", postGrid);
       if (latest) latest.hidden = sort.value !== "new";
       cards.forEach(function (card) { card.classList.toggle("post-card--featured", card === first); });

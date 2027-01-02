@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from unittest.mock import patch
 import hashlib
 import io
 import json
@@ -495,9 +496,12 @@ class RestoreBackupTests(BackupBase):
         self.assertTrue(ctx.exception.conflicts)
         self.assertEqual(restored_post.read_text(encoding="utf-8"), "恢复后又被改过。")
 
-        again = platform_backup.restore_backup(self.base, item["id"], target_dir=str(target), confirm=True, overwrite=True)
-        self.assertTrue(again["overwritten"])
-        self.assertEqual(restored_post.read_bytes(), self.included["posts/2027-01-02-hello.md"])
+        with patch.object(platform_backup.common, "atomic_write_bytes") as write:
+            with self.assertRaises(BackupError) as error:
+                platform_backup.restore_backup(self.base, item["id"], target_dir=str(target), confirm=True, overwrite=True)
+            self.assertEqual(error.exception.status, 409)
+            write.assert_not_called()
+        self.assertEqual(restored_post.read_text(encoding="utf-8"), "恢复后又被改过。")
 
         # A non-empty target with unrelated files is also a conflict by default.
         unrelated = self.base / "restore-unrelated"
@@ -508,9 +512,31 @@ class RestoreBackupTests(BackupBase):
         self.assertEqual(ctx.exception.code, "restore-conflict")
         self.assertIn("keep.txt", ctx.exception.conflicts)
         self.assertEqual((unrelated / "keep.txt").read_text(encoding="utf-8"), "keep me")
-        platform_backup.restore_backup(self.base, item["id"], target_dir=str(unrelated), confirm=True, overwrite=True)
+        with self.assertRaises(BackupError):
+            platform_backup.restore_backup(self.base, item["id"], target_dir=str(unrelated), confirm=True, overwrite=True)
         self.assertEqual((unrelated / "keep.txt").read_text(encoding="utf-8"), "keep me")
-        self.assertTrue((unrelated / "works.json").is_file())
+        self.assertFalse((unrelated / "works.json").exists())
+
+    def test_failed_second_write_only_cleans_new_files(self):
+        item = self.create()
+        target = self.base / "empty-restore"
+        target.mkdir()
+        write = platform_backup.common.atomic_write_bytes
+        written = []
+
+        def fail_second(path, data):
+            if written:
+                raise OSError("injected write failure")
+            write(path, data)
+            written.append(path)
+
+        with patch.object(platform_backup.common, "atomic_write_bytes", side_effect=fail_second):
+            with self.assertRaises(OSError):
+                platform_backup.restore_backup(self.base, item["id"], target_dir=target, confirm=True)
+        self.assertEqual(len(written), 1)
+        self.assertFalse(written[0].exists())
+        for name, content in self.included.items():
+            self.assertEqual((self.base / name).read_bytes(), content)
 
     def test_restore_rejects_corrupt_backup_without_creating_target(self):
         item = self.create()

@@ -385,7 +385,8 @@ button {
 .site-nav {
   display: flex;
   align-items: center;
-  gap: 2.25rem;
+  gap: clamp(12px, 1.8vw, 32px);
+  white-space: nowrap;
   margin-left: auto;
 }
 

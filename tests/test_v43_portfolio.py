@@ -255,6 +255,24 @@ class PortfolioBase(TempDirMixin, unittest.TestCase):
 
 
 class CatalogTests(PortfolioBase):
+    def test_linked_metadata_and_translation_fallback(self):
+        legacy = dict(id="linked", title="研究手记", post="report", kind="collection", summary="原文")
+        explicit = dict(legacy, id="custom", post="other", category="music", date="2025-01-02")
+        base = self.clean_base([legacy, explicit])
+        posts = [make_post(slug, "研究", "2027-01-02", section="economics") for slug in ("report", "other")]
+        for lang in ("zh", "en"):
+            catalog = portfolio.build_catalog(base, iter(posts), lang)
+            self.assertEqual(len(catalog), 2)
+            self.assertEqual([(e["category"], e["date"]) for e in catalog],
+                             [("research", "2027-01-02"), ("music", "2025-01-02")])
+            page = portfolio.render_index(base, posts, lang)
+            self.assertIn('data-year="2027"', page)
+            self.assertEqual("Chinese original" in page, lang == "en")
+            self.assertIn('lang="zh-CN">研究手记', page)
+            self.assertIn('lang="zh-CN">原文', page)
+        hidden = portfolio.build_catalog(base, [dict(posts[0], draft=True)])
+        self.assertFalse(any(e["date"] == "2027-01-02" for e in hidden))
+
     def test_catalog_merges_works_and_unregistered_posts(self):
         catalog = portfolio.build_catalog(self.base, self.posts)
         ids = [entry["id"] for entry in catalog]
@@ -264,22 +282,22 @@ class CatalogTests(PortfolioBase):
                 "photo-set-2",
                 "photo-set",
                 "interactive-demo",
+                "old-novel",
                 "photo-notes",
                 "hello-collection",
                 "market-article",
-                "old-novel",
             ],
         )
         # 草稿排除；已被作品引用的文章不重复出现
         self.assertNotIn("secret-draft", ids)
         self.assertNotIn("hello", ids)
         self.assertNotIn("novel-post", ids)
-        # 日期倒序；无日期的旧作品排在最后
+        # 日期倒序；关联作品继承文章日期
         dates = [entry["date"] for entry in catalog]
         non_empty = [d for d in dates if d]
         self.assertEqual(non_empty, sorted(non_empty, reverse=True))
-        self.assertEqual(dates[-1], "")
-        self.assertEqual(catalog[-1]["id"], "old-novel")
+        self.assertTrue(all(dates))
+        self.assertEqual(catalog[-1]["id"], "market-article")
 
     def test_catalog_entry_fields(self):
         catalog = {entry["id"]: entry for entry in portfolio.build_catalog(self.base, self.posts)}
@@ -336,7 +354,7 @@ class CatalogTests(PortfolioBase):
         novel = catalog["old-novel"]
         self.assertEqual(novel["source"], "work")
         self.assertEqual(novel["kind_label"], "长篇小说")
-        self.assertEqual(novel["date"], "")
+        self.assertEqual(novel["date"], "2027-01-01")
         self.assertEqual(novel["url"], "works/old-novel.html")
 
         collection = catalog["hello-collection"]

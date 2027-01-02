@@ -399,9 +399,9 @@ def _get(obj: Any, name: str, default: Any = None) -> Any:
     return getattr(obj, name, default)
 
 
-def _safe_public_works(root: Path) -> list[dict]:
+def _safe_public_works(root: Path, linked_categories=None) -> list[dict]:
     try:
-        return works_registry.load_public(root)
+        return works_registry.load_public(root, linked_categories=linked_categories)
     except works_registry.WorkError:
         return []
 
@@ -528,6 +528,7 @@ def _article_entry(post: Any, lang: str, root: Path) -> dict[str, Any] | None:
         "detail_url": url,
         "series": single_line(_get(post, "series", "") or "", 120),
         "series_order": int(_get(post, "series_order", 0) or 0),
+        "original_zh": not content_en,
         "source": "article",
         "post": slug,
         "interactive": {},
@@ -539,16 +540,21 @@ def _article_entry(post: Any, lang: str, root: Path) -> dict[str, Any] | None:
 def _catalog_from(root: Path, posts: Iterable[Any] | None, lang: str, works: list[dict]) -> list[dict[str, Any]]:
     entries: list[dict[str, Any]] = []
     registered_posts: set[str] = set()
+    published = [post for post in posts or [] if post and not _get(post, "draft", False)]
+    by_slug = {_get(post, "slug", ""): post for post in published}
     for work in works:
         entry = _work_entry(work, lang, root)
         if entry is None:
             continue
+        linked = by_slug.get(entry["post"])
+        if linked:
+            entry["date"] = entry["date"] or _post_date(linked)
+            entry["tags"] = entry["tags"] or list(_get(linked, "tags", []) or [])
+            entry["original_zh"] = not _get(linked, "content_en", "")
         entries.append(entry)
         if entry["post"]:
             registered_posts.add(entry["post"])
-    for post in posts or []:
-        if post is None or _get(post, "draft", False):
-            continue
+    for post in published:
         entry = _article_entry(post, lang, root)
         if entry is None:
             continue
@@ -567,7 +573,7 @@ def _catalog_from(root: Path, posts: Iterable[Any] | None, lang: str, works: lis
     return entries
 
 
-def build_catalog(base: Any, posts: Any, lang: str = "zh") -> list[dict[str, Any]]:
+def build_catalog(base: Any, posts: Any, lang: str = "zh", *, tolerate_errors=False) -> list[dict[str, Any]]:
     """合并公开 works.json 条目与未登记为作品的已发布文章，按日期倒序。
 
     草稿（``draft: true``）不会出现；works.json 中已有作品引用的文章不会重复出现。
@@ -580,7 +586,11 @@ def build_catalog(base: Any, posts: Any, lang: str = "zh") -> list[dict[str, Any
 
     root = Path(base) if base is not None else BASE
     resolved = _resolve_lang(lang)
-    return _catalog_from(root, posts, resolved, works_registry.load_public(root))
+    posts = list(posts or [])
+    categories = {_get(p, "slug", ""): _SECTION_CATEGORY.get(_get(p, "section", ""))
+                  for p in posts if p and not _get(p, "draft", False)}
+    loader = _safe_public_works if tolerate_errors else works_registry.load_public
+    return _catalog_from(root, posts, resolved, loader(root, linked_categories=categories))
 
 
 # ---------------------------------------------------------------------------
@@ -596,7 +606,7 @@ def _entry_title(entry: dict, lang: str) -> tuple[str, str, str]:
     if lang == "en":
         primary = en or zh or entry.get("id") or "Work"
         alt = zh if zh and zh != primary else ""
-        return primary, alt, "en"
+        return primary, alt, "en" if en else "zh-CN"
     primary = zh or en or entry.get("id") or "作品"
     alt = en if en and en != primary else ""
     return primary, alt, "zh-CN"
@@ -608,7 +618,7 @@ def _entry_summary(entry: dict, lang: str) -> tuple[str, str, str]:
     if lang == "en":
         primary = en or zh
         alt = zh if zh and zh != primary else ""
-        return primary, alt, "en"
+        return primary, alt, "en" if en else "zh-CN"
     primary = zh or en
     alt = en if en and en != primary else ""
     return primary, alt, "zh-CN"
@@ -685,6 +695,10 @@ def _card_markup(
         f'<span class="portfolio-card-kind">{html.escape(entry.get("kind_label") or "")}</span>',
         f'<span class="portfolio-card-category">{html.escape(entry.get("category_label") or "")}</span>',
     ]
+    if lang == "en" and (entry.get("original_zh") or title_lang == "zh-CN" or (summary and summary_lang == "zh-CN")):
+        meta_bits.append('<span lang="en">Chinese original</span>')
+    if "示例" in (entry.get("tags") or []):
+        meta_bits.append("Demo" if lang == "en" else "示例")
     if date:
         meta_bits.append(f'<time datetime="{html.escape(date, quote=True)}">{html.escape(date)}</time>')
     meta_html = '<span class="portfolio-card-dot" aria-hidden="true">·</span>'.join(meta_bits)
@@ -845,7 +859,7 @@ def render_index(base: Any, posts: Any, lang: str = "zh", root: str = "") -> str
     L = _labels(resolved)
     root_text = _root_text(root)
     static_base = _static_root(root_text, resolved)
-    catalog = _catalog_from(root_path, posts, resolved, _safe_public_works(root_path))
+    catalog = build_catalog(root_path, posts, resolved, tolerate_errors=True)
 
     parts: list[str] = []
     parts.append(
@@ -1108,7 +1122,7 @@ def _prose_section(section_id: str, title: str, zh_text: str, en_text: str, lang
     """简介/制作说明区块：当前语言为主，另一语言作为次级段落保留。"""
 
     if lang == "en":
-        primary, primary_lang = en_text or zh_text, "en"
+        primary, primary_lang = en_text or zh_text, "en" if en_text else "zh-CN"
         alt, alt_lang = (zh_text if zh_text and zh_text != primary else ""), "zh-CN"
     else:
         primary, primary_lang = zh_text or en_text, "zh-CN"
@@ -1153,7 +1167,7 @@ def render_work_detail(work: Any, posts: Any, base: Any, lang: str = "zh", root:
 
     title_en = str(w.get("title_en") or "").strip()
     if resolved == "en":
-        title, title_lang = (title_en or title_zh), "en"
+        title, title_lang = (title_en or title_zh), "en" if title_en else "zh-CN"
         alt_title, alt_title_lang = (title_zh if title_en and title_zh != title else ""), "zh-CN"
     else:
         title, title_lang = (title_zh or title_en), "zh-CN"
@@ -1162,7 +1176,7 @@ def render_work_detail(work: Any, posts: Any, base: Any, lang: str = "zh", root:
     summary_zh = str(w.get("summary") or "").strip()
     summary_en = str(w.get("summary_en") or "").strip()
     if resolved == "en":
-        summary, summary_lang = (summary_en or summary_zh), "en"
+        summary, summary_lang = (summary_en or summary_zh), "en" if summary_en else "zh-CN"
         alt_summary, alt_summary_lang = (summary_zh if summary_zh and summary_zh != summary else ""), "zh-CN"
     else:
         summary, summary_lang = (summary_zh or summary_en), "zh-CN"
@@ -1199,6 +1213,8 @@ def render_work_detail(work: Any, posts: Any, base: Any, lang: str = "zh", root:
         f'      <p class="eyebrow"><span></span>PORTFOLIO · {html.escape(kind_label(kind or "original", resolved, root_path, w))}</p>'
     )
     parts.append(f'      <h1 class="portfolio-detail-title" lang="{title_lang}">{html.escape(title)}</h1>')
+    if resolved == "en" and (not title_en or (summary_zh and not summary_en)):
+        parts.append('      <p class="portfolio-detail-title-alt" lang="en">Chinese original</p>')
     if alt_title:
         parts.append(
             f'      <p class="portfolio-detail-title-alt" lang="{alt_title_lang}">{html.escape(alt_title)}</p>'

@@ -9,7 +9,7 @@
 * i18n 双语文案完整：直接调用 tools/check_i18n.js（找不到 Node 时退回静态断言）；
 * EPUB3 可读性核查：export_tools.article_epub 生成真实字节，检查 mimetype、容器、目录、
   XHTML 良构、目录锚点、图片条目与公式源码保留；
-* 可选：用无头 Edge + CDP 在 390×844 视口实测临时快照，断言无横向溢出、抽屉 7 项可达、
+* 可选：用无头 Edge + CDP 在 390×844 视口实测临时快照，断言无横向溢出、抽屉 8 项可达、
   Escape 归焦、深色模式不溢出。环境缺少 Edge/Node 时自动跳过，不影响主流程。
 """
 
@@ -283,7 +283,7 @@ class NavigationTemplateTests(unittest.TestCase):
         self.assertIn('href="{{LIBRARY_URL}}"', nav, "主导航的「书房」应指向阅读中心")
         self.assertNotIn("#study", nav, "主导航不应再指向首页书房锚点")
         self.assertNotIn("#bookshelf", html, "书架已独立成页，模板里不应残留 index.html#bookshelf")
-        self.assertEqual(nav.count("<a href="), 7, "主导航应保持 7 项")
+        self.assertEqual(nav.count("<a href="), 8, "主导航应保持 8 项")
         footer = footer_block(html)
         self.assertIn('href="{{HOME_URL}}#study"', footer, "页脚仍需保留回首页书房区的入口")
         self.assertIn('href="{{LIBRARY_URL}}"', footer, "页脚应保留进入阅读中心的入口")
@@ -412,7 +412,10 @@ class RenderedNavigationTests(TempDirMixin, unittest.TestCase):
                     self.assertIn('href="library.html"', nav, "首页导航的书房项应指向同语言的 library.html")
                     self.assertNotIn("#study", nav)
                     self.assertNotIn("#bookshelf", nav)
-                    self.assertEqual(nav.count("<a href="), 7, "主导航应保持 7 项")
+                    self.assertEqual(nav.count("<a href="), 8, "主导航应保持 8 项")
+                    self.assertEqual(nav.count('href="works.html"'), 1)
+                    self.assertIn(">Portfolio<" if english else ">作品集<", nav)
+                    self.assertIn("Open the reading hub" if english else "进入阅读中心", html)
                     self.assertIn(">Study<" if english else ">书房<", nav)
                     footer = footer_block(html)
                     self.assertIn('href="index.html#study"', footer, "页脚应保留回首页书房区的入口")
@@ -460,6 +463,15 @@ class RenderedNavigationTests(TempDirMixin, unittest.TestCase):
                     self.assertIn('href="../index.html#study"', footer_deep)
                     self.assertIn('href="../library.html"', footer_deep)
                     self.assertNotIn("{{", deep)
+
+    def test_demo_does_not_take_the_home_lead(self):
+        demo = next(p for p in self.posts if "示例" in p.tags)
+        real = next(p for p in self.posts if "示例" not in p.tags)
+        for english in (False, True):
+            with language(english):
+                page = build.render_index([build.localized(p) for p in (demo, real)])
+                self.assertLess(page.index(f'data-slug="{real.slug}"'), page.index(f'data-slug="{demo.slug}"'))
+                self.assertNotIn("LATEST", build.render_writing([build.localized(demo)], "", "", ""))
 
     def test_demo_post_is_marked_by_tags_not_removed(self):
         with language(False):
@@ -760,10 +772,10 @@ class MobileLayoutTests(TempDirMixin, unittest.TestCase):
                     f"{name} 在 390px 出现横向溢出：{page['page']['offenders']}",
                 )
                 self.assertEqual(page["dark"]["overflow"], 0, f"{name} 深色模式出现横向溢出")
-                # 移动端抽屉：7 项可达、打开后解除 inert、Escape 关闭并把焦点还给开关。
+                # 移动端抽屉：8 项可达、打开后解除 inert、Escape 关闭并把焦点还给开关。
                 drawer = page["drawer"]
                 self.assertTrue(drawer["open"], f"{name} 抽屉未打开")
-                self.assertEqual(drawer["links"], 7, f"{name} 抽屉应有 7 项导航")
+                self.assertEqual(drawer["links"], 8, f"{name} 抽屉应有 8 项导航")
                 self.assertFalse(drawer["inert"], f"{name} 抽屉打开后导航仍为 inert")
                 self.assertEqual(drawer["overflowY"], "auto", f"{name} 抽屉应可纵向滚动")
                 self.assertTrue(drawer["lastReachable"], f"{name} 抽屉最后一项不可达：{drawer}")
@@ -809,7 +821,7 @@ class MobileLayoutTests(TempDirMixin, unittest.TestCase):
         hub = pages["library.html"]
         self.assertEqual(hub["page"]["navCurrent"], "书房", "阅读中心页导航应标出当前项（main.js 补 aria-current）")
         self.assertEqual(hub["page"]["footerLibrary"], "阅读中心")
-        self.assertEqual(hub["page"]["navLinks"], 7)
+        self.assertEqual(hub["page"]["navLinks"], 8)
 
         # 追踪页：移动端折叠目录 + 返回顶部。
         tracking = pages["tracking.html"]
