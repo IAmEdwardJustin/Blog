@@ -3992,3 +3992,33 @@ img[role=button]{cursor:zoom-in}
     transition: none;
   }
 }
+
+/* Lost at sea — recovery links remain usable without JavaScript. */
+.page-error .error-page{padding-block:clamp(32px,6vw,78px);text-align:left;max-width:1060px}
+.lost-layout{display:grid;grid-template-columns:1.1fr 1fr;gap:5%;align-items:center}
+.lost-copy{min-width:0}
+.lost-copy .eyebrow{justify-content:flex-start}
+.lost-copy h1{font-size:clamp(29px,3.05vw,44px);letter-spacing:-.025em;margin:22px 0 14px;line-height:1.35}
+.lost-copy p:not(.eyebrow){color:var(--ink-soft);font:16px/1.8 var(--sans)}
+.lost-art{width:100%;color:var(--ink-soft)}
+.lost-actions{display:flex;align-items:center;flex-wrap:wrap;gap:16px 24px;margin-top:26px}
+.lost-actions button{background:none;border:0;padding:10px 0;cursor:pointer;color:var(--ink-soft)}
+.lost-actions [hidden]{display:none}
+.lost-copy .error-search{margin:24px 0 0;width:100%;flex-flow:row nowrap}
+.lost-copy .error-search input{flex:1 1 0;width:0;font-size:16px}
+.lost-copy .error-search button{flex:none;width:auto}
+.error-page .error-links{width:100%;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);column-gap:5%;margin-top:42px}
+.error-page .error-label{font-size:13px}
+.error-page .error-links li a{display:block;padding:6px 0}
+.error-page .error-sections a{padding:9px 18px;font-size:14px}
+#archive{scroll-margin-top:calc(var(--header-h) + 16px)}
+@media(max-width:760px){
+ .lost-layout{grid-template-columns:1fr;gap:24px}
+ .lost-art{grid-row:1;width:min(58vw,240px);justify-self:center}
+ .error-page .error-links{grid-template-columns:1fr;margin-top:28px}
+ .error-page .error-links>:is(.error-label,ul,.error-sections){grid-column:1;grid-row:auto}
+ .lost-copy h1{margin:12px 0}
+ .lost-actions{margin-top:18px;gap:12px 18px}
+ .lost-copy .error-search{margin-top:16px}
+ .lost-actions .button{padding:12px 18px}
+}

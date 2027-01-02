@@ -1,0 +1,25 @@
+<svg class="lost-art" viewBox="0 0 480 355" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <clipPath id="coast"><path d="M40 319V207a200 200 0 0 1 400 0v112Z"/></clipPath>
+    <pattern id="ripple" width="83" height="17" patternUnits="userSpaceOnUse"><path d="M3 4h24m9 0h6m16 8h20M21 14h9" stroke="currentColor" opacity=".36"/></pattern>
+  </defs>
+  <g clip-path="url(#coast)">
+    <path fill="var(--moss-soft)" d="M0 0h480v355H0z"/>
+    <circle cx="182" cy="160" r="72" fill="var(--accent)" opacity=".88"/>
+    <path d="M40 200l41-21 38 17 20-9 52 26 34-8 74 17H40Z" fill="var(--moss)" opacity=".38"/>
+    <path fill="var(--moss)" d="M30 217h430v120H30z"/>
+    <path fill="url(#ripple)" color="var(--paper-raised)" d="M30 218h430v120H30z"/>
+    <path d="M151 221h62m-52 7h39m-55 8h65m-47 7h34m-51 8h35m8 0h20m-51 10h33m-26 8h12" stroke="#fce3b1" stroke-width="2"/>
+    <path d="M224 319l34-28 26-7 18-36 28-16 32 7 29-21 49-10v111" fill="var(--night)"/>
+    <path fill="#efe6cd" d="M298 248l12-136h38l12 128-28-3Z"/>
+    <path fill="#a64c34" d="M307 146h44l3 31h-50zm-6 61h56l2 24h-60z"/>
+    <path fill="#24392f" d="M303 110h52v9h-52zm4-27 22-17 22 17zm19 51v-10h6v10zm0 60v-10h6v10z"/>
+    <path fill="#ffdb85" d="M314 85h30v23h-30z"/>
+    <path d="M314 90 41 121v49l273-65Z" fill="#fff1c4" opacity=".55"/>
+    <g fill="none" stroke="#24392f" stroke-width="2"><path d="M329 66V53m-15 31v25m30-25v25m-43-10h56v12h-56zM107 124q10-3 17 6 6-10 17-11m13-25q7 0 11 5 3-7 10-9m64 42q8-2 12 5 6-9 13-8"/></g>
+    <path d="M90 267h61l-13 10h-35z" fill="#18201a"/>
+    <path d="M121 262v-48l-25 48zm4 0v-34l20 34z" fill="#fff0cb"/>
+  </g>
+  <path stroke="currentColor" opacity=".45" d="M40 327h400"/>
+  <text x="240" y="347" fill="currentColor" font-size="10" text-anchor="middle" font-family="monospace" letter-spacing="3">EDWARD’S NOTES　 /　 404</text>
+</svg>

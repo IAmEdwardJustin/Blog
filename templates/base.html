@@ -26,7 +26,7 @@
 
   <header class="site-header" data-header>
     <div class="header-inner">
-      <a class="brand" href="{{ROOT}}index.html" aria-label="{{SITE_NAME}} 首页">
+      <a class="brand" href="{{HOME_URL}}" aria-label="{{SITE_NAME}} 首页">
         <span class="brand-mark" aria-hidden="true">
           <svg viewBox="0 0 44 44" fill="none">
             <circle cx="22" cy="22" r="20" stroke="currentColor" stroke-width="1.1"/>
@@ -41,11 +41,11 @@
       </a>
 
       <nav class="site-nav" id="site-navigation" data-site-nav aria-label="主导航">
-        <a href="{{ROOT}}index.html">首页</a>
-        <a href="{{ROOT}}index.html#writing">文章</a>
-        <a href="{{ROOT}}sections.html"{{SECTION_CURRENT}}>栏目</a>
-        <a href="{{ROOT}}index.html#bookshelf">{{BOOK_LABEL}}</a>
-        <a href="{{ROOT}}index.html#about">关于</a>
+        <a href="{{HOME_URL}}">首页</a>
+        <a href="{{HOME_URL}}#writing">文章</a>
+        <a href="{{SECTIONS_URL}}"{{SECTION_CURRENT}}>栏目</a>
+        <a href="{{HOME_URL}}#bookshelf">{{BOOK_LABEL}}</a>
+        <a href="{{HOME_URL}}#about">关于</a>
       </nav>
 
       <div class="header-actions">
@@ -81,9 +81,9 @@
         <div class="footer-col">
           <p class="footer-label">NAVIGATE</p>
           <a href="{{ROOT}}feed.xml">RSS ↗</a>
-          <a href="{{ROOT}}index.html">首页</a>
-          <a href="{{ROOT}}index.html#writing">全部文章</a>
-          <a href="{{ROOT}}index.html#about">关于这本笔记</a>
+          <a href="{{HOME_URL}}">首页</a>
+          <a href="{{HOME_URL}}#writing">全部文章</a>
+          <a href="{{HOME_URL}}#about">关于这本笔记</a>
         </div>
         <div class="footer-col">
           <p class="footer-label">COLOPHON</p>

@@ -1,5 +1,12 @@
 # HANDOFF — Edward's Notes
 
+## V3.1 · 404 导航与可分享的归档
+
+- 错误页保留 HTTP 404。首页、归档、栏目、最近文章、RSS、语言切换和资源都从站点根路径解析。回首页和原生搜索无需 JavaScript，搜索结果定位在 #writing。有同站来源且浏览器存在历史时才显示「返回上一页」。
+- 归档支持组合筛选并分享链接，例如 /sections?month=2026-11&section=code&q=Python#archive 。切换中英文保留月份、栏目与关键词。正文搜索也会把关键词带到另一语言版本。
+- 文章里没有对应引用的脚注仍保留文字，构建时省略悬空的返回链接。原始 Markdown 不变。
+- 维护时运行 python -m unittest tests.test_error_routes 和 python tools/check_site.py dist。验收 404 必须请求实际不存在的多层地址，按浏览器地址检查链接、表单和静态资源，单独打开 dist/404.html 不能验证线上路由。
+
 ## V3.0 · 分享卡片、双语 SEO、全文 RSS、搜索深链、写作计量、发布体验与自动化测试
 
 > 状态：**本轮已获作者批准推送上线**。基线为 `71268a0`（V2.9）。`static/images/*-w*.avif` 与 `tests/`、`tools/hooks/` 必须随源码提交。

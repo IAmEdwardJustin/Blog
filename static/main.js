@@ -18,10 +18,19 @@ var i18n = window.JournalI18n || { dict: {}, t: function (key) { return key; }, 
   window.addEventListener("pageshow", updateCopyrightYear);
   document.addEventListener("visibilitychange", updateCopyrightYear);
   var english = i18n.lang() === "en";
+  const backLink = document.querySelector("[data-error-back]");
+  if (backLink && document.referrer && history.length > 1) {
+    const previous = new URL(document.referrer);
+    if (previous.origin === location.origin && previous.pathname !== location.pathname) {
+      backLink.hidden = false;
+      backLink.onclick = () => history.back();
+    }
+  }
   var switcher = document.querySelector(".lang-switch");
   if (switcher) {
     function updateLanguageLink() {
-      switcher.hash = ["#writing", "#about", "#comments", "#bookshelf"].includes(location.hash) ? location.hash : "";
+      if (document.body.classList.contains("page-error")) return;
+      switcher.hash = ["#writing", "#about", "#comments", "#bookshelf", "#archive"].includes(location.hash) ? location.hash : "";
     }
     window.addEventListener("hashchange", updateLanguageLink);
     updateLanguageLink();
@@ -203,18 +212,27 @@ var i18n = window.JournalI18n || { dict: {}, t: function (key) { return key; }, 
     var rows = $all(".archive-row");
     var years = $all(".year-list h3");
     const month=$("[data-month]");
+    const section=$("[data-archive-section]");
+    section.hidden=false;
+    section.onchange=filterArchive;
     month.hidden=false;
     for(const value of new Set(rows.map(row=>$("time",row).dateTime.slice(0,7)))) month.add(new Option(value,value));
     month.onchange=filterArchive;
     archiveSearch.hidden = false;
-    archiveSearch.value = history.state?.archive || "";
+    const params=new URLSearchParams(location.search);
+    archiveSearch.value=params.get("q") ?? history.state?.archive ?? "";
+    const requested=params.get("month") ?? history.state?.month ?? "";
+    const collection=params.get("section") ?? history.state?.section ?? "";
+    if(Array.from(section.options).some(option=>option.value===collection))section.value=collection;
+    if(Array.from(month.options).some(option=>option.value===requested))month.value=requested;
     function filterArchive() {
       var terms = archiveSearch.value.trim().toLowerCase().split(/\s+/);
       var visibleYears = new Set();
       var count = 0;
       rows.forEach(function (row) {
         var text = row.dataset.terms.toLowerCase();
-        row.hidden = !$("time",row).dateTime.startsWith(month.value) || !terms.every(function (term) { return text.includes(term); });
+        row.hidden = (section.value!=="" && section.value!==row.dataset.section) ||
+          !$("time",row).dateTime.startsWith(month.value) || !terms.every(function (term) { return text.includes(term); });
         if (!row.hidden) {
           visibleYears.add($("time", row).dateTime.slice(0, 4));
           count++;
@@ -223,11 +241,27 @@ var i18n = window.JournalI18n || { dict: {}, t: function (key) { return key; }, 
       years.forEach(function (year) { year.hidden = !visibleYears.has(year.textContent); });
       $("[data-archive-count]").textContent = count + (count === 1 ? i18n.t("archive.countOne") : i18n.t("archive.countMany"));
       $("[data-archive-empty]").hidden = count > 0;
-      rememberList({archive:archiveSearch.value});
+      const url=new URL(location.href);
+      const q=archiveSearch.value.trim();
+      if(q)url.searchParams.set("q",q);else url.searchParams.delete("q");
+      if(month.value)url.searchParams.set("month",month.value);else url.searchParams.delete("month");
+      if(section.value)url.searchParams.set("section",section.value);else url.searchParams.delete("section");
+      if(q||month.value||section.value)url.hash="archive";
+      try {
+        history.replaceState({...history.state,archive:archiveSearch.value,month:month.value,section:section.value},"",url);
+      } catch (_) {}
+      if(switcher){
+        const pair=new URLSearchParams();
+        if(q)pair.set("q",q);
+        if(month.value)pair.set("month",month.value);
+        if(section.value)pair.set("section",section.value);
+        switcher.search=pair.toString();
+        switcher.hash=url.hash;
+      }
     }
     archiveSearch.addEventListener("input", filterArchive);
     $("[data-archive-reset]").onclick = function () {
-      month.value="";archiveSearch.value = "";
+      section.value="";month.value="";archiveSearch.value = "";
       filterArchive();
       archiveSearch.focus();
     };
@@ -273,12 +307,20 @@ var i18n = window.JournalI18n || { dict: {}, t: function (key) { return key; }, 
     // 输入停下约 250ms 再写地址栏，避免每个按键都替换一次 URL。
     var urlWriteTimer;
     function syncQueryToUrl(value, immediate) {
+      syncSearchLanguage(value);
       window.clearTimeout(urlWriteTimer);
       if (immediate) { writeQueryToUrl(value); return; }
       urlWriteTimer = window.setTimeout(function () { writeQueryToUrl(value); }, 250);
     }
+    function syncSearchLanguage(value) {
+      if(!switcher)return;
+      const q=value.trim();
+      switcher.search=q?new URLSearchParams({q}).toString():"";
+      if(q)switcher.hash="writing";
+    }
     var urlQuery = readQueryFromUrl();
     var activeQuery = urlQuery !== null ? urlQuery : (storedList.query || "");
+    syncSearchLanguage(activeQuery);
     var indexState = "idle";
     function loadSearchText() {
       if (indexState !== "idle" || !postGrid.dataset.indexSrc) return;

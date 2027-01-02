@@ -34,7 +34,7 @@ class LinkCollector(HTMLParser):
         values = {name: value or "" for name, value in attrs}
         if values.get("id"):
             self.ids.add(values["id"])
-        for attribute in ("href", "src"):
+        for attribute in ("href", "src", "action"):
             target = values.get(attribute, "").strip()
             if not target:
                 continue
@@ -62,6 +62,9 @@ def target_path(page: Path, url: str, dist: Path) -> Path | None:
     else:
         candidate = page.parent / cleaned
     if candidate.is_dir():
+        # Pages can serve /sections.html alongside the /sections/ directory.
+        if cleaned != "/" and not cleaned.endswith("/") and candidate.with_suffix(".html").is_file():
+            return candidate.with_suffix(".html")
         candidate = candidate / "index.html"
     elif not candidate.exists() and not cleaned.endswith(
         (".html", ".xml", ".txt", ".js", ".css", ".jpg", ".jpeg", ".png", ".webp", ".gif", ".svg")

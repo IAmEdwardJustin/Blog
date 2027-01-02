@@ -756,6 +756,11 @@ def markdown_to_html(content: str, root: str) -> tuple[str, str]:
     )
     renderer.inlinePatterns.register(FormulaInline(TEX_PATTERN, renderer), "journal-math", 185)
     body = renderer.convert(content)
+    # Orphan definitions still have readable text but no reference to jump to.
+    if 'class="footnote-backref"' in body:
+        targets = set(re.findall(r'\bid="(fnref[^"]+)"', body))
+        body = re.sub(r'(?:&#160;)?<a class="footnote-backref" href="#(fnref[^"]+)"[^>]*>.*?</a>',
+                      lambda match: match[0] if match[1] in targets else "", body)
 
     # 正文图片写成 images/photo.jpg 这样的可移植路径，这里按页面深度改写成
     # 响应式 <picture>，顺带补齐 WebP 变体与内在宽高，减少首屏抖动。
@@ -1185,6 +1190,8 @@ def base_mapping(
         ),
         "YEAR": str(datetime.now(BEIJING_TIME).year),
         "ROOT": root,
+        "HOME_URL": root + "index.html",
+        "SECTIONS_URL": root + "sections.html",
         "SECTION_CURRENT": ' aria-current="page"' if body_class == "page-sections" else "",
         "BODY_CLASS": body_class,
         "CONTENT": content,
@@ -1245,15 +1252,18 @@ def render_sections(posts: list[Post], key: str = "", search_file: str = "") -> 
                 year = post.published.year
                 rows.append(f'<h3>{year}</h3>')
             terms = html.escape(" ".join([post.date_iso, post.title, section_name(post.section), *post.tags]), quote=True)
-            rows.append(f'<a class="archive-row" data-terms="{terms}" href="posts/{quote(post.slug)}.html">'
+            rows.append(f'<a class="archive-row" data-section="{html.escape(post.section, quote=True)}" data-terms="{terms}" href="posts/{quote(post.slug)}.html">'
                         f'<time datetime="{post.date_iso}">{post.published:%m.%d}</time>'
                         f'<strong>{html.escape(post.title)} {fallback_label(post)}</strong>'
                         f'<span>{section_name(post.section)}</span><i aria-hidden="true">↗</i></a>')
+        options = "".join(f'<option value="{k}">{html.escape(section_name(k))}</option>'
+                          for k in SECTIONS if groups[k])
         body = f"""
-<section class="year-list">
+<section class="year-list" id="archive">
   <header class="archive-head">
     <h2>{ui("按年归档","Archive")}</h2><span aria-live="polite" data-archive-count>{len(posts)} {ui("篇","posts")}</span>
     <select data-month hidden aria-label="{ui("按月筛选","Month")}"><option value="">{ui("全部月份","All months")}</option></select>
+    <select data-archive-section hidden aria-label="{ui("按栏目筛选","Collection")}"><option value="">{ui("全部栏目","All collections")}</option>{options}</select>
     <input type="search" data-archive-search hidden aria-label="{ui("搜索归档","Search archive")}" placeholder="{ui("搜索年份、标题、栏目或标签","Year, title, collection or tag")}">
   </header>
   {"".join(rows)}
@@ -1464,8 +1474,9 @@ def render_preview(payload: dict[str, object], theme: str = "light") -> str:
         return render_post_page(localized(post), preview=True, root="/", theme=theme)
 
 
-def render_404(posts: list[Post] | None = None, root: str = "") -> str:
-    """404 页：最近文章与栏目都按 `root` 前缀生成，英文版在 /en/404.html。"""
+def render_404(posts: list[Post] | None = None) -> str:
+    """Pages serves this document at arbitrary request depths, not at /404.html."""
+    root = ui("/", "/en/")
 
     published = sorted(
         (post for post in (posts or []) if not post.draft),
@@ -1473,23 +1484,32 @@ def render_404(posts: list[Post] | None = None, root: str = "") -> str:
         reverse=True,
     )
     recent = "".join(
-        f'<li><a href="{root}posts/{quote(post.slug)}.html">{html.escape(post.title)}</a></li>'
+        f'<li><a href="{root}posts/{quote(post.slug)}">{html.escape(post.title)} {fallback_label(post)}</a></li>'
         for post in published[:3]
     )
     sections = "".join(
-        f'<a href="{root}sections/{key}.html">{html.escape(section_name(key))}</a>'
+        f'<a href="{root}sections/{key}">{html.escape(section_name(key))}</a>'
         for key in SECTIONS if any(post.section == key for post in published)
     )
     content = f"""
 <section class="error-page">
-  <p class="eyebrow"><span></span> LOST AT SEA</p>
-  <div class="error-code" aria-hidden="true">404</div>
+  <div class="lost-layout">
+  <div class="lost-copy">
+  <p class="eyebrow"><span></span> 404　/　LOST AT SEA</p>
   <h1>{ui("这一页，漂去了别的海域。","This page has drifted away.")}</h1>
   <p>{ui("你访问的地址不存在，或者这篇文章已经被重新安放。","This page may have moved or no longer exists.")}</p>
-  <form class="error-search" action="{root}index.html" method="get" role="search">
-    <input type="search" name="q" placeholder="{ui("搜索文章、标签或栏目","Search posts, tags or collections")}" aria-label="{ui("搜索文章","Search posts")}">
+  <div class="lost-actions">
+    <a class="button button--ink" data-error-home href="{root}">← {ui("回到首页","Back home")}</a>
+    <a class="text-link" href="{root}sections#archive">{ui("浏览归档","Browse archive")} ↗</a>
+    <button type="button" class="text-link" data-error-back hidden>{ui("返回上一页","Go back")}</button>
+  </div>
+  <form class="error-search" action="{root}#writing" method="get" role="search">
+    <input type="search" name="q" maxlength="160" placeholder="{ui("搜索文章、标签或栏目","Search posts or tags")}" aria-label="{ui("搜索文章","Search posts")}">
     <button type="submit">{ui("搜索","Search")}</button>
   </form>
+  </div>
+  {read_template("lighthouse.svg")}
+  </div>
   <div class="error-links">
     <p class="error-label">{ui("最近文章","Recent posts")}</p>
     <ul>
@@ -1500,7 +1520,6 @@ def render_404(posts: list[Post] | None = None, root: str = "") -> str:
       {sections}
     </nav>
   </div>
-  <a class="button button--ink" href="{root}index.html">{ui("回到首页","Back home")} <span aria-hidden="true">→</span></a>
 </section>"""
     mapping = base_mapping(
         page_title=ui("未找到页面","Page not found") + " · " + SITE_NAME,
@@ -1508,6 +1527,13 @@ def render_404(posts: list[Post] | None = None, root: str = "") -> str:
         body_class="page-error",
         root=root,
         content=content,
+    )
+    other = ui("/en/", "/")
+    mapping.update(
+        HOME_URL=root, SECTIONS_URL=root+"sections", ASSET_ROOT="/",
+        SEO='<meta name="robots" content="noindex">',
+        LANG_SWITCH=(f'<a class="lang-switch" href="{other}" lang="{ui("en","zh-CN")}" '
+                     f'aria-label="{ui("English home","中文首页")}">{ui("EN","中文")}</a>'),
     )
     return apply_tokens(read_template("base.html"), mapping, "base.html")
 
@@ -1562,7 +1588,7 @@ def build_site(include_drafts: bool = False) -> BuildResult:
                     _write(folder / "posts" / f"{post.slug}.html", page)
                 # 404 与同语言的 index.html/sections.html 同目录，root 前缀为空；
                 # 静态资源前缀由 asset_root() 自动补 ../。
-                _write(folder / "404.html", render_404(edition, ""))
+                _write(folder / "404.html", render_404(edition))
 
         # Do not distribute uploads belonging only to drafts.
         public_html = "\n".join(p.read_text("utf8") for p in temp_dir.rglob("*.html"))
