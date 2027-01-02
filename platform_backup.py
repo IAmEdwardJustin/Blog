@@ -616,6 +616,19 @@ def _resolve_target(base_path: Path, target_dir) -> tuple[Path, bool]:
     raw = Path(str(target_dir)).expanduser()
     if not raw.is_absolute():
         raw = base_path / raw
+    # Check the *unresolved* path for symlinks before ``resolve`` follows them.
+    # On POSIX a symlinked target inside the base can otherwise resolve to a
+    # directory under /tmp (still "allowed") and bypass the final-component
+    # check below.  Reject the link itself and any symlinked parent component.
+    unresolved = Path(os.path.abspath(str(raw)))
+    current = Path(unresolved.anchor)
+    for part in unresolved.parts[1:]:
+        current = current / part
+        try:
+            if current.is_symlink():
+                raise BackupError("恢复目标路径包含符号链接，已拒绝。", code="bad-target", status=400)
+        except OSError:
+            continue
     target = raw.resolve(strict=False)
     in_base = _is_within(target, base_path)
     in_temp = _is_within(target, temp_root)
