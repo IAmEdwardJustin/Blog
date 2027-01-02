@@ -307,7 +307,14 @@ function createArticleManager({api,formatError,onEdit,onChange,columns,target}) 
     pages.replaceChildren();
     last.textContent="";
     go.disabled=true;
-    go.onclick=()=>{box.close();confirmAction("publish",[p]);};
+  // 预览窗口本身就是确认层：点「继续发布」直接执行，不再叠第二个确认框。
+  go.onclick=()=>{
+    if(go.disabled) return;
+    box.close();
+    const payload={action:"publish",head:data.head,revision:data.pending,sync:true,target:target(),
+      items:[{id:key(p),version:p.version}]};
+    apply(payload);
+  };
     if(!box.open) box.showModal();
     try {
       const impact=await request("impact",{slug:p.slug});
